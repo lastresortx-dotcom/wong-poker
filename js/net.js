@@ -30,8 +30,9 @@ export function savedRoom() {
 }
 
 export class Host {
-  constructor({ code, cfg, saved, token, name, onView, onStatus }) {
-    Object.assign(this, { code, token, name, onView, onStatus, isHost: true });
+  constructor({ code, cfg, saved, token, name, onView, onStatus, onSay, onHistory }) {
+    Object.assign(this, { code, token, name, onView, onStatus, onSay, onHistory, isHost: true });
+    this.said = new Map(); // token -> เวลาที่ส่งข้อความล่าสุด
     this.conns = new Map(); // conn -> { token, name, last }
     const now = Date.now();
     if (saved) {
@@ -40,7 +41,7 @@ export class Host {
       for (const p of this.table.s.players) p.conn = p.token === token;
       // ให้เวลาเพื่อนต่อกลับเข้ามาก่อนนับเวลาตานี้ใหม่
       const st = this.table.s;
-      if (st.turn) { st.turnMs = st.cfg.turnSec * 1000 + 15000; st.deadline = (st.pausedAt ?? now) + st.turnMs; }
+      if (st.turn) { st.bankOn = false; st.turnMs = st.cfg.turnSec * 1000 + 15000; st.deadline = (st.pausedAt ?? now) + st.turnMs; }
     } else {
       this.table = Table.create(cfg);
       this.table.join(token, name);
@@ -120,11 +121,14 @@ export class Host {
   command(token, m, name = this.name) {
     const t = this.table, now = Date.now(), p = t.byToken(token), id = p?.id, host = token === this.token;
     let ok = false;
+    if (m.t === 'history') return this.sendHistory(token, t.historyFor(id));
     if (m.t === 'sit') ok = t.sit(token, name, m.seat);
     else if (host && m.t === 'start') ok = t.start(now);
     else if (host && m.t === 'pause') ok = t.pause(!!m.on, now);
     else if (host && m.t === 'reset') { t.reset(); ok = true; }
     else if (host && m.t === 'kick') ok = this.kick(m.id, now);
+    else if (host && m.t === 'rules') ok = t.setRules(m.rules);
+    else if (host && m.t === 'bomb') ok = t.callBomb(m.on);
     else if (!p) return;
     // turnNo กันกดซ้ำแล้วไปโดนตาถัดไป
     else if (m.t === 'act') ok = m.turnNo === t.s.turnNo && t.act(id, m.a, m.amt, now);
@@ -132,7 +136,28 @@ export class Host {
     else if (m.t === 'sitout') ok = t.sitOut(id, !!m.on, now);
     else if (m.t === 'rebuy') ok = t.rebuy(id);
     else if (m.t === 'show') ok = t.showCards(id);
+    else if (m.t === 'vote') ok = t.voteTwice(id, !!m.yes, now);
+    else if (m.t === 'straddle') ok = t.setStraddle(id, m.on);
+    else if (m.t === 'say') return this.say(token, id, m.text, now);
     if (ok) this.publish();
+  }
+
+  // อีโมจิ/ข้อความสั้น ไม่เก็บไว้ในโต๊ะ ส่งผ่านแล้วจบ
+  say(token, id, text, now) {
+    text = typeof text === 'string' ? [...text.replace(/[\p{Cc}\s]+/gu, ' ').trim()].slice(0, 40).join('') : '';
+    if (!text || now - (this.said.get(token) || 0) < 1000) return;
+    this.said.set(token, now);
+    for (const [c, i] of this.conns) if (i.token) this.send(c, { t: 'say', id, text });
+    this.onSay(id, text);
+  }
+
+  // ส่งทีละมือ เพราะ PeerJS ส่งข้อความเกิน 16 KB ไม่ได้
+  sendHistory(token, list) {
+    if (token === this.token) return this.onHistory(list);
+    for (const [c, i] of this.conns) if (i.token === token) {
+      this.send(c, { t: 'hist', n: list.length });
+      for (const hand of list) this.send(c, { t: 'hist', hand });
+    }
   }
 
   kick(id, now) {
@@ -176,8 +201,8 @@ export class Host {
 }
 
 export class Client {
-  constructor({ code, token, name, onView, onStatus }) {
-    Object.assign(this, { code, token, name, onView, onStatus, isHost: false });
+  constructor({ code, token, name, onView, onStatus, onSay, onHistory }) {
+    Object.assign(this, { code, token, name, onView, onStatus, onSay, onHistory, isHost: false });
     this.connect();
     this.timer = setInterval(() => this.loop(), 4000);
     this.wake = () => { if (document.visibilityState === 'visible') this.loop(); };
@@ -232,6 +257,11 @@ export class Client {
       if (conn !== this.conn || this.closed) return;
       this.last = Date.now();
       if (m?.t === 'view') { this.missing = this.failed = false; this.onStatus('ok'); this.onView(m.v); }
+      else if (m?.t === 'say') this.onSay(m.id, m.text);
+      else if (m?.t === 'hist') {
+        if (m.hand) this.hist?.list.push(m.hand); else this.hist = { n: m.n, list: [] };
+        if (this.hist && this.hist.list.length === this.hist.n) { this.onHistory(this.hist.list); this.hist = null; }
+      }
       else if (m?.t === 'bye') { this.close(); this.onStatus(m.why); }
     });
     conn.on('close', () => {

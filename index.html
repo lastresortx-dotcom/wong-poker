@@ -10,6 +10,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bai+Jamjuree:wght@400;600;700&display=swap">
+<link rel="stylesheet" href="themes.css">
 <link rel="stylesheet" href="style.css">
 <script defer src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js" integrity="sha384-nlUQ8ZqCbvStErob+biJNzSgltf6urV3VGqhfIfzhmg9RXmpeRm76ELw0pYnKlTR" crossorigin="anonymous"></script>
 <script type="module" src="js/app.js"></script>
@@ -48,9 +49,11 @@
       <label class="field" id="levelField" hidden>Blind ขึ้นทุก (นาที)<input id="levelMin" type="number" inputmode="numeric" value="10" min="1" max="120" required></label>
     </div>
     <p class="hint" id="createHint"></p>
+    <div id="rulesBox"></div>
     <button class="btn primary wide">เปิดห้อง</button>
   </form>
   <p class="hint">ชิปสมมุติ ไม่มีเงินจริง คนเปิดห้องควรใช้คอมพิวเตอร์ และเปิดหน้านี้ค้างไว้ตลอดเกม</p>
+  <button id="homeSettings" class="btn wide">ตั้งค่าเสียง หน้าจอ และธีมโต๊ะ</button>
 </main>
 
 <div id="room" hidden>
@@ -65,8 +68,10 @@
   <div id="notice" role="status" hidden></div>
   <section id="table" aria-label="โต๊ะไพ่">
     <div id="felt"></div>
-    <div id="center"><div id="pot"></div><div id="board"></div><div id="say" aria-live="polite"></div></div>
+    <div id="center"><div id="pot"></div><div id="board"></div><div id="board2"></div><div id="say" aria-live="polite"></div></div>
     <div id="seats"></div>
+    <div id="bubbles" aria-live="polite"></div>
+    <button id="sayBtn" aria-label="ส่งอีโมจิหรือข้อความ">😀</button>
   </section>
   <footer id="bar"></footer>
 </div>

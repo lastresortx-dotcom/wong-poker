@@ -6,6 +6,7 @@ const SUITS = 'shdc';
 const RANKS = '23456789TJQKA';
 const LEVELS = [1, 2, 3, 4, 6, 8, 10, 15, 20, 30, 40, 60, 80, 100, 150, 200, 300, 400, 600, 800, 1000];
 const STREETS = ['pre', 'flop', 'turn', 'river'];
+const HISTORY = 40; // เก็บมือย้อนหลังกี่มือ
 
 // ---------- ไพ่ ----------
 
@@ -89,18 +90,38 @@ export function cleanConfig(c = {}) {
     stack: clamp(c.stack, sb * 20, 10000000, sb * 200),
     turnSec: clamp(c.turnSec, 10, 180, 30),
     levelMin: clamp(c.levelMin, 1, 120, 10),
+    ...cleanRules(c, c.mode !== 'tournament'),
   };
 }
+
+// กติกาเสริม เปลี่ยนระหว่างเล่นได้ (0/false = ปิด)
+export function cleanRules(c = {}, cash = true) {
+  return {
+    sevenTwo: clamp(c.sevenTwo, 0, 50, 0), // กี่ BB ที่แต่ละคนจ่ายให้คนชนะด้วย 7-2 ต่างดอก
+    bankSec: clamp(c.bankSec, 0, 300, 30), // เวลาสำรองของแต่ละคน
+    bombEvery: cash ? clamp(c.bombEvery, 0, 100, 0) : 0,
+    bombBB: clamp(c.bombBB, 1, 50, 5),
+    straddle: cash && !!c.straddle,
+    runTwice: cash && !!c.runTwice,
+  };
+}
+
+export const is72o = ([a, b]) => a[1] !== b[1] && [a[0], b[0]].sort().join('') === '27';
 
 const cleanName = n => String(n ?? '').replace(/\s+/g, ' ').trim().slice(0, 16) || 'ไม่มีชื่อ';
 const sum = (arr, f) => arr.reduce((t, x) => t + f(x), 0);
 
 export class Table {
-  constructor(state) { this.s = state; }
+  constructor(state) {
+    // เติมช่องที่ห้องซึ่งเซฟไว้ก่อนอัปเดตยังไม่มี
+    this.s = { bomb: false, bombNext: false, board2: null, vote: null, runs: 0, bankOn: false, newRules: null, acts: [], history: [], ...state };
+    this.s.cfg = cleanConfig(this.s.cfg);
+    for (const p of this.s.players) { p.bank ??= this.s.cfg.bankSec * 1000; p.straddle ??= false; }
+  }
 
   static create(cfg) {
     return new Table({
-      cfg: cleanConfig(cfg), phase: 'lobby', pausedAt: null, players: [], nextId: 1,
+      cfg, phase: 'lobby', pausedAt: null, players: [], nextId: 1,
       handNo: 0, street: null, board: [], deck: [], btn: null, sbSeat: null, bbSeat: null,
       sb: 0, bb: 0, curBet: 0, minRaise: 0, turn: null, turnNo: 0, deadline: null, turnMs: 0,
       nextAt: null, level: 0, levelEnds: null, result: null, log: [],
@@ -138,7 +159,7 @@ export class Table {
     p = {
       id: 'p' + s.nextId++, token, name: cleanName(name), seat: free, conn: true,
       stack: s.cfg.stack, bought: s.cfg.stack, sitOut: false, leaving: false, place: null, timeouts: 0,
-      ...this.blankHand(),
+      bank: s.cfg.bankSec * 1000, straddle: false, ...this.blankHand(),
     };
     s.players.push(p);
     this.log(`${p.name} เข้าโต๊ะ`);
@@ -175,7 +196,10 @@ export class Table {
     if (!this.cash) return this.sitOut(id, true, now);
     if (this.midHand && p.inHand) {
       p.leaving = true;
-      if (!p.folded && !p.allIn) {
+      if (s.vote) this.voteTwice(id, false, now);
+      // ถ้าเหลือแค่รอเปิดไพ่ (อีกฝั่ง all-in แล้ว) ไม่ต้องหมอบ ยังมีสิทธิ์ในกอง
+      const locked = s.turn == null && this.alive().filter(x => !x.allIn).length <= 1;
+      if (!p.folded && !p.allIn && !locked) {
         p.folded = true; p.last = 'Fold';
         const cur = this.byId(s.turn);
         if (cur === p || this.alive().length === 1) this.advance(now, p.seat);
@@ -196,6 +220,7 @@ export class Table {
     if (!p || p.seat == null || s.phase !== 'playing') return false;
     p.sitOut = !!on; p.timeouts = 0;
     if (s.turn === p.id && s.pausedAt == null) {
+      if (on) this.stopBank(now);
       if (on) s.deadline = Math.min(s.deadline, now + 1000);
     }
     return true;
@@ -238,10 +263,70 @@ export class Table {
   reset() {
     const s = this.s;
     const keep = s.players.filter(p => p.conn && p.seat != null).map(p => ({
-      ...p, stack: s.cfg.stack, bought: s.cfg.stack, sitOut: false, leaving: false, place: null, timeouts: 0, ...this.blankHand(),
+      ...p, stack: s.cfg.stack, bought: s.cfg.stack, sitOut: false, leaving: false, place: null, timeouts: 0, bank: s.cfg.bankSec * 1000, ...this.blankHand(),
     }));
     const fresh = Table.create(s.cfg).s;
     this.s = Object.assign(fresh, { players: keep, nextId: s.nextId });
+  }
+
+  // ---------- กติกาเสริม ----------
+
+  setRules(rules) {
+    const s = this.s, r = cleanRules(rules, this.cash);
+    if (this.midHand) s.newRules = r; else this.applyRules(r); // กลางมือให้มีผลมือถัดไป
+    this.log('เจ้าห้องเปลี่ยนกติกาเสริม' + (this.midHand ? ' มีผลมือถัดไป' : ''));
+    return true;
+  }
+
+  applyRules(r) {
+    const s = this.s;
+    if (r.bankSec !== s.cfg.bankSec) for (const p of s.players) p.bank = r.bankSec * 1000;
+    Object.assign(s.cfg, r);
+    s.newRules = null;
+  }
+
+  callBomb(on) {
+    if (!this.cash || this.s.phase !== 'playing') return false;
+    this.s.bombNext = !!on;
+    return true;
+  }
+
+  setStraddle(id, on) {
+    const p = this.byId(id);
+    if (!p || !this.s.cfg.straddle) return false;
+    p.straddle = !!on;
+    return true;
+  }
+
+  // ตอบว่าจะเปิดไพ่ที่เหลือสองรอบไหม ต้องตกลงครบทุกคน
+  voteTwice(id, yes, now) {
+    const s = this.s, alive = this.alive();
+    if (!s.vote || s.pausedAt != null || s.vote.includes(id) || !alive.some(p => p.id === id)) return false;
+    if (yes) s.vote.push(id);
+    if (yes && s.vote.length < alive.length) return true;
+    s.vote = null; s.runs = yes ? 2 : 1; s.nextAt = now + 900;
+    if (yes) s.board2 = [...s.board];
+    return true;
+  }
+
+  // ชนะกองหลักคนเดียวด้วย 7-2 ต่างดอก (ทุกกระดานถ้าเปิดสองรอบ): ทุกคนที่ได้ไพ่มือนั้นจ่ายให้
+  payBounty(mains) {
+    const s = this.s, w = mains[0]?.[0], paid = {};
+    if (!s.cfg.sevenTwo || !w || !mains.every(m => m.length === 1 && m[0] === w) || !is72o(w.cards)) return null;
+    w.show = true;
+    for (const p of s.players) {
+      if (!p.inHand || p === w) continue;
+      const n = Math.min(s.cfg.sevenTwo * s.bb, Math.max(0, p.stack - (this.cash ? 0 : 1))); // ทัวร์เหลือไว้ 1 ชิป ไม่ให้ตกรอบเพราะค่านี้
+      if (n) { p.stack -= n; w.stack += n; paid[p.id] = n; }
+    }
+    return { id: w.id, paid, total: sum(Object.values(paid), n => n) };
+  }
+
+  // หยุดนับเวลาสำรอง เก็บส่วนที่เหลือไว้ใช้ต่อ
+  stopBank(now) {
+    const s = this.s, p = s.bankOn && this.byId(s.turn);
+    if (p) p.bank = Math.max(0, s.deadline - now);
+    s.bankOn = false;
   }
 
   // ---------- เดินเกม ----------
@@ -251,7 +336,11 @@ export class Table {
   startHand(now) {
     const s = this.s;
     for (const p of s.players) Object.assign(p, this.blankHand());
-    Object.assign(s, { street: null, board: [], turn: null, deadline: null, nextAt: null, curBet: 0, result: null });
+    Object.assign(s, {
+      street: null, board: [], board2: null, vote: null, runs: 0, bomb: false, acts: [], bankOn: false,
+      turn: null, deadline: null, nextAt: null, curBet: 0, result: null,
+    });
+    if (s.newRules) this.applyRules(s.newRules);
     const ps = this.seated().filter(p => this.canPlay(p));
     if (ps.length < 2) return false;
 
@@ -260,14 +349,31 @@ export class Table {
     const at = k => ps[(bbI + k + ps.length * 2) % ps.length];
     const bbP = at(0), sbP = at(-1), btnP = ps.length === 2 ? sbP : at(-2);
     const { sb, bb } = this.cash ? s.cfg : this.blindsAt(s.level);
-    Object.assign(s, { sb, bb, btn: btnP.seat, sbSeat: sbP.seat, bbSeat: bbP.seat, handNo: s.handNo + 1, street: 'pre', deck: newDeck() });
-    for (const p of ps) { p.inHand = true; p.startStack = p.stack; p.cards = [s.deck.pop(), s.deck.pop()]; }
-    this.put(sbP, sb); sbP.last = 'SB';
-    this.put(bbP, bb); bbP.last = 'BB';
-    s.curBet = bb; s.minRaise = bb;
-    this.advance(now, bbP.seat);
+    Object.assign(s, { sb, bb, btn: btnP.seat, handNo: s.handNo + 1, street: 'pre', deck: newDeck(), minRaise: bb });
+    for (const p of ps) {
+      p.inHand = true; p.startStack = p.stack; p.cards = [s.deck.pop(), s.deck.pop()];
+      p.bank = Math.min(s.cfg.bankSec * 1000, p.bank + 2000); // เวลาสำรองเติมคืนมือละ 2 วิ
+    }
+    s.bomb = this.cash && (s.bombNext || (s.cfg.bombEvery > 0 && s.handNo % s.cfg.bombEvery === 0));
+    if (s.bomb) {
+      // ทุกคนลงเท่ากัน ไม่มี blind ไม่มีรอบก่อน flop และไม่เลื่อนคิว blind
+      s.bombNext = false;
+      for (const p of ps) { this.put(p, s.cfg.bombBB * bb); p.bet = 0; p.last = 'Ante'; this.note(p, p.total); }
+      s.nextAt = now + 1800;
+      return true;
+    }
+    s.sbSeat = sbP.seat; s.bbSeat = bbP.seat;
+    const post = (p, n, name) => { this.put(p, n); p.last = name; this.note(p); };
+    post(sbP, sb, 'SB'); post(bbP, bb, 'BB');
+    s.curBet = bb;
+    const utg = at(1), straddle = s.cfg.straddle && ps.length > 2 && utg.straddle && utg.stack >= bb * 2;
+    if (straddle) { post(utg, bb * 2, 'Straddle'); s.curBet = s.minRaise = bb * 2; }
+    this.advance(now, (straddle ? utg : bbP).seat);
     return true;
   }
+
+  // จดไว้ดูย้อนหลัง
+  note(p, n = p.bet) { if (this.s.acts.length < 150) this.s.acts.push([STREETS.indexOf(this.s.street), p.id, p.last, n]); }
 
   put(p, amt) {
     const a = Math.min(amt, p.stack);
@@ -299,6 +405,7 @@ export class Table {
 
   advance(now, fromSeat) {
     const s = this.s, alive = this.alive();
+    this.stopBank(now);
     s.turn = null; s.deadline = null;
     if (alive.length === 1) return this.settle(now);
     const order = [...alive.filter(p => p.seat > fromSeat), ...alive.filter(p => p.seat <= fromSeat)];
@@ -311,6 +418,10 @@ export class Table {
     }
     const runout = alive.filter(p => !p.allIn).length <= 1;
     if (runout) for (const p of alive) p.show = true;
+    if (runout && s.cfg.runTwice && !s.runs && s.board.length < 5 && alive.every(p => p.conn && !p.sitOut && !p.leaving)) {
+      s.vote = []; s.nextAt = now + 12000; // ไม่ตอบครบในเวลานี้ = เปิดรอบเดียว
+      return;
+    }
     s.nextAt = now + (runout ? 1600 : 700);
   }
 
@@ -332,6 +443,7 @@ export class Table {
       p.last = p.allIn ? 'All-in' : opening ? 'Bet' : 'Raise';
     } else return false;
     p.acted = true; p.timeouts = 0;
+    this.note(p, ['Fold', 'Check'].includes(p.last) ? 0 : p.bet);
     this.advance(now, p.seat);
     return true;
   }
@@ -347,6 +459,11 @@ export class Table {
     }
     if (s.turn && now >= s.deadline) {
       const p = this.byId(s.turn), n = p.timeouts + 1;
+      // หมดเวลาปกติแล้วใช้เวลาสำรองต่อให้เอง ยกเว้นคนที่ปล่อยหมดเวลามาแล้วตาก่อน
+      if (!s.bankOn && p.bank >= 1000 && p.conn && !p.sitOut && n === 1) {
+        s.bankOn = true; s.turnMs = p.bank; s.deadline = now + p.bank;
+        return true;
+      }
       this.act(p.id, this.options(p).toCall ? 'fold' : 'check', 0, now);
       p.timeouts = n;
       if (n >= 2 || !p.conn) p.sitOut = true;
@@ -364,12 +481,24 @@ export class Table {
 
   dealNext(now) {
     const s = this.s;
+    if (s.vote) { s.vote = null; s.runs = 1; }
     for (const p of s.players) { p.bet = 0; p.acted = false; if (!p.folded && !p.allIn) p.last = ''; }
     s.curBet = 0; s.minRaise = s.bb;
-    if (s.street === 'river') return this.settle(now);
+    if (s.street === 'river') {
+      if (!s.board2 || s.board2.length === 5) return this.settle(now);
+      this.deal(s.board2);
+      s.nextAt = now + 1600;
+      return;
+    }
     s.street = STREETS[STREETS.indexOf(s.street) + 1];
-    for (let i = s.street === 'flop' ? 3 : 1; i > 0; i--) s.board.push(s.deck.pop());
+    this.deal(s.board);
     this.advance(now, s.btn);
+  }
+
+  deal(board) {
+    const { deck } = this.s;
+    deck.pop(); // burn 1 ใบก่อนเปิดไพ่กลางทุกครั้ง ไม่มีใครเห็น
+    for (let i = board.length ? 1 : 3; i > 0; i--) board.push(deck.pop());
   }
 
   // แบ่งกองหลัก/กองข้างจากยอดที่แต่ละคนลง
@@ -397,24 +526,47 @@ export class Table {
     const [top, second] = byTotal;
     if (!top.folded && top.total > second.total) { top.stack += top.total - second.total; top.total = second.total; }
 
-    const best = {};
-    if (showdown) for (const p of alive) { best[p.id] = bestHand([...p.cards, ...s.board]); p.show = true; }
+    if (showdown) for (const p of alive) p.show = true;
     const order = [...alive.filter(p => p.seat > s.btn), ...alive.filter(p => p.seat <= s.btn)];
-    const won = {}, pots = this.pots();
-    for (const pot of pots) {
-      let w = order.filter(p => pot.ids.includes(p.id));
-      if (showdown) { const m = Math.max(...w.map(p => best[p.id].score)); w = w.filter(p => best[p.id].score === m); }
-      const each = Math.floor(pot.amount / w.length);
-      let odd = pot.amount - each * w.length; // เศษชิปให้คนแรกทางซ้ายของปุ่ม
-      for (const p of w) { won[p.id] = (won[p.id] || 0) + each + (odd-- > 0 ? 1 : 0); }
-    }
-    const wins = order.filter(p => won[p.id]).map(p => {
-      p.stack += won[p.id];
-      return { id: p.id, amount: won[p.id], hand: best[p.id]?.name || null, cards: best[p.id]?.cards || [] };
+    const pots = this.pots(), boards = showdown && s.board2 ? [s.board, s.board2] : [s.board];
+    const hands = {}, mains = []; // mains = คนชนะกองหลักของแต่ละกระดาน
+    const runs = boards.map((board, b) => {
+      const won = {}, best = {};
+      if (showdown) for (const p of alive) {
+        best[p.id] = bestHand([...p.cards, ...board]);
+        (hands[p.id] ??= []).push(best[p.id].name);
+      }
+      pots.forEach((pot, i) => {
+        const amount = Math.floor((pot.amount + boards.length - 1 - b) / boards.length); // สองกระดานแบ่งครึ่ง เศษไปกระดานแรก
+        let w = order.filter(p => pot.ids.includes(p.id));
+        if (showdown) { const m = Math.max(...w.map(p => best[p.id].score)); w = w.filter(p => best[p.id].score === m); }
+        if (i === 0) mains.push(w);
+        const each = Math.floor(amount / w.length);
+        let odd = amount - each * w.length; // เศษชิปให้คนแรกทางซ้ายของปุ่ม
+        for (const p of w) { const n = each + (odd-- > 0 ? 1 : 0); if (n) won[p.id] = (won[p.id] || 0) + n; }
+      });
+      return order.filter(p => won[p.id]).map(p => {
+        p.stack += won[p.id];
+        return { id: p.id, amount: won[p.id], hand: best[p.id]?.name || null, cards: best[p.id]?.cards || [] };
+      });
     });
+    const wins = runs.length === 1 ? runs[0] : order.map(p => ({
+      id: p.id, hand: null, cards: [], amount: sum(runs.flat().filter(w => w.id === p.id), w => w.amount),
+    })).filter(w => w.amount);
+    const bounty = this.payBounty(mains), pot = sum(pots, p => p.amount);
+    s.result = { wins, runs: runs.length > 1 ? runs : null, pot, showdown, bounty };
+    this.log(`มือ #${s.handNo}: ` + wins.map(w => `${this.byId(w.id).name} ได้ ${w.amount}${w.hand ? ' · ' + w.hand : ''}`).join(', ')
+      + (runs.length > 1 ? ' (เปิดสองรอบ)' : ''));
+    if (bounty) this.log(`${this.byId(bounty.id).name} ชนะด้วย 7-2 ได้เพิ่ม ${bounty.total}`);
+
+    s.history.push({
+      no: s.handNo, bomb: s.bomb, bb: s.bb, board: [...s.board], board2: s.board2 && [...s.board2], pot, bounty: bounty?.total || 0, acts: s.acts,
+      rows: s.players.filter(p => p.inHand).map(p => ({
+        id: p.id, name: p.name, cards: p.cards, show: p.show, folded: p.folded, put: p.total, net: p.stack - p.startStack, hand: hands[p.id]?.join(' / ') || '',
+      })),
+    });
+    if (s.history.length > HISTORY) s.history.shift();
     for (const p of s.players) { p.bet = 0; p.total = 0; p.allIn = p.allIn && p.stack === 0; }
-    s.result = { wins, pot: sum(pots, p => p.amount), showdown };
-    this.log(`มือ #${s.handNo}: ` + wins.map(w => `${this.byId(w.id).name} ได้ ${w.amount}${w.hand ? ' · ' + w.hand : ''}`).join(', '));
 
     if (!this.cash) {
       const left = this.seated().filter(p => p.stack > 0);
@@ -424,7 +576,7 @@ export class Table {
       if (left.length === 1) left[0].place = 1;
     }
     s.street = 'end'; s.turn = null; s.deadline = null;
-    s.nextAt = now + (showdown ? 7000 : 3500);
+    s.nextAt = now + (showdown ? 7000 : 3500) + (runs.length > 1 ? 3000 : 0) + (bounty ? 2500 : 0);
   }
 
   endHand(now) {
@@ -443,10 +595,19 @@ export class Table {
     const p = this.byId(id);
     if (this.s.street !== 'end' || !p?.inHand || p.show) return false;
     p.show = true;
+    const row = this.s.history.at(-1)?.rows.find(r => r.id === id);
+    if (row) row.show = true;
     return true;
   }
 
   // ---------- สิ่งที่ผู้เล่นแต่ละคนมีสิทธิ์เห็น ----------
+
+  // มือย้อนหลัง ใหม่สุดอยู่ก่อน ไพ่คนอื่นเห็นเฉพาะที่เปิดแล้ว
+  historyFor(id) {
+    return this.s.history.map(g => ({
+      ...g, rows: g.rows.map(({ show, ...r }) => ({ ...r, me: r.id === id, cards: show || r.id === id ? r.cards : null })),
+    })).reverse();
+  }
 
   viewFor(id, now) {
     const s = this.s, t = s.pausedAt ?? now, me = this.byId(id);
@@ -459,10 +620,13 @@ export class Table {
       curBet: s.curBet, turn: s.turn, turnNo: s.turnNo, turnLeft: left(s.deadline), turnMs: s.turnMs,
       level: s.level, levelLeft: left(s.levelEnds), next, canSeat: this.canSeatNew(),
       pot: sum(s.players, p => p.total), pots: this.pots(p => p.total - p.bet).map(p => p.amount),
-      result: s.result, log: s.log, opts: me && s.turn === me.id ? this.options(me) : null,
+      bomb: s.bomb, board2: s.board2, vote: s.vote && { yes: s.vote, left: left(s.nextAt) }, bankOn: s.bankOn, newRules: s.newRules,
+      bombNext: s.bombNext, bombIn: !this.cash ? null : s.bombNext ? 1 : s.cfg.bombEvery ? s.cfg.bombEvery - s.handNo % s.cfg.bombEvery : null,
+      result: s.result, log: s.log.slice(-15), opts: me && s.turn === me.id ? this.options(me) : null,
       players: s.players.map(p => ({
         id: p.id, name: p.name, seat: p.seat, conn: p.conn, stack: p.stack, bought: p.bought, sitOut: p.sitOut,
         place: p.place, inHand: p.inHand, folded: p.folded, allIn: p.allIn, bet: p.bet, total: p.total, last: p.last, show: p.show,
+        acted: p.acted, bank: p.bank, straddle: p.straddle,
         cards: p === me || p.show ? p.cards : p.cards.map(() => null),
       })),
     };
