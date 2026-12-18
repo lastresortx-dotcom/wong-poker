@@ -1,0 +1,197 @@
+:root {
+  --mat: #e0b84f; --mat2: #d3a93d; --ink: #231a12; --paper: #fffaf0;
+  --felt: #1f2d5c; --felt2: #2a3b74; --pink: #b01e5f; --green: #1e6b45; --gold: #ffd34d; --line: #231a1230;
+  font: 400 16px/1.5 "Bai Jamjuree", "Leelawadee UI", Thonburi, sans-serif;
+  color: var(--ink);
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0; min-height: 100dvh; background-color: var(--mat);
+  /* ลายเสื่อสาน */
+  background-image:
+    linear-gradient(90deg, var(--pink) 0 5px, transparent 5px 9px, var(--green) 9px 12px, transparent 12px calc(100% - 12px), var(--green) calc(100% - 12px) calc(100% - 9px), transparent calc(100% - 9px) calc(100% - 5px), var(--pink) calc(100% - 5px)),
+    repeating-linear-gradient(0deg, var(--mat2) 0 1px, transparent 1px 5px);
+}
+h1, h2, h3, p { margin: 0; }
+h2 { font-size: 1.2rem; line-height: 1.3; }
+h3 { font-size: 1rem; margin-top: 16px; }
+button, input { font: inherit; color: inherit; }
+:focus-visible { outline: 3px solid var(--pink); outline-offset: 2px; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+.btn {
+  min-height: 46px; padding: 6px 16px; border: 1.5px solid var(--ink); border-radius: 10px; background: var(--paper);
+  font-weight: 600; cursor: pointer; touch-action: manipulation; white-space: nowrap;
+}
+.btn:hover { background: #fff; }
+.btn:active { transform: translateY(1px); }
+.btn.primary { background: var(--pink); color: #fff; }
+.btn.primary:hover { background: #c22a6d; }
+.btn.danger { color: #a3161c; border-color: #a3161c; }
+.btn.small { min-height: 38px; padding: 2px 11px; font-size: .9rem; border-radius: 8px; }
+.btn.wide { width: 100%; white-space: normal; }
+input:not([type=range]):not([type=radio]) {
+  width: 100%; min-height: 46px; padding: 6px 12px; border: 1.5px solid var(--ink); border-radius: 10px; background: #fff;
+}
+input.need { border-color: #a3161c !important; box-shadow: 0 0 0 3px #a3161c40; }
+
+/* หน้าแรก */
+#home { max-width: 520px; margin: 0 auto; padding: 40px 28px 48px; display: grid; gap: 18px; }
+h1 { font-size: clamp(3.2rem, 15vw, 4.6rem); line-height: 1.15; font-weight: 700; color: var(--felt); }
+.lead { font-size: 1.1rem; margin-bottom: 6px; }
+.field { display: grid; gap: 4px; font-weight: 600; align-content: end; }
+.field input { font-weight: 400; }
+.sheet { background: var(--paper); border-radius: 14px; padding: 18px; display: grid; gap: 14px; }
+.joinrow { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
+#code { text-transform: uppercase; }
+#code::placeholder { text-transform: none; }
+.grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.hint { font-size: .9rem; }
+.modes { border: 0; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.modes label { display: grid; cursor: pointer; position: relative; }
+.modes input { position: absolute; opacity: 0; }
+.modes span { border: 1.5px solid var(--line); border-radius: 10px; padding: 10px 12px; font-size: .88rem; line-height: 1.45; }
+.modes b { display: block; font-size: 1.05rem; }
+.modes input:checked + span { border-color: var(--felt); background: var(--felt); color: #fff; }
+.modes input:focus-visible + span { outline: 3px solid var(--pink); outline-offset: 2px; }
+
+/* ห้อง */
+#room { height: 100dvh; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; overflow: hidden; }
+header { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: max(8px, env(safe-area-inset-top)) 18px 8px; }
+#info { display: grid; line-height: 1.25; font-size: .85rem; min-width: 0; font-variant-numeric: tabular-nums; }
+#info b { font-size: 1rem; }
+nav { display: flex; gap: 6px; }
+#notice { position: fixed; z-index: 5; top: 64px; left: 50%; transform: translateX(-50%); width: max-content; max-width: 88vw; background: var(--ink); color: #fff; padding: 8px 16px; border-radius: 10px; text-align: center; }
+
+#table { position: relative; width: 100%; max-width: 560px; margin: 0 auto; --cw: clamp(34px, 9.6vw, 46px); --sw: 84px; }
+#felt { position: absolute; inset: 7% 11%; background: radial-gradient(closest-side, var(--felt2), var(--felt)); border-radius: 140px; border: 9px solid #7c2d1e; box-shadow: 0 5px 0 #4f1a10, 0 14px 22px #0004; }
+#seats > * { position: absolute; left: var(--px); top: var(--py); transform: translate(-50%, -50%); }
+#center { position: absolute; left: 0; right: 0; top: 51%; transform: translateY(-50%); display: grid; justify-items: center; color: #fff; text-align: center; pointer-events: none; }
+#pot { font-weight: 600; min-height: 26px; font-variant-numeric: tabular-nums; font-size: .95rem; }
+#board { display: flex; gap: 4px; height: calc(var(--cw) * 1.4); }
+#say { white-space: pre-line; min-height: 26px; margin-top: 2px; max-width: 190px; font-weight: 600; line-height: 1.3; }
+
+.card {
+  width: var(--cw); height: calc(var(--cw) * 1.4); flex: none; border-radius: calc(var(--cw) * .13); background: #fff; color: #16161c;
+  display: grid; place-content: center; justify-items: center; line-height: 1; box-shadow: 0 1px 3px #0006;
+}
+.card b { font-size: calc(var(--cw) * .56); font-weight: 700; letter-spacing: -.05em; }
+.card i { font-style: normal; font-size: calc(var(--cw) * .56); font-family: "Segoe UI Symbol", "Apple Symbols", sans-serif; }
+.card.h { color: #c8161d; }
+.card.d { color: #1a5fd0; }
+.card.c { color: #14783c; }
+.card.back { background: repeating-linear-gradient(45deg, var(--pink) 0 4px, #8d1449 4px 8px); border: 2px solid #fff; }
+.card.hit { box-shadow: 0 0 0 3px var(--gold); }
+.card.dim { filter: brightness(.62); }
+.card.new { animation: deal .28s ease-out backwards; }
+#board .card.new:nth-child(2) { animation-delay: .08s; }
+#board .card.new:nth-child(3) { animation-delay: .16s; }
+@keyframes deal { from { transform: translateY(-22px) rotate(-6deg); opacity: 0; } }
+
+.seat { width: var(--sw); display: grid; justify-items: center; }
+.hole { display: flex; height: 29px; gap: 2px; --cw: 24px; }
+.seat.open .hole { --cw: 33px; height: 43px; }
+.seat.me .hole { --cw: 46px; height: 61px; }
+.plate { position: relative; width: 100%; background: var(--paper); border-radius: 9px; padding: 3px 6px 5px; display: grid; text-align: center; line-height: 1.25; box-shadow: 0 2px 5px #0005; overflow: hidden; }
+.nm { font-size: .8rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st { font-weight: 700; font-size: .95rem; font-variant-numeric: tabular-nums; }
+.turn .plate { box-shadow: 0 0 0 3px var(--pink), 0 2px 8px #0006; }
+.seat.win { z-index: 2; }
+.win .plate { box-shadow: 0 0 0 3px var(--gold), 0 2px 8px #0006; }
+.timer { position: absolute; left: 0; right: 0; bottom: 0; height: 5px; background: #0002; }
+.timer i { display: block; height: 100%; background: var(--green); }
+.timer i.low { background: #d3161d; }
+.folded .plate, .away .plate { background: #c9bfae; color: #4c4238; }
+.folded .hole { filter: brightness(.6); }
+.tag { height: 19px; margin-top: 2px; font-size: .74rem; line-height: 19px; font-weight: 600; background: var(--ink); color: #fff; padding: 0 8px; border-radius: 6px; white-space: nowrap; }
+.tag.good { background: var(--gold); color: var(--ink); font-size: .85rem; }
+.dealer { position: absolute; right: -8px; top: 22px; width: 22px; height: 22px; border-radius: 50%; background: #fff; border: 2px solid var(--ink); font-size: .75rem; line-height: 1; font-weight: 700; display: grid; place-content: center; }
+.seat.empty { width: 46px; height: 46px; place-content: center; border-radius: 50%; border: 2px dashed #fffa; background: #1f2d5c99; color: #fff; font-size: .8rem; cursor: pointer; padding: 0; }
+.seat.empty:disabled { opacity: .35; cursor: default; }
+.bet { background: var(--gold); color: var(--ink); font-weight: 700; font-size: .82rem; line-height: 1.5; padding: 0 8px; border-radius: 20px; font-variant-numeric: tabular-nums; }
+
+#bar { background: var(--paper); border-top: 1.5px solid var(--ink); padding: 10px 14px max(10px, env(safe-area-inset-bottom)); min-height: 196px; display: grid; gap: 8px; align-content: center; justify-items: center; }
+#bar > * { width: 100%; max-width: 560px; }
+.idle { display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; }
+.idle .btn { min-width: 180px; }
+.hand { text-align: center; font-weight: 600; line-height: 1.2; }
+.acts { display: flex; gap: 8px; }
+.acts .btn { flex: 1; min-height: 54px; line-height: 1.15; padding: 4px 6px; }
+.acts small { display: block; font-size: .95rem; font-variant-numeric: tabular-nums; }
+.btn.call { background: var(--felt); color: #fff; }
+.btn.call:hover { background: var(--felt2); }
+.presets { display: flex; gap: 6px; }
+.presets .btn { flex: 1; min-height: 36px; padding: 0 2px; font-size: .82rem; }
+.slide { display: grid; grid-template-columns: 1fr 104px; gap: 12px; align-items: center; }
+.slide input[type=number] { min-height: 38px !important; text-align: right; }
+input[type=range] { width: 100%; height: 34px; accent-color: var(--pink); }
+
+dialog { border: 0; border-radius: 14px; padding: 20px; width: min(440px, 92vw); max-height: 86dvh; background: var(--paper); color: inherit; }
+dialog::backdrop { background: #1a120acc; }
+#dlgBody { display: grid; gap: 10px; margin-bottom: 10px; min-width: 0; }
+.stackv { display: grid; gap: 8px; }
+.bigcode { font-size: 2.2rem; font-weight: 700; letter-spacing: .12em; color: var(--felt); line-height: 1.2; }
+.scroll { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+th, td { padding: 6px 4px; border-bottom: 1px solid var(--line); text-align: right; }
+th:first-child, td:first-child { text-align: left; overflow-wrap: anywhere; }
+.up { color: var(--green); }
+.down { color: #a3161c; }
+.log { margin: 0; padding: 0; list-style: none; font-size: .88rem; max-height: 220px; overflow: auto; }
+.log li { padding: 3px 0; }
+
+/* จอกว้าง: โต๊ะแนวนอน */
+@media (min-width: 560px) and (min-aspect-ratio: 1/1) {
+  #table { max-width: min(1120px, 190dvh); --cw: clamp(38px, 8dvh, 66px); --sw: 116px; }
+  #felt { inset: 13% 7%; border-radius: 400px; border-width: 12px; }
+  #seats > * { left: var(--lx); top: var(--ly); }
+  #center { top: 48%; }
+  #say { max-width: 420px; font-size: 1.05rem; }
+  .hole { --cw: 30px; height: 36px; }
+  .seat.open .hole { --cw: 38px; height: 50px; }
+  .seat.me .hole { --cw: 48px; height: 64px; }
+  .nm { font-size: .88rem; }
+}
+@media (max-height: 700px) {
+  #bar { min-height: 180px; padding-top: 6px; gap: 5px; }
+  .acts .btn { min-height: 48px; }
+}
+@media (prefers-reduced-motion: reduce) { .card.new { animation: none; } }
+
+/* มือถือแนวนอน: ย้ายปุ่มไปด้านขวา */
+@media (max-height: 500px) and (min-width: 560px) {
+  #room { grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) 250px; }
+  header { grid-column: 1; padding-block: 4px; }
+  #table { grid-area: 2 / 1; max-width: none; --cw: 34px; --sw: 80px; }
+  #bar { grid-area: 1 / 2 / 3 / 3; min-height: 0; border-top: 0; border-left: 1.5px solid var(--ink); }
+  #felt { border-width: 7px; }
+  #say { font-size: .9rem; max-width: 220px; }
+  .presets { flex-wrap: wrap; }
+  .presets .btn { flex: 1 0 60px; }
+  .acts { flex-wrap: wrap; }
+  .acts .btn { flex: 1 0 90px; min-height: 44px; }
+  .slide { grid-template-columns: 1fr 84px; gap: 8px; }
+  .idle .btn { min-width: 0; }
+  .plate { padding: 1px 4px 4px; line-height: 1.15; }
+  .nm { font-size: .74rem; }
+  .st { font-size: .85rem; }
+  .hole { --cw: 18px; height: 21px; }
+  .seat.open .hole { --cw: 26px; height: 33px; }
+  .seat.me .hole { --cw: 34px; height: 44px; }
+  .tag { font-size: .68rem; height: 15px; line-height: 15px; margin-top: 1px; }
+  .tag.good { font-size: .75rem; }
+  .dealer { width: 18px; height: 18px; font-size: .65rem; top: 14px; }
+  .seat.empty { width: 38px; height: 38px; font-size: .7rem; }
+  .bet { font-size: .74rem; }
+}
+
+/* มือถือจอเตี้ยแนวตั้ง: ย่อที่นั่งให้ 10 คนไม่บังกัน */
+@media (max-height: 700px) and (max-aspect-ratio: 1/1) {
+  .hole { --cw: 19px; height: 16px; }
+  .seat.open .hole { --cw: 28px; height: 30px; }
+  .seat.me .hole { --cw: 40px; height: 52px; }
+  .plate { padding: 1px 5px 4px; line-height: 1.15; }
+  .tag { font-size: .68rem; height: 15px; line-height: 15px; margin-top: 1px; }
+}

@@ -1,0 +1,20 @@
+// ให้ engine.test.mjs รันในเบราว์เซอร์ได้โดยไม่ต้องมี Node
+const tests = [];
+export default Object.assign((name, fn) => {
+  if (typeof name === 'string') tests.push([name, fn]);
+  else if (!name) throw new Error(fn || 'ok ล้มเหลว');
+}, {
+  ok(v, m) { if (!v) throw new Error(m || 'ok ล้มเหลว'); },
+  equal(a, b, m) { if (!Object.is(a, b)) throw new Error(`${m || 'equal'}: ได้ ${a} ควรเป็น ${b}`); },
+  deepEqual(a, b) { a = JSON.stringify(a); b = JSON.stringify(b); if (a !== b) throw new Error(`ได้ ${a} ควรเป็น ${b}`); },
+});
+export async function run(print) {
+  let bad = 0;
+  for (const [name, fn] of tests) {
+    const t = performance.now();
+    try { await fn(); print(`ผ่าน  ${name} (${Math.round(performance.now() - t)} ms)`); }
+    catch (e) { bad++; print(`พลาด  ${name}\n${e.stack}`); }
+    await new Promise(r => setTimeout(r));
+  }
+  print(bad ? `จบ: พลาด ${bad} ข้อ` : `จบ: ผ่านทั้งหมด ${tests.length} ข้อ`);
+}

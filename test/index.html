@@ -1,0 +1,10 @@
+<!doctype html>
+<meta charset="utf-8"><title>ทดสอบ engine</title>
+<script type="importmap">{"imports":{"node:test":"./shim.mjs","node:assert/strict":"./shim.mjs"}}</script>
+<pre id="out">กำลังทดสอบ…
+</pre>
+<script type="module">
+import './engine.test.mjs';
+import { run } from './shim.mjs';
+run(line => document.getElementById('out').textContent += line + '\n');
+</script>
