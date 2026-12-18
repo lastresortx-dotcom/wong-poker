@@ -1,11 +1,26 @@
 // เชื่อมต่อผู้เล่นแบบ P2P: เบราว์เซอร์ของเจ้าห้องถือโต๊ะจริง คนอื่นได้เฉพาะ view ของตัวเอง
 /* global Peer */
 import { Table, randomInt } from './engine.js';
+import { RelayHost, relayConnect } from './relay.js';
 
 const PREFIX = 'wong-poker-v1-';
 const ALPHA = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const SAVE_KEY = 'poker-host';
-const MAX_CONNS = 30;
+const MAX_CONNS = 60;
+
+// STUN อย่างเดียว: TURN ฟรีของ PeerJS ใช้ไม่ได้แล้ว ถ้าต่อตรงไม่ได้ให้ไปทาง relay.js แทน
+const PEER_OPTS = { config: { iceServers: [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }] } };
+const RELAY_ONLY = new URLSearchParams(location.search).has('relay'); // ?relay ไว้ทดสอบทางสำรอง
+
+// แท็บที่ถูกซ่อนจะโดนหน่วง timer แต่ใน worker ไม่โดน เจ้าห้องสลับไปแอปอื่นเกมจึงไม่กระตุก
+function steadyInterval(fn, ms) {
+  try {
+    const url = URL.createObjectURL(new Blob([`setInterval(() => postMessage(0), ${ms})`], { type: 'text/javascript' }));
+    const w = new Worker(url);
+    w.onmessage = fn;
+    return () => { w.terminate(); URL.revokeObjectURL(url); };
+  } catch { const t = setInterval(fn, ms); return () => clearInterval(t); }
+}
 
 export const newCode = () => Array.from({ length: 6 }, () => ALPHA[randomInt(ALPHA.length)]).join('');
 export const parseCode = text => (String(text).toUpperCase().match(/[A-Z2-9]{6}(?=\s*$)/) || [])[0] || null;
@@ -31,15 +46,15 @@ export class Host {
       this.table.join(token, name);
     }
     this.openPeer(0);
-    this.timer = setInterval(() => this.loop(), 250);
+    this.stopLoop = steadyInterval(() => this.loop(), 250);
     this.beat = setInterval(() => this.save(), 2000);
     queueMicrotask(() => this.publish());
   }
 
   openPeer(tries) {
     if (this.closed) return;
-    const peer = this.peer = new Peer(PREFIX + this.code);
-    peer.on('open', () => this.onStatus('ok'));
+    const peer = this.peer = new Peer(PREFIX + this.code, PEER_OPTS);
+    peer.on('open', () => { this.onStatus('ok'); this.openRelay(); });
     peer.on('connection', c => this.accept(c));
     peer.on('disconnected', () => setTimeout(() => {
       if (!this.closed && !peer.destroyed && peer.disconnected) peer.reconnect();
@@ -48,13 +63,18 @@ export class Host {
       if (this.closed || peer !== this.peer) return;
       if (e.type === 'unavailable-id' && tries >= 20) return this.onStatus('dup');
       if (['unavailable-id', 'network', 'server-error', 'socket-error', 'socket-closed'].includes(e.type)) {
-        this.onStatus('connecting');
+        if (e.type !== 'unavailable-id') this.openRelay();
+        if (!this.relayUp) this.onStatus('connecting');
         // ถ้ามีเพื่อนต่ออยู่แล้วอย่าทำลาย peer: 'disconnected' จะพยายามต่อให้เอง
         if (this.conns.size && e.type !== 'unavailable-id') return;
         peer.destroy();
         setTimeout(() => this.openPeer(tries + 1), 3000);
       }
     });
+  }
+
+  openRelay() {
+    this.relay ??= new RelayHost(this.code, c => this.accept(c), () => { this.relayUp = true; this.onStatus('ok'); });
   }
 
   accept(conn) {
@@ -149,9 +169,9 @@ export class Host {
   close() {
     for (const c of this.conns.keys()) this.send(c, { t: 'bye', why: 'closed' });
     this.closed = true;
-    clearInterval(this.timer); clearInterval(this.beat);
+    this.stopLoop(); clearInterval(this.beat);
     localStorage.removeItem(SAVE_KEY);
-    setTimeout(() => this.peer.destroy(), 500);
+    setTimeout(() => { this.peer.destroy(); this.relay?.close(); }, 800);
   }
 }
 
@@ -164,50 +184,89 @@ export class Client {
     document.addEventListener('visibilitychange', this.wake);
   }
 
+  // ลองต่อตรงก่อน ถ้า 4 วินาทียังไม่ติดก็ลองทางสำรองคู่กันไป ทางไหนติดก่อนใช้ทางนั้น
   connect() {
     if (this.closed) return;
-    const old = this.peer;
-    const peer = this.peer = new Peer();
-    old?.destroy();
-    this.conn = null;
+    this.hangUp();
+    const round = this.round = {};
     this.last = Date.now();
-    if (!this.missing) this.onStatus('connecting');
+    if (!this.missing) this.onStatus(this.failed ? 'slow' : 'connecting');
+    if (!RELAY_ONLY) this.tryDirect(round);
+    round.timer = setTimeout(() => this.tryRelay(round), RELAY_ONLY || this.usedRelay ? 0 : 4000);
+    round.giveUp = setTimeout(() => {
+      if (round !== this.round || this.conn) return;
+      this.failed = true;
+      this.connect();
+    }, 25000);
+  }
+
+  tryDirect(round) {
+    const peer = round.peer = new Peer(PEER_OPTS);
     peer.on('open', () => {
-      if (peer !== this.peer) return;
-      const conn = this.conn = peer.connect(PREFIX + this.code, { reliable: true, serialization: 'json' });
-      conn.on('open', () => conn.send({ t: 'hello', token: this.token, name: this.name }));
-      conn.on('data', m => {
-        if (peer !== this.peer || this.closed) return;
-        this.last = Date.now();
-        if (m?.t === 'view') { this.missing = false; this.onStatus('ok'); this.onView(m.v); }
-        else if (m?.t === 'bye') { this.close(); this.onStatus(m.why); }
-      });
-      conn.on('close', () => { if (peer === this.peer && !this.closed) { this.onStatus('lost'); this.retry(peer); } });
+      if (round === this.round && !this.conn) this.use(round, peer.connect(PREFIX + this.code, { reliable: true, serialization: 'json' }), false);
     });
     peer.on('error', e => {
-      if (peer !== this.peer || this.closed) return;
+      if (round !== this.round || this.conn) return;
       if (e.type === 'peer-unavailable') { this.missing = true; this.onStatus('notfound'); }
-      this.retry(peer, 4000);
+      this.tryRelay(round);
     });
   }
 
-  retry(peer, ms = 1500) {
-    if (this.closed || peer !== this.peer || this.pending) return;
+  tryRelay(round) {
+    if (round !== this.round || this.conn || round.relay) return;
+    if (!this.missing && !RELAY_ONLY && !this.usedRelay) this.onStatus('relay');
+    round.relay = relayConnect(this.code);
+    this.use(round, round.relay, true);
+  }
+
+  use(round, conn, relay) {
+    conn.on('open', () => {
+      if (round !== this.round || this.conn) return conn.close();
+      this.conn = conn; this.usedRelay = relay;
+      this.last = Date.now();
+      clearTimeout(round.timer); clearTimeout(round.giveUp);
+      if (relay) round.peer?.destroy(); else round.relay?.close();
+      conn.send({ t: 'hello', token: this.token, name: this.name });
+    });
+    conn.on('data', m => {
+      if (conn !== this.conn || this.closed) return;
+      this.last = Date.now();
+      if (m?.t === 'view') { this.missing = this.failed = false; this.onStatus('ok'); this.onView(m.v); }
+      else if (m?.t === 'bye') { this.close(); this.onStatus(m.why); }
+    });
+    conn.on('close', () => {
+      if (conn !== this.conn || this.closed) return;
+      this.hangUp();
+      this.onStatus('lost');
+      this.retry();
+    });
+  }
+
+  hangUp() {
+    const r = this.round, conn = this.conn;
+    this.round = this.conn = null;
+    if (!r) return;
+    clearTimeout(r.timer); clearTimeout(r.giveUp);
+    conn?.close(); r.relay?.close(); r.peer?.destroy();
+  }
+
+  retry(ms = 1500) {
+    if (this.closed || this.pending) return;
     this.pending = setTimeout(() => { this.pending = null; this.connect(); }, ms);
   }
 
   loop() {
-    if (this.closed || this.pending) return;
+    if (this.closed || this.pending || !this.conn) return;
     if (Date.now() - this.last > 13000) return this.connect();
     this.do({ t: 'ping' });
   }
 
-  do(msg) { try { if (this.conn?.open) this.conn.send(msg); } catch { this.retry(this.peer); } }
+  do(msg) { try { if (this.conn?.open) this.conn.send(msg); } catch { this.connect(); } }
 
   close() {
     this.closed = true;
     clearInterval(this.timer); clearTimeout(this.pending);
     document.removeEventListener('visibilitychange', this.wake);
-    this.peer?.destroy();
+    this.hangUp();
   }
 }
