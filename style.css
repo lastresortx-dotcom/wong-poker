@@ -110,7 +110,12 @@ nav { display: flex; gap: 6px; }
 .folded .hole { filter: brightness(.6); }
 .tag { height: 19px; margin-top: 2px; font-size: .74rem; line-height: 19px; font-weight: 600; background: #1d1712; color: #fff; padding: 0 8px; border-radius: 6px; white-space: nowrap; }
 .tag.good { background: var(--gold); color: #231a12; font-size: .85rem; }
-.dealer { position: absolute; right: -9px; top: -9px; width: 22px; height: 22px; border-radius: 50%; background: #fff; color: #231a12; border: 2px solid #231a12; font-size: .75rem; line-height: 1; font-weight: 700; display: grid; place-content: center; }
+.seat { --d: 30px; }
+.flip .dealer { right: auto; left: -12px; }
+.flip .head { left: auto; right: -4px; }
+.seat.me .dealer { right: calc(-8px - var(--d)); top: 6px; }
+.spot { position: absolute; right: calc(100% + 6px); top: 10px; padding: 0 6px; border-radius: 6px; background: #fff; color: #231a12; border: 2px solid #231a12; font-size: .82rem; line-height: 1.4; font-weight: 700; white-space: nowrap; }
+.dealer { position: absolute; z-index: 1; right: -12px; top: -20px; width: var(--d); height: var(--d); border-radius: 50%; background: var(--gold); color: #231a12; border: 2px solid #231a12; box-shadow: 0 0 0 2px #fff, 0 2px 6px #000a; font-size: 1.05rem; line-height: 1; font-weight: 700; display: grid; place-content: center; }
 .seat.empty { width: 46px; height: 46px; place-content: center; border-radius: 50%; border: 2px dashed #fffa; background: #0007; color: #fff; font-size: .8rem; cursor: pointer; padding: 0; }
 .seat.empty:disabled { opacity: .35; cursor: default; }
 .bet::before { content: ''; width: 14px; height: 14px; border-radius: 50%; background: radial-gradient(#fff 32%, transparent 34%), repeating-conic-gradient(var(--pink) 0 30deg, #fff 30deg 60deg); border: 1px solid #231a12; }
@@ -129,8 +134,9 @@ nav { display: flex; gap: 6px; }
 .btn.plan { min-width: 0 !important; border-style: dashed; min-height: 46px !important; }
 .btn.plan.on { border-style: solid; background: var(--call); color: #fff; }
 .idle .acts .btn { min-width: 0; }
-.presets { display: flex; gap: 6px; }
-.presets .btn { flex: 1; min-height: 36px; padding: 0 2px; font-size: .82rem; }
+.presets { display: flex; gap: 5px; }
+.presets .btn.on { background: var(--call); color: #fff; }
+.presets .btn { flex: 1 1 auto; min-width: 0; min-height: 36px; padding: 0 2px; font-size: .82rem; }
 .slide { display: grid; grid-template-columns: 1fr 104px; gap: 12px; align-items: center; }
 .slide input[type=number] { min-height: 38px !important; text-align: right; }
 input[type=range] { width: 100%; height: 34px; accent-color: var(--pink); }
@@ -265,6 +271,12 @@ details > summary { cursor: pointer; font-weight: 600; padding: 6px 0; }
 
 /* อีโมจิและข้อความ */
 #sayBtn { position: absolute; right: 8px; bottom: 6px; width: 44px; height: 44px; padding: 0; border-radius: 50%; border: 1.5px solid var(--edge); background: var(--paper); font-size: 1.4rem; line-height: 1; cursor: pointer; }
+#unread { position: absolute; right: -5px; top: -6px; min-width: 20px; padding: 0 5px; border-radius: 10px; background: var(--pink); color: #fff; font-size: .75rem; line-height: 20px; }
+.chat { list-style: none; margin: 0; padding: 4px 10px; max-height: 30dvh; overflow: auto; border-radius: 10px; background: var(--field); line-height: 1.4; }
+.chat li { display: flex; gap: 8px; align-items: baseline; padding: 4px 0; }
+.chat small { flex: none; font-size: .78rem; font-variant-numeric: tabular-nums; }
+.chat span { min-width: 0; overflow-wrap: anywhere; }
+.chat .me b { text-decoration: underline; }
 .emoji { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
 .emoji .btn { padding: 0; font-size: 1.5rem; }
 .phrases { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -295,19 +307,17 @@ details > summary { cursor: pointer; font-weight: 600; padding: 6px 0; }
 .subs:disabled { opacity: .45; }
 .no-anim .card.new { animation: none; }
 
-/* จอกว้าง: โต๊ะแนวนอน */
-@media (min-width: 560px) and (min-aspect-ratio: 1/1) {
-  #table { max-width: min(1120px, 190dvh); --cw: clamp(38px, 8dvh, 66px); --sw: 116px; }
-  #felt { inset: 13% 7%; border-radius: 400px; border-width: 12px; }
-  #seats > *, .bubble { left: var(--lx); top: var(--ly); }
-  .twice #center { --cw: clamp(34px, 6.6dvh, 54px); }
-  #center { top: 48%; }
-  #say { max-width: 420px; font-size: 1.05rem; }
-  .hole { --cw: 30px; height: 36px; }
-  .seat.open .hole { --cw: 38px; height: 50px; }
-  .seat.me .hole { --cw: 48px; height: 64px; }
-  .nm { font-size: .88rem; }
-}
+/* จอกว้าง: โต๊ะแนวนอน (js/prefs.js เป็นคนใส่คลาส .wide) */
+:where(.wide) #table { max-width: min(1120px, 190dvh); --cw: clamp(38px, 8dvh, 66px); --sw: 116px; }
+:where(.wide) #felt { inset: 13% 7%; border-radius: 400px; border-width: 12px; }
+:where(.wide) #seats > *, :where(.wide) .bubble { left: var(--lx); top: var(--ly); }
+:where(.wide) .twice #center { --cw: clamp(34px, 6.6dvh, 54px); }
+:where(.wide) #center { top: 48%; }
+:where(.wide) #say { max-width: 420px; font-size: 1.05rem; }
+:where(.wide) .hole { --cw: 30px; height: 36px; }
+:where(.wide) .seat.open .hole { --cw: 38px; height: 50px; }
+:where(.wide) .seat.me .hole { --cw: 48px; height: 64px; }
+:where(.wide) .nm { font-size: .88rem; }
 @media (max-height: 700px) {
   #bar { min-height: 180px; padding-top: 6px; gap: 5px; }
   .acts .btn { min-height: 48px; }
@@ -339,7 +349,9 @@ details > summary { cursor: pointer; font-weight: 600; padding: 6px 0; }
   .seat.me .hole { --cw: 34px; height: 44px; }
   .tag { font-size: .68rem; height: 15px; line-height: 15px; margin-top: 1px; }
   .tag.good { font-size: .75rem; }
-  .dealer { width: 18px; height: 18px; font-size: .65rem; }
+  .seat { --d: 25px; }
+  .dealer { font-size: .9rem; }
+  .spot { top: 4px; font-size: .75rem; }
   .seat.empty { width: 38px; height: 38px; font-size: .7rem; }
   .bet { font-size: .74rem; }
   #center { translate: 0 9px; }
@@ -350,16 +362,21 @@ details > summary { cursor: pointer; font-weight: 600; padding: 6px 0; }
 }
 
 /* มือถือจอเตี้ยแนวตั้ง: ย่อที่นั่งให้ 10 คนไม่บังกัน */
-@media (max-height: 700px) and (max-aspect-ratio: 1/1) {
-  .hole { --cw: 19px; height: 16px; }
-  .seat.open .hole { --cw: 28px; height: 30px; }
-  .seat.me .hole { --cw: 40px; height: 52px; }
-  .plate { padding: 1px 5px 4px; line-height: 1.15; }
-  .tag { font-size: .68rem; height: 15px; line-height: 15px; margin-top: 1px; }
+@media (max-height: 700px) {
+  :where(:root:not(.wide)) .hole { --cw: 19px; height: 16px; }
+  :where(:root:not(.wide)) .seat.open .hole { --cw: 28px; height: 30px; }
+  :where(:root:not(.wide)) .seat.me .hole { --cw: 40px; height: 52px; }
+  :where(:root:not(.wide)) .plate { padding: 1px 5px 4px; line-height: 1.15; }
+  :where(:root:not(.wide)) .tag { font-size: .68rem; height: 15px; line-height: 15px; margin-top: 1px; }
 }
 
 /* จอเตี้ย: ตัดรูปชิปออก ให้ยอด bet ไม่ชนป้ายชื่อ */
-@media (max-height: 700px) and (max-aspect-ratio: 1/1), (max-height: 500px) {
+@media (max-height: 700px) {
+  :where(:root:not(.wide)) .bet { padding: 0 6px; font-size: .72rem; }
+  :where(:root:not(.wide)) .bet::before { display: none; }
+  :where(:root:not(.wide)) #sayBtn { width: 34px; height: 34px; font-size: 1.1rem; bottom: 1px; }
+}
+@media (max-height: 500px) {
   .bet { padding: 0 6px; font-size: .72rem; }
   .bet::before { display: none; }
   #sayBtn { width: 34px; height: 34px; font-size: 1.1rem; bottom: 1px; }

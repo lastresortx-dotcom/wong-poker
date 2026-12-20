@@ -1,11 +1,11 @@
 /* global Peer */
-import { bestHand, MAX_SEATS, SPEEDS, MAX_LEVELS, levelsFor, estimateMin, dealShares } from './engine.js';
+import { bestHand, positions, MAX_SEATS, SPEEDS, MAX_LEVELS, levelsFor, estimateMin, dealShares } from './engine.js';
 import { Host, Client, newCode, parseCode, savedRoom } from './net.js';
 import * as cloud from './cloud.js';
 import { accountUI } from './account.js';
 import { rankUI } from './rank.js';
 import { recapUI } from './recap.js';
-import { prefs, setPref, applyPrefs, THEMES, GROUPS, play, buzz, soundsFor } from './prefs.js';
+import { prefs, setPref, applyPrefs, canTall, THEMES, GROUPS, play, buzz, soundsFor } from './prefs.js';
 
 const $ = id => document.getElementById(id);
 const fmt = n => Number(n).toLocaleString('en-US');
@@ -287,11 +287,11 @@ function enter(code, name, host) {
   if (typeof Peer === 'undefined') { showHome(); return openDialog(h('p', {}, 'โหลดระบบเชื่อมต่อไม่สำเร็จ เช็กอินเทอร์เน็ตแล้วรีเฟรชหน้านี้')); }
   history.replaceState(null, '', location.pathname + location.search + '#' + code);
   $('home').hidden = true; $('room').hidden = false;
-  closeScene();
+  closeScene(); onChat([]);
   view = null; barKey = null; plan = null; autoTurn = 0; seen = { hand: 0, board: 0, board2: 0 };
   for (const id of ['seats', 'board', 'board2', 'pot', 'say', 'bar', 'bubbles']) $(id).replaceChildren();
   $('info').textContent = `ห้อง ${code}`;
-  const opts = { code, token, name, onView, onStatus, onSay, onHistory, onSeason, onRecap };
+  const opts = { code, token, name, onView, onStatus, onSay, onHistory, onSeason, onRecap, onChat };
   onStatus('connecting');
   net = host ? new Host({ ...opts, ...host }) : new Client(opts);
   keepAwake();
@@ -406,6 +406,7 @@ function render() {
   const runs = v.street === 'end' && v.result ? v.result.runs || [v.result.wins] : [], bounty = v.street === 'end' ? v.result?.bounty : null;
   const marker = ws => { const hits = new Set(ws.flatMap(w => w.cards)); return c => hits.size && c ? (hits.has(c) ? 'hit' : 'dim') : ''; };
   const mark = marker(runs.flat());
+  const spot = v.street ? positions(v.players, v.btn)[v.me] : null;
   const canMove = v.canSeat && !(my?.inHand && v.street) && (v.cfg.mode === 'cash' || v.phase === 'lobby' || !my);
   for (let seat = 0; seat < MAX_SEATS; seat++) {
     const slot = (seat - offset + MAX_SEATS) % MAX_SEATS, p = v.players.find(x => x.seat === seat);
@@ -417,7 +418,7 @@ function render() {
       continue;
     }
     const win = winners.get(p.id);
-    const cls = ['seat', p === my && 'me', p.folded && 'folded', v.turn === p.id && 'turn', win && 'win', p.cards[0] && 'open',
+    const cls = ['seat', slot > 5 && 'flip', p === my && 'me', p.folded && 'folded', v.turn === p.id && 'turn', win && 'win', p.cards[0] && 'open',
       (!p.conn || p.sitOut || p.place > 1) && 'away'].filter(Boolean).join(' ');
     const tag = win ? '+' + amt(win.amount + (bounty?.id === p.id ? bounty.total : 0))
       : bounty?.paid[p.id] ? '−' + amt(bounty.paid[p.id])
@@ -430,7 +431,8 @@ function render() {
         h('span', { class: 'nm' }, p.name), h('span', { class: 'st' }, amt(p.stack)),
         v.turn === p.id && h('span', { class: 'timer' + (v.bankOn ? ' bank' : '') }, h('i', { id: 'timer' }))),
         v.money && ['fixed', 'pko'].includes(v.cfg.bountyMode) && p.head > 0 && h('span', { class: 'head', title: 'ค่าหัว' }, fmt(p.head)),
-        v.btn === seat && h('span', { class: 'dealer', title: 'ปุ่มเจ้ามือ' }, 'D')),
+        v.btn === seat && h('span', { class: 'dealer', title: 'ปุ่มเจ้ามือ' }, 'D'),
+        p === my && spot && h('span', { class: 'spot', title: 'ตำแหน่งของคุณ' }, spot)),
       tag && h('span', { class: 'tag' + (win ? ' good' : '') }, tag)));
     if (p.bet) nodes.push(h('div', { class: 'bet', style: pos(BET, slot) }, amt(p.bet)));
   }
@@ -659,12 +661,13 @@ function turnControls(o) {
     const go = h('button', { class: 'btn primary', onclick: () => act('raise', raiseTo) }, word, label);
     const range = h('input', { type: 'range', min: 0, max: 1000, 'aria-label': 'เลื่อนจำนวนที่ลง' });
     const num = h('input', { type: 'number', inputmode: 'decimal', step: 'any', min: 0, 'aria-label': prefs.showBB ? 'พิมพ์จำนวน BB ที่ลง' : 'พิมพ์จำนวนที่ลง' });
-    const span = o.maxTo - o.minTo;
+    const span = o.maxTo - o.minTo, quick = [];
     const set = (n, from) => {
       raiseTo = Math.min(o.maxTo, Math.max(o.minTo, Math.round(n) || 0));
       word.textContent = raiseTo === o.maxTo ? 'All-in' : v.curBet ? 'Raise เป็น' : 'Bet';
       label.textContent = amt(raiseTo);
       if (from !== range) range.value = span ? Math.sqrt((raiseTo - o.minTo) / span) * 1000 : 1000;
+      for (const b of quick) b.classList.toggle('on', b.to === raiseTo);
       if (from !== num) num.value = prefs.showBB ? inBB(raiseTo) : raiseTo;
     };
     // ช่วงล่างเลื่อนละเอียดกว่า เพราะเดิมพันส่วนใหญ่อยู่แถวนั้น
@@ -676,9 +679,12 @@ function turnControls(o) {
     num.addEventListener('change', () => set(raiseTo));
     num.addEventListener('keydown', e => { if (e.key === 'Enter') num.blur(); });
     const pot = f => v.curBet + f * (v.pot + o.toCall);
-    const preset = (t, n) => h('button', { class: 'btn small', onclick: () => set(n) }, t);
+    const preset = (t, n) => Object.assign(h('button', { class: 'btn small', onclick: () => set(n) }, t), { to: Math.round(n) });
+    // มีคนลงก่อนแล้ว (รวม blind) เลือกเป็นเท่าของยอดนั้น ยังไม่มีใครลงเลือกตามกอง ยอดที่ลงไม่ได้ไม่ต้องโชว์
+    const sizes = v.curBet ? [2, 3, 4, 5, 6].map(x => [x + 'x', v.curBet * x]) : [['ต่ำสุด', o.minTo], ['⅓', pot(1 / 3)], ['½', pot(.5)], ['¾', pot(.75)]];
+    if (span) quick.push(...[...sizes, ['Pot', pot(1)]].filter(([t, n]) => t === 'ต่ำสุด' || (n >= o.minTo && n < o.maxTo)).map(([t, n]) => preset(t, n)), preset('All-in', o.maxTo));
     if (span) rows.push(
-      h('div', { class: 'presets' }, preset('ต่ำสุด', o.minTo), preset('½ pot', pot(.5)), preset('¾ pot', pot(.75)), preset('Pot', pot(1)), preset('All-in', o.maxTo)),
+      h('div', { class: 'presets' }, quick),
       h('div', { class: 'slide' }, range, num));
     set(o.minTo);
     main.append(go);
@@ -815,24 +821,50 @@ function onHistory(list) {
 const EMOJI = ['😂', '😎', '😭', '😡', '🤔', '😱', '👏', '🔥', '🐟', '💰', '🙏', '👍'];
 const PHRASES = ['โชคดีนะ', 'มือสวย!', 'คิดนานจัง', 'บลัฟแน่ๆ', '7-2 แน่ๆ', 'ยอมแล้ว', 'อีกมือ!', 'ขอบคุณสำหรับชิป'];
 
+// ข้อความย้อนหลัง เจ้าห้องเก็บให้ ต่อกลับเข้ามาก็ยังอ่านได้
+const KEEP = 40;
+let chat = [], unread = 0, chatBox = null;
+function onChat(list) {
+  const now = Date.now();
+  chat = list.map(({ id, name, text, ago }) => ({ id, name, text, at: now - ago }));
+  drawChat();
+}
+function drawChat() {
+  if (chatBox?.isConnected && dlg.open) {
+    chatBox.replaceChildren(...(chat.length ? chat.map(m => h('li', { class: m.id === view?.me ? 'me' : '' },
+      h('small', {}, new Date(m.at).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' })), h('span', {}, h('b', {}, m.name), ' ', m.text))) : [h('li', {}, 'ยังไม่มีข้อความ')]));
+    chatBox.scrollTop = chatBox.scrollHeight;
+    unread = 0;
+  }
+  $('unread').hidden = !unread;
+  $('unread').textContent = unread > 9 ? '9+' : unread;
+}
+
 function sayPanel() {
   const send = text => { if (text.trim()) net.do({ t: 'say', text }); dlg.close(); };
   const input = h('input', { maxlength: 40, placeholder: 'พิมพ์เอง ไม่เกิน 40 ตัว', 'aria-label': 'ข้อความ', autocomplete: 'off' });
-  openDialog(h('h2', {}, 'ส่งให้ทั้งโต๊ะ'),
+  chatBox = h('ul', { class: 'chat', 'aria-label': 'ข้อความย้อนหลัง', tabindex: 0 });
+  openDialog(h('h2', {}, 'ข้อความ'), chatBox,
     h('div', { class: 'emoji' }, EMOJI.map(x => h('button', { class: 'btn', onclick: () => send(x) }, x))),
     h('div', { class: 'phrases' }, PHRASES.map(x => h('button', { class: 'btn small', onclick: () => send(x) }, x))),
     h('form', { class: 'joinrow', onsubmit: e => { e.preventDefault(); send(input.value); } }, input, h('button', { class: 'btn primary' }, 'ส่ง')));
+  drawChat();
 }
 $('sayBtn').addEventListener('click', sayPanel);
 
 function onSay(id, text) {
   const p = view && player(id);
+  if (p) {
+    chat = [...chat, { id, name: p.name, text, at: Date.now() }].slice(-KEEP);
+    if (id !== view.me) unread++;
+    drawChat();
+  }
   if (!prefs.emotes || p?.seat == null) return;
   const slot = (p.seat - (me()?.seat ?? 0) + MAX_SEATS) % MAX_SEATS, big = /^\p{Extended_Pictographic}/u.test(text) && [...text].length < 4;
   const el = h('div', { class: ['bubble', big && 'big', slot === 0 ? 'mine' : slot === 5 ? '' : slot < 5 ? 'left' : 'right'].filter(Boolean).join(' '), style: pos(SEAT, slot), 'data-id': id }, text);
   $('bubbles').querySelector(`[data-id="${id}"]`)?.remove();
   $('bubbles').append(el);
-  setTimeout(() => el.remove(), 4500);
+  setTimeout(() => el.remove(), big ? 4500 : 8000);
   play('say');
 }
 
@@ -915,7 +947,7 @@ function settings() {
   const swatches = THEMES.map(([id, name]) => h('label', { class: 'swatch' },
     h('input', { type: 'radio', name: 'theme', checked: prefs.theme === id, onchange: () => change('theme', id) }),
     h('span', { class: 'mini', 'data-theme': id }, h('i'), h('b')), name));
-  const switches = list => list.filter(([k]) => k !== 'vibrate' || navigator.vibrate).map(([k, label, demo]) => h('label', { class: 'switch' }, label,
+  const switches = list => list.filter(([k]) => k === 'tall' ? canTall() : k !== 'vibrate' || navigator.vibrate).map(([k, label, demo]) => h('label', { class: 'switch' }, label,
     h('input', { type: 'checkbox', role: 'switch', checked: prefs[k], onchange: e => {
       change(k, e.target.checked);
       if (k === 'sound') subs.disabled = !e.target.checked;

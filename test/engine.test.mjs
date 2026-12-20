@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Table, bestHand, score5, newDeck, randomInt, cleanConfig, levelsFor, estimateMin, prizeList, dealShares, autoPayout } from '../js/engine.js';
+import { Table, bestHand, score5, newDeck, randomInt, cleanConfig, levelsFor, estimateMin, prizeList, dealShares, autoPayout, positions } from '../js/engine.js';
 import { fastScore, equity, newGame, recordHand, gameDoc } from '../js/stats.js';
 import { recapOf, nicknames } from '../js/recap.js';
 import { rangeOf, totals, ranked, rivals, AWARDS } from '../js/rank.js';
@@ -437,6 +437,15 @@ test('สถิติ: สรุปทัวร์ ITM bubble และน็อ
   assert.deepEqual([u2.place, u2.itm, u2.bubble], [3, false, false]);
   assert.deepEqual(d.pids, ['u0', 'u1', 'u2']); assert.ok(!JSON.stringify(d).includes('t0'));
   t.reset(); assert.equal(t.s.rec, null); assert.equal(Object.keys(t.s.accounts).length, 3);
+});
+
+test('ชื่อตำแหน่งตามจำนวนคน', () => {
+  const names = n => { const ps = Array.from({ length: n }, (_, i) => ({ id: i, seat: i, inHand: true })), r = positions([...ps, { id: 'x', seat: 9.5, inHand: false }], 0); return ps.map(p => r[p.id]).join(' '); };
+  assert.equal(names(2), 'BTN BB'); assert.equal(names(3), 'BTN SB BB'); assert.equal(names(4), 'BTN SB BB CO'); assert.equal(names(5), 'BTN SB BB UTG CO');
+  assert.equal(names(6), 'BTN SB BB UTG HJ CO'); assert.equal(names(7), 'BTN SB BB UTG LJ HJ CO');
+  assert.equal(names(10), 'BTN SB BB UTG UTG+1 UTG+2 UTG+3 LJ HJ CO');
+  const t = T([1000, 1000, 1000, 1000]), p = positions(t.s.players, t.s.btn), at = k => t.s.players.find(x => p[x.id] === k);
+  assert.equal(at('BTN').seat, t.s.btn); assert.equal(at('SB').last, 'SB'); assert.equal(at('BB').last, 'BB'); assert.equal(t.s.turn, at('CO').id);
 });
 
 test('ไฮไลต์: มือเด่น คนไม่ login ก็นับ และไม่เผยไพ่ที่หมอบ', () => {

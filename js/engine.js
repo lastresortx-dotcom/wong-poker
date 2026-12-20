@@ -202,6 +202,17 @@ export function cleanRules(c = {}, cash = true) {
   };
 }
 
+// ชื่อตำแหน่งของคนที่ได้ไพ่มือนี้ { id: 'BTN' } นับวนจาก button
+export function positions(players, btn) {
+  const ps = players.filter(p => p.inHand && p.seat != null).sort((a, b) => a.seat - b.seat), i = ps.findIndex(p => p.seat === btn), n = ps.length;
+  if (i < 0 || n < 2) return {};
+  const early = Math.max(0, n - 6), mid = n - 3 - early; // mid = ที่นั่งท้ายๆ ก่อน button ส่วนคนแรกที่พูดเป็น UTG เสมอ (เหลือ 4 คนเป็น CO)
+  const rest = [...Array.from({ length: early }, (_, k) => k ? `UTG+${k}` : 'UTG'), ...['LJ', 'HJ', 'CO'].slice(3 - Math.max(0, mid))];
+  if (!early && mid > 1) rest[0] = 'UTG';
+  const names = n === 2 ? ['BTN', 'BB'] : ['BTN', 'SB', 'BB', ...rest];
+  return Object.fromEntries(names.map((x, k) => [ps[(i + k) % n].id, x]));
+}
+
 export const is72o = ([a, b]) => a[1] !== b[1] && [a[0], b[0]].sort().join('') === '27';
 
 const cleanName = n => String(n ?? '').replace(/\s+/g, ' ').trim().slice(0, 16) || 'ไม่มีชื่อ';
@@ -212,7 +223,7 @@ export class Table {
     // เติมช่องที่ห้องซึ่งเซฟไว้ก่อนอัปเดตยังไม่มี
     this.s = { bomb: false, bombNext: false, board2: null, vote: null, runs: 0, bankOn: false, newRules: null, acts: [], history: [],
       ante: 0, handLevel: state.level, breakDue: null, breakEnds: null, addonOpen: false, addonOnly: false, waitEnds: null, outNo: 100, queue: [], deal: null, dealAsk: null, dealHand: null, dealt: null, season: { no: 0, rows: {} },
-      runAt: null, rec: null, reel: null, recap: null, accounts: {}, statsOn: null, ...state }; // rec = สถิติของเกมนี้, reel = จดไว้ทำไฮไลต์, recap = ไฮไลต์ของทัวร์ล่าสุด, accounts = token -> บัญชี
+      runAt: null, rec: null, reel: null, recap: null, chat: [], accounts: {}, statsOn: null, ...state }; // rec = สถิติของเกมนี้, reel = จดไว้ทำไฮไลต์, recap = ไฮไลต์ของทัวร์ล่าสุด, accounts = token -> บัญชี
     this.s.cfg = cleanConfig(this.s.cfg);
     for (const p of this.s.players) {
       p.bank ??= this.s.cfg.bankSec * 1000; p.straddle ??= false;
@@ -659,7 +670,7 @@ export class Table {
     // คนที่คืนที่นั่งไปกลางทัวร์ได้คิวก่อนคนที่ยังไม่เคยลง
     const back = this.cash ? [] : s.players.filter(p => p.conn && p.seat == null).sort((a, b) => a.place - b.place).map(({ token, name, conn }) => ({ token, name, conn }));
     const fresh = Table.create(s.cfg).s;
-    this.s = Object.assign(fresh, { players: keep, nextId: s.nextId, season: s.season, recap: s.recap, accounts: s.accounts, statsOn: s.statsOn, queue: [...back, ...s.queue.filter(q => !s.players.some(p => p.token === q.token))] });
+    this.s = Object.assign(fresh, { players: keep, nextId: s.nextId, season: s.season, recap: s.recap, chat: s.chat, accounts: s.accounts, statsOn: s.statsOn, queue: [...back, ...s.queue.filter(q => !s.players.some(p => p.token === q.token))] });
     this.fill(0);
   }
 

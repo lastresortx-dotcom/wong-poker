@@ -20,6 +20,7 @@ export const GROUPS = [
     ['vibrate', 'สั่นเมื่อถึงตา'],
   ]],
   ['หน้าจอ', [
+    ['tall', 'โต๊ะแนวตั้ง'],
     ['showBB', 'แสดงชิปเป็น big blind (BB)'],
     ['fourColor', 'ไพ่ 4 สี (♦ น้ำเงิน ♣ เขียว)'],
     ['handName', 'บอกชื่อมือที่คุณมี'],
@@ -31,7 +32,7 @@ export const GROUPS = [
 
 const DEFAULTS = {
   look: 2, theme: 'dark', volume: 70, sound: true, sTurn: true, sSoon: true, sTime: true, sAction: true, sCards: true, sWin: true, sSay: true,
-  vibrate: true, showBB: false, fourColor: true, handName: true, preAct: true, emotes: true, anim: true,
+  vibrate: true, tall: false, showBB: false, fourColor: true, handName: true, preAct: true, emotes: true, anim: true,
 };
 
 function load() {
@@ -48,9 +49,15 @@ function load() {
 
 export const prefs = load();
 
+// จอกว้างใช้โต๊ะแนวนอน ยกเว้นเลือกแนวตั้งเอง จอเตี้ย (มือถือแนวนอน) โต๊ะแนวตั้งไม่พอที่ จึงไม่มีให้เลือก
+const WIDE = matchMedia('(min-width: 560px) and (min-aspect-ratio: 1/1)'), HIGH = matchMedia('(min-height: 600px)');
+export const canTall = () => WIDE.matches && HIGH.matches;
+for (const m of [WIDE, HIGH]) m.addEventListener('change', () => applyPrefs());
+
 export function applyPrefs() {
   const r = document.documentElement;
   r.dataset.theme = prefs.theme;
+  r.classList.toggle('wide', WIDE.matches && !(prefs.tall && HIGH.matches));
   r.classList.toggle('two-color', !prefs.fourColor);
   r.classList.toggle('no-anim', !prefs.anim);
   const meta = document.querySelector('meta[name=theme-color]');

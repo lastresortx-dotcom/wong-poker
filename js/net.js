@@ -11,6 +11,7 @@ const ALPHA = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const SAVE_KEY = 'poker-host';
 const MAX_CONNS = 60;
 const GAME_MS = 12 * 3600000; // cash ที่เล่นยาวกว่านี้ตัดเป็นเกมใหม่ สถิติรายสัปดาห์/เดือนจะได้ไม่เพี้ยน
+const CHAT = 40; // เก็บข้อความย้อนหลังกี่ข้อความ (ทั้งชุดต้องส่งได้ในข้อความเดียว ไม่เกิน 16 KB)
 const within = (ms, p) => Promise.race([p, new Promise(r => setTimeout(r, ms, null))]);
 
 // STUN อย่างเดียว: TURN ฟรีของ PeerJS ใช้ไม่ได้แล้ว ถ้าต่อตรงไม่ได้ให้ไปทาง relay.js แทน
@@ -35,8 +36,8 @@ export function savedRoom() {
 }
 
 export class Host {
-  constructor({ code, cfg, saved, token, name, onView, onStatus, onSay, onHistory, onSeason, onRecap }) {
-    Object.assign(this, { code, token, name, onView, onStatus, onSay, onHistory, onSeason, onRecap, isHost: true });
+  constructor({ code, cfg, saved, token, name, onView, onStatus, onSay, onHistory, onSeason, onRecap, onChat }) {
+    Object.assign(this, { code, token, name, onView, onStatus, onSay, onHistory, onSeason, onRecap, onChat, isHost: true });
     this.said = new Map(); // token -> เวลาที่ส่งข้อความล่าสุด
     this.conns = new Map(); // conn -> { token, name, last }
     const now = Date.now();
@@ -58,7 +59,7 @@ export class Host {
     this.openPeer(0);
     this.stopLoop = steadyInterval(() => this.loop(), 250);
     this.beat = setInterval(() => this.save(), 2000);
-    queueMicrotask(() => this.publish());
+    queueMicrotask(() => { this.publish(); this.onChat(this.chatLog()); });
   }
 
   openPeer(tries) {
@@ -128,6 +129,7 @@ export class Host {
     info.token = token; info.name = accounts[token]?.name || m.name;
     t.join(token, info.name, undefined, Date.now());
     this.publish();
+    this.send(conn, { t: 'chat', list: this.chatLog() });
   }
 
   // ---------- สถิติ ----------
@@ -208,14 +210,19 @@ export class Host {
     if (ok) this.publish();
   }
 
-  // อีโมจิ/ข้อความสั้น ไม่เก็บไว้ในโต๊ะ ส่งผ่านแล้วจบ
+  // อีโมจิ/ข้อความสั้น เก็บไว้ให้คนที่หลุดหรือเข้าทีหลังอ่านย้อนได้
   say(token, id, text, now) {
     text = typeof text === 'string' ? [...text.replace(/[\p{Cc}\s]+/gu, ' ').trim()].slice(0, 40).join('') : '';
     if (!text || now - (this.said.get(token) || 0) < 1000) return;
     this.said.set(token, now);
+    const { chat } = this.table.s;
+    chat.push({ id, name: this.table.byId(id).name, text, at: now });
+    if (chat.length > CHAT) chat.shift();
     for (const [c, i] of this.conns) if (i.token) this.send(c, { t: 'say', id, text });
     this.onSay(id, text);
   }
+
+  chatLog() { const now = Date.now(); return this.table.s.chat.map(({ at, ...m }) => ({ ...m, ago: now - at })); }
 
   // ส่งทีละมือ เพราะ PeerJS ส่งข้อความเกิน 16 KB ไม่ได้
   sendHistory(token, list) {
@@ -283,8 +290,8 @@ export class Host {
 }
 
 export class Client {
-  constructor({ code, token, name, onView, onStatus, onSay, onHistory, onSeason, onRecap }) {
-    Object.assign(this, { code, token, name, onView, onStatus, onSay, onHistory, onSeason, onRecap, isHost: false });
+  constructor({ code, token, name, onView, onStatus, onSay, onHistory, onSeason, onRecap, onChat }) {
+    Object.assign(this, { code, token, name, onView, onStatus, onSay, onHistory, onSeason, onRecap, onChat, isHost: false });
     this.connect();
     this.timer = setInterval(() => this.loop(), 4000);
     this.wake = () => { if (document.visibilityState === 'visible') this.loop(); };
@@ -343,6 +350,7 @@ export class Client {
       this.last = Date.now();
       if (m?.t === 'view') { this.missing = this.failed = false; this.onStatus('ok'); this.onView(m.v); }
       else if (m?.t === 'say') this.onSay(m.id, m.text);
+      else if (m?.t === 'chat') this.onChat(m.list);
       else if (m?.t === 'season') this.onSeason(m.season);
       else if (m?.t === 'recap') this.onRecap(m.recap);
       else if (m?.t === 'hist') {
