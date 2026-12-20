@@ -4,6 +4,7 @@ import { Table, randomInt } from './engine.js';
 import { RelayHost, relayConnect } from './relay.js';
 import * as cloud from './cloud.js';
 import { newGame, recordHand, gameDoc } from './stats.js';
+import { recapOf } from './recap.js';
 
 const PREFIX = 'wong-poker-v1-';
 const ALPHA = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
@@ -34,8 +35,8 @@ export function savedRoom() {
 }
 
 export class Host {
-  constructor({ code, cfg, saved, token, name, onView, onStatus, onSay, onHistory, onSeason }) {
-    Object.assign(this, { code, token, name, onView, onStatus, onSay, onHistory, onSeason, isHost: true });
+  constructor({ code, cfg, saved, token, name, onView, onStatus, onSay, onHistory, onSeason, onRecap }) {
+    Object.assign(this, { code, token, name, onView, onStatus, onSay, onHistory, onSeason, onRecap, isHost: true });
     this.said = new Map(); // token -> เวลาที่ส่งข้อความล่าสุด
     this.conns = new Map(); // conn -> { token, name, last }
     const now = Date.now();
@@ -132,12 +133,23 @@ export class Host {
   // ---------- สถิติ ----------
 
   record(hand) {
-    const s = this.table.s, now = Date.now(), pidOf = id => s.accounts[this.table.byId(id)?.token]?.pid;
+    const s = this.table.s;
+    if (!this.table.cash) recordHand(s.reel ??= newGame('', 0), hand, id => id); // ไฮไลต์นับทุกคน ไม่ต้อง login
+    const now = Date.now(), pidOf = id => s.accounts[this.table.byId(id)?.token]?.pid;
     if (!cloud.me || (!s.rec && hand.rows.filter(r => pidOf(r.id)).length < 2)) return; // เก็บเมื่อมีคน login เล่นด้วยกันอย่างน้อย 2 คน
     if (s.rec && this.table.cash && now - s.rec.at > GAME_MS) { this.upload(true); s.rec = null; }
     s.rec ??= newGame(cloud.gameId(), now);
     recordHand(s.rec, hand, pidOf);
     if (s.rec.hands % 10 === 0) this.upload(false);
+  }
+
+  // จบทัวร์แล้วสรุปไฮไลต์ครั้งเดียว เก็บไว้ดูได้จนกว่าทัวร์หน้าจะจบ
+  wrapUp() {
+    const { s } = this.table, g = s.reel;
+    if (!g) return;
+    s.reel = null;
+    const accounts = Object.fromEntries(s.players.map(p => [p.token, { pid: p.id, name: p.name }]));
+    try { s.recap = recapOf(gameDoc(g, this.table, { room: '', host: '', done: true, now: 0, accounts })); } catch (e) { s.recap = null; console.error(e); }
   }
 
   upload(done) {
@@ -169,6 +181,7 @@ export class Host {
     if (m.t === 'history') return this.sendHistory(token, t.historyFor(id));
     if (host && m.t === 'clearseason') t.clearSeason();
     if (m.t === 'season' || (host && m.t === 'clearseason')) return this.sendSeason(token);
+    if (m.t === 'recap') return this.sendRecap(token);
     if (m.t === 'sit') ok = t.sit(token, name, m.seat, now);
     else if (m.t === 'queue') ok = m.on ? t.enqueue(token, name, now) : t.unqueue(token);
     else if (host && m.t === 'start') ok = t.start(now);
@@ -219,6 +232,13 @@ export class Host {
     for (const [c, i] of this.conns) if (i.token === token) this.send(c, { t: 'season', season });
   }
 
+  sendRecap(token) {
+    const { recap } = this.table.s;
+    if (!recap) return;
+    if (token === this.token) return this.onRecap(recap);
+    for (const [c, i] of this.conns) if (i.token === token) this.send(c, { t: 'recap', recap });
+  }
+
   kick(id, now) {
     const p = this.table.byId(id);
     if (!p || p.token === this.token) return false;
@@ -237,7 +257,7 @@ export class Host {
   publish() {
     if (this.closed) return;
     const now = Date.now(), t = this.table;
-    if (t.s.phase === 'finished') this.upload(true);
+    if (t.s.phase === 'finished') { this.wrapUp(); this.upload(true); }
     for (const [c, i] of this.conns) if (i.token) this.send(c, { t: 'view', v: t.viewFor(t.byToken(i.token)?.id, now, i.token) });
     this.save();
     this.onView(t.viewFor(t.byToken(this.token)?.id, now));
@@ -263,8 +283,8 @@ export class Host {
 }
 
 export class Client {
-  constructor({ code, token, name, onView, onStatus, onSay, onHistory, onSeason }) {
-    Object.assign(this, { code, token, name, onView, onStatus, onSay, onHistory, onSeason, isHost: false });
+  constructor({ code, token, name, onView, onStatus, onSay, onHistory, onSeason, onRecap }) {
+    Object.assign(this, { code, token, name, onView, onStatus, onSay, onHistory, onSeason, onRecap, isHost: false });
     this.connect();
     this.timer = setInterval(() => this.loop(), 4000);
     this.wake = () => { if (document.visibilityState === 'visible') this.loop(); };
@@ -324,6 +344,7 @@ export class Client {
       if (m?.t === 'view') { this.missing = this.failed = false; this.onStatus('ok'); this.onView(m.v); }
       else if (m?.t === 'say') this.onSay(m.id, m.text);
       else if (m?.t === 'season') this.onSeason(m.season);
+      else if (m?.t === 'recap') this.onRecap(m.recap);
       else if (m?.t === 'hist') {
         if (m.hand) this.hist?.list.push(m.hand); else this.hist = { n: m.n, list: [] };
         if (this.hist && this.hist.list.length === this.hist.n) { this.onHistory(this.hist.list); this.hist = null; }

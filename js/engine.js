@@ -212,7 +212,7 @@ export class Table {
     // เติมช่องที่ห้องซึ่งเซฟไว้ก่อนอัปเดตยังไม่มี
     this.s = { bomb: false, bombNext: false, board2: null, vote: null, runs: 0, bankOn: false, newRules: null, acts: [], history: [],
       ante: 0, handLevel: state.level, breakDue: null, breakEnds: null, addonOpen: false, addonOnly: false, waitEnds: null, outNo: 100, queue: [], deal: null, dealAsk: null, dealHand: null, dealt: null, season: { no: 0, rows: {} },
-      runAt: null, rec: null, accounts: {}, statsOn: null, ...state }; // rec = สถิติของเกมนี้, accounts = token -> บัญชี
+      runAt: null, rec: null, reel: null, recap: null, accounts: {}, statsOn: null, ...state }; // rec = สถิติของเกมนี้, reel = จดไว้ทำไฮไลต์, recap = ไฮไลต์ของทัวร์ล่าสุด, accounts = token -> บัญชี
     this.s.cfg = cleanConfig(this.s.cfg);
     for (const p of this.s.players) {
       p.bank ??= this.s.cfg.bankSec * 1000; p.straddle ??= false;
@@ -659,7 +659,7 @@ export class Table {
     // คนที่คืนที่นั่งไปกลางทัวร์ได้คิวก่อนคนที่ยังไม่เคยลง
     const back = this.cash ? [] : s.players.filter(p => p.conn && p.seat == null).sort((a, b) => a.place - b.place).map(({ token, name, conn }) => ({ token, name, conn }));
     const fresh = Table.create(s.cfg).s;
-    this.s = Object.assign(fresh, { players: keep, nextId: s.nextId, season: s.season, accounts: s.accounts, statsOn: s.statsOn, queue: [...back, ...s.queue.filter(q => !s.players.some(p => p.token === q.token))] });
+    this.s = Object.assign(fresh, { players: keep, nextId: s.nextId, season: s.season, recap: s.recap, accounts: s.accounts, statsOn: s.statsOn, queue: [...back, ...s.queue.filter(q => !s.players.some(p => p.token === q.token))] });
     this.fill(0);
   }
 
@@ -1049,7 +1049,7 @@ export class Table {
       pot: sum(s.players, p => p.total) + s.ante, pots: this.pots(p => p.total - p.bet).map(p => p.amount),
       bomb: s.bomb, board2: s.board2, vote: s.vote && { yes: s.vote, left: left(s.nextAt) }, bankOn: s.bankOn, newRules: s.newRules,
       bombNext: s.bombNext, bombIn: !this.cash ? null : s.bombNext ? 1 : s.cfg.bombEvery ? s.cfg.bombEvery - s.handNo % s.cfg.bombEvery : null,
-      result: s.result, log: s.log.slice(-15), opts: me && s.turn === me.id ? this.options(me) : null,
+      result: s.result, recap: !!s.recap, log: s.log.slice(-15), opts: me && s.turn === me.id ? this.options(me) : null,
       players: s.players.map(p => p.seat == null ? { // ไม่ได้นั่งอยู่: ส่งเท่าที่ใช้ในหน้าสรุป
         id: p.id, name: p.name, seat: null, conn: p.conn, stack: p.stack, total: 0, bought: p.bought, place: p.place, buys: p.buys, addon: p.addon, noRebuy: p.noRebuy, cards: [], ...bonus(p),
       } : ({

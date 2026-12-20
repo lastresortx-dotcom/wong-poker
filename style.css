@@ -231,6 +231,22 @@ details > summary { cursor: pointer; font-weight: 600; padding: 6px 0; }
 .award li p { grid-column: 2 / -1; text-align: right; }
 .award .tiny { margin: 0 0 0 3px; }
 
+/* ไฮไลต์หลังจบทัวร์ */
+.moment, .nicks { border-top: 1px solid var(--line); padding-top: 10px; }
+.moment h3, .nicks h3 { margin: 0; }
+.moment .what { overflow-wrap: anywhere; }
+.moment .what b { font-size: 1.35rem; margin-right: 6px; }
+.moment .flop { margin: 6px 0 2px; }
+.moment ul, .nicks ul { list-style: none; margin: 4px 0; padding: 0; }
+.moment li { display: grid; grid-template-columns: minmax(0, 1fr) auto 58px; align-items: center; gap: 8px; padding: 5px 4px; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+.moment li span { overflow-wrap: anywhere; }
+.moment li > b { text-align: right; }
+.moment li small { display: block; }
+.moment .star, .nicks .me { background: color-mix(in srgb, var(--call) 45%, transparent); }
+.nicks li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 10px; padding: 6px 4px; border-bottom: 1px solid var(--line); }
+.nicks li span { text-align: right; overflow-wrap: anywhere; }
+.nicks li small { grid-column: 1 / -1; }
+
 /* มือย้อนหลัง */
 .past { border-bottom: 1px solid var(--line); }
 .past summary { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; cursor: pointer; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }

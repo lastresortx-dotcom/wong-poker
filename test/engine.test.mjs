@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Table, bestHand, score5, newDeck, randomInt, cleanConfig, levelsFor, estimateMin, prizeList, dealShares, autoPayout } from '../js/engine.js';
 import { fastScore, equity, newGame, recordHand, gameDoc } from '../js/stats.js';
+import { recapOf, nicknames } from '../js/recap.js';
 import { rangeOf, totals, ranked, rivals, AWARDS } from '../js/rank.js';
 
 const chips = t => t.s.players.reduce((a, p) => a + p.stack + p.total, t.s.ante);
@@ -438,6 +439,28 @@ test('สถิติ: สรุปทัวร์ ITM bubble และน็อ
   t.reset(); assert.equal(t.s.rec, null); assert.equal(Object.keys(t.s.accounts).length, 3);
 });
 
+test('ไฮไลต์: มือเด่น คนไม่ login ก็นับ และไม่เผยไพ่ที่หมอบ', () => {
+  const t = T([2000, 2000, 2000]), g = newGame('', 0);
+  t.onHand = hand => recordHand(g, hand, id => id);
+  rig(t, ['As Ah', 'Ks Kh', '7c 2d'], 'Kd 8s 5c 3h 9d');
+  act(t, 'raise', 300); act(t, 'raise', 2000); act(t, 'fold'); act(t, 'call'); finish(t);
+  const accounts = Object.fromEntries(t.s.players.map(p => [p.token, { pid: p.id, name: p.name }]));
+  const doc = gameDoc(g, t, { done: true, now: 1, accounts }), r = recapOf(doc), [a, b] = t.s.players;
+  assert.deepEqual([r.top.best.pid, r.top.pot.pid, r.top.beat.pid, r.top.draw], [b.id, b.id, a.id, null]);
+  assert.equal(Object.keys(doc.players).length, 3); assert.equal(r.top.beat.rows.length, 2);
+  assert.ok(!JSON.stringify(r).includes('7c 2d')); assert.ok(!JSON.stringify(r).includes(a.token + '"'));
+});
+
+test('ไฮไลต์: ฉายาคนละหนึ่ง และต้องเป็นที่หนึ่งของเรื่องนั้นจริง', () => {
+  const p = (name, place, more) => ({ name, place, h: 20, w: 2, v: 6, r: 1, a: 0, luck: 0, kos: 0, buys: 0, bubble: false, ...more });
+  const n = nicknames({ entries: 5, players: {
+    a: p('A', 1, { kos: 3, a: 5, w: 9 }), b: p('B', 2, { bubble: true, luck: -5000 }), c: p('C', 3, { a: 4, luck: -2500 }), d: p('D', 4, { v: 2 }), e: p('E', 5, { h: 3, v: 3, r: 3 }),
+  } });
+  // C all-in 4 ครั้งแต่ A มากกว่า จึงไม่ได้ฉายา และ E เล่นน้อยเกินจะตัดสินสไตล์
+  assert.deepEqual(n.map(x => [x.pid, x.title]), [['a', 'นักล่า'], ['b', 'ราชา Bubble'], ['d', 'สายหิน'], ['e', 'มาไวไปไว']]);
+  assert.deepEqual(nicknames({ entries: 2, players: { a: p('A', 1, { h: 1, w: 1 }), b: p('B', 2, { h: 1, w: 0 }) } }), []);
+});
+
 test('อันดับ: ช่วงสัปดาห์เริ่มวันจันทร์ และเดือน', () => {
   const at = (...x) => +new Date(...x), r = (k, b, now) => { const { from, to } = rangeOf(k, b, now); return [from, to]; };
   assert.deepEqual(r('week', 0, at(2026, 11, 20, 23, 59)), [at(2026, 11, 14), at(2026, 11, 21)]); // อาทิตย์ยังเป็นสัปดาห์เดิม
@@ -576,7 +599,7 @@ test('ข้อความที่ส่งให้เพื่อนเล�
 
 // สุ่มเล่นมั่วๆ ทั้งคนหลุด ลุก นั่ง เติมชิป: ชิปต้องไม่หาย ไม่งอก และเกมต้องไม่ค้าง
 for (const mode of ['cash', 'tournament']) test(`จำลองสุ่ม ${mode}`, () => {
-  let hands = 0, docSize = 0;
+  let hands = 0, docSize = 0, recapSize = 0;
   const seen = { votes: 0, twice: 0, bounty: 0, bomb: 0, ante: 0, rest: 0, rebuy: 0, addon: 0, late: 0, wait: 0, queue: 0, ask: 0, dealt: 0, money: 0, mystery: 0 };
   for (let g = 0; g < (mode === 'cash' ? 40 : 150); g++) {
     const n = 2 + randomInt(9), t = Table.create({
@@ -639,6 +662,7 @@ for (const mode of ['cash', 'tournament']) test(`จำลองสุ่ม ${m
       for (const p of Object.values(rec.players)) assert.ok(p.w <= p.h && p.sw <= p.s && p.r <= p.v && p.v <= p.h && Number.isInteger(p.luck), JSON.stringify(p));
       assert.equal(rec.hands, t.s.handNo - (t.midHand ? 1 : 0)); assert.equal(Object.values(rec.players).reduce((a, p) => a + p.chips, 0), 0);
       for (const p of t.s.players) t.s.accounts[p.token] = { pid: p.token, name: p.name };
+      if (mode === 'tournament') recapSize = Math.max(recapSize, new TextEncoder().encode(JSON.stringify(recapOf(gameDoc(rec, t, { done: true, now: 1 })))).length);
       docSize = Math.max(docSize, JSON.stringify(gameDoc(rec, t, { room: 'x', host: 'x', done: true, now: 1 })).length);
     }
     hands += t.s.handNo;
@@ -653,5 +677,5 @@ for (const mode of ['cash', 'tournament']) test(`จำลองสุ่ม ${m
   }
   if (mode === 'cash') assert.ok(seen.votes && seen.twice && seen.bounty && seen.bomb, JSON.stringify(seen));
   else assert.ok(seen.ante && seen.rest && seen.rebuy && seen.addon && seen.late && seen.wait && seen.queue && seen.ask && seen.dealt && seen.mystery, JSON.stringify(seen));
-  assert.ok(docSize > 0 && docSize < 200000); console.log(`${mode}: สรุปเกมใหญ่สุด ${docSize} ตัวอักษร, ${hands} มือ ${JSON.stringify(seen)}`);
+  assert.ok(docSize > 0 && docSize < 200000); assert.ok(recapSize < 12000, `ไฮไลต์ ${recapSize}`); console.log(`${mode}: สรุปเกมใหญ่สุด ${docSize} ตัวอักษร, ${hands} มือ ${JSON.stringify(seen)}`);
 });

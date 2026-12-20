@@ -54,8 +54,8 @@ export function ranked(list, ...keys) {
   return out.map((x, i) => { if (!i || cmp(out[i - 1], x)) place = i + 1; return { ...x, place }; });
 }
 
-const num = n => n.toLocaleString('en-US');
-const bb = n => num(Math.round(n / 100)) + ' BB';
+export const num = n => n.toLocaleString('en-US');
+export const bb = n => num(Math.round(n / 100)) + ' BB';
 const pct = (a, b) => b ? Math.round(a * 100 / b) + '%' : '';
 // [ชื่อ, คำอธิบาย, ค่าที่ใช้เรียง (ต้องมากกว่า 0), ข้อความ, รายละเอียด]
 export const AWARDS = [

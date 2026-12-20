@@ -4,6 +4,7 @@ import { Host, Client, newCode, parseCode, savedRoom } from './net.js';
 import * as cloud from './cloud.js';
 import { accountUI } from './account.js';
 import { rankUI } from './rank.js';
+import { recapUI } from './recap.js';
 import { prefs, setPref, applyPrefs, THEMES, GROUPS, play, buzz, soundsFor } from './prefs.js';
 
 const $ = id => document.getElementById(id);
@@ -62,6 +63,7 @@ nameInput.addEventListener('input', () => nameInput.classList.remove('need'));
 // บัญชีบนหน้าแรก: login แล้วใช้ชื่อจากบัญชี ไม่ login ก็พิมพ์ชื่อเล่นได้ แต่ไม่เก็บสถิติ
 const ui = accountUI({ h, openDialog, closeDialog: () => dlg.close(), onChange: drawAccount });
 const showRank = rankUI({ h, openDialog, tiny: c => tiny(c), signed: n => signed(n), onSignedOut: () => { if (!net) drawAccount(); } });
+const onRecap = recapUI({ h, openDialog, tiny: c => tiny(c), signed: n => signed(n), myId: () => view?.me });
 function drawAccount() {
   $('account').hidden = !cloud.enabled; $('nameBox').hidden = !!cloud.me;
   if (cloud.enabled) $('account').replaceChildren(cloud.me
@@ -289,7 +291,7 @@ function enter(code, name, host) {
   view = null; barKey = null; plan = null; autoTurn = 0; seen = { hand: 0, board: 0, board2: 0 };
   for (const id of ['seats', 'board', 'board2', 'pot', 'say', 'bar', 'bubbles']) $(id).replaceChildren();
   $('info').textContent = `ห้อง ${code}`;
-  const opts = { code, token, name, onView, onStatus, onSay, onHistory, onSeason };
+  const opts = { code, token, name, onView, onStatus, onSay, onHistory, onSeason, onRecap };
   onStatus('connecting');
   net = host ? new Host({ ...opts, ...host }) : new Client(opts);
   keepAwake();
@@ -532,7 +534,7 @@ function champion(v) {
   showScene('champ', 0, h('span', { class: 'cup', 'aria-hidden': 'true' }, '🏆'), h('small', {}, v.dealt ? 'ตกลงแบ่งรางวัล ชิปนำ' : 'แชมป์'), h('b', { class: 'shout' }, top[0].name),
     top[0].kos > 0 && h('p', {}, `น็อกไป ${top[0].kos} คน`),
     h('ol', {}, top.map(p => h('li', {}, h('span', {}, p.name), h('b', {}, get(p))))),
-    h('button', { class: 'btn primary', onclick: closeScene }, 'ดูโต๊ะ'));
+    h('div', { class: 'acts' }, v.recap && h('button', { class: 'btn primary', onclick: () => net.do({ t: 'recap' }) }, 'ดูไฮไลต์'), h('button', { class: 'btn', onclick: closeScene }, 'ดูโต๊ะ')));
   if (!still) $('scene').prepend(...Array.from({ length: 44 }, () => h('i', { class: 'bit', style: {
     left: rnd(100) + '%', background: ['#bf2c38', '#ffd34d', '#f4f4f5', '#3fa56f', '#4a82d8'][Math.floor(rnd(5))], 'animation-delay': rnd(2.5) + 's', 'animation-duration': 2.6 + rnd(2) + 's' } })));
 }
@@ -593,7 +595,7 @@ function drawBar() {
     if (v.stats) out.push(h('p', { class: 'hint' }, !v.stats.on ? 'เจ้าห้องยังไม่ได้ login ห้องนี้จะไม่เก็บสถิติ' : `เก็บสถิติให้ ${v.stats.n} คนที่ login${v.stats.n < 2 ? ' (ต้องมีอย่างน้อย 2 คน)' : ''}${v.stats.mine ? '' : ' ไม่รวมคุณ'}`));
     if (v.queue.n && my) out.push(note(`รอคิว: ${v.queue.names.join(', ')}`));
   } else if (v.phase === 'finished') {
-    out.push(h('div', { class: 'acts' }, h('button', { class: 'btn', onclick: scores }, 'ดูอันดับ'), h('button', { class: 'btn', onclick: () => askSeason() }, 'คะแนนสะสม')));
+    out.push(h('div', { class: 'acts' }, h('button', { class: 'btn', onclick: scores }, 'ดูอันดับ'), v.recap && h('button', { class: 'btn', onclick: () => net.do({ t: 'recap' }) }, 'ไฮไลต์'), h('button', { class: 'btn', onclick: () => askSeason() }, 'คะแนนสะสม')));
     out.push(net.isHost ? btn('เล่นอีกรอบ', { t: 'reset' }) : note('รอเจ้าห้องเริ่มรอบใหม่'));
   } else if (v.paused) {
     out.push(note('เจ้าห้องพักเกมไว้'));
@@ -885,6 +887,7 @@ $('menuBtn').addEventListener('click', () => {
   if (v?.canDeal) add('ขอตกลงแบ่งรางวัล', dealDialog);
   if (v && net.isHost && v.phase === 'playing' && v.cfg.mode === 'cash') add(v.bombNext ? 'ยกเลิก Bomb pot มือหน้า' : `มือหน้าเป็น Bomb pot (ลงคนละ ${v.cfg.bombBB} BB)`, () => net.do({ t: 'bomb', on: !v.bombNext }));
   if (v) add('มือย้อนหลัง', () => net.do({ t: 'history' }));
+  if (v?.recap) add('ไฮไลต์ทัวร์ล่าสุด', () => net.do({ t: 'recap' }));
   if (v?.cfg.mode === 'tournament') add('คะแนนสะสมของห้องนี้', () => askSeason());
   if (v && cloud.me) add('อันดับของกลุ่ม', showRank);
   if (v?.cfg.mode === 'tournament') add('โครงสร้างทัวร์และตาราง blind', structure);

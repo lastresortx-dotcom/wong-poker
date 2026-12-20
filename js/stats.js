@@ -87,6 +87,15 @@ function keepTop(list, item) {
   list.length = Math.min(TOP, list.length);
 }
 
+// มือเดียวกันอาจจดสองที่ (สถิติของบัญชี กับไฮไลต์ของห้อง) โอกาสชนะคิดครั้งเดียวพอ
+const known = new WeakMap();
+function odds(hand, ...args) {
+  if (!known.has(hand)) known.set(hand, new Map());
+  const m = known.get(hand), key = JSON.stringify(args);
+  if (!m.has(key)) m.set(key, equity(...args));
+  return m.get(key);
+}
+
 // hand = รายการเดียวกับมือย้อนหลัง บวก pots, runAt (ไพ่กลางกี่ใบตอนที่ไม่มีใครเล่นต่อได้แล้ว), wins, showdown, out
 // pidOf(id) = บัญชีของผู้เล่น หรือ undefined ถ้าไม่ได้ login
 export function recordHand(g, hand, pidOf) {
@@ -141,7 +150,7 @@ export function recordHand(g, hand, pidOf) {
     const want = {}, then = board.slice(0, hand.runAt);
     for (const pot of pots) {
       const in_ = shown.filter(r => pot.ids.includes(r.id)), out_ = shown.filter(r => !pot.ids.includes(r.id));
-      const eq = in_.length > 1 ? equity(in_.map(r => r.cards.map(toInt)), then, out_.flatMap(r => r.cards.map(toInt))) : [1];
+      const eq = in_.length > 1 ? odds(hand, in_.map(r => r.cards.map(toInt)), then, out_.flatMap(r => r.cards.map(toInt))) : [1];
       in_.forEach((r, i) => { want[r.id] = (want[r.id] || 0) + eq[i] * pot.amount; });
     }
     for (const r of shown) { const p = stat(r.id); if (p) p.luck += cbb(won(r.id) - (want[r.id] || 0)); }
@@ -150,7 +159,7 @@ export function recordHand(g, hand, pidOf) {
   if (hand.board2) return; // เปิดสองรอบแล้วไม่นับ bad beat
   const losers = shown.filter(r => !won(r.id) && r.put >= MIN_BB * bb);
   if (!losers.length) return;
-  const eqs = [0, 3, 4].map(n => [n, equity(holes, board.slice(0, n))]);
+  const eqs = [0, 3, 4].map(n => [n, odds(hand, holes, board.slice(0, n))]);
   for (const r of losers) {
     const i = shown.indexOf(r), [at, eq] = eqs.map(([n, e]) => [n, e[i]]).sort((a, b) => b[1] - a[1])[0];
     if (eq >= .7) keepTop(g.top.beat, brief(r, Math.round(eq * 1000), { at, hand: r.hand }));
@@ -162,11 +171,11 @@ export function recordHand(g, hand, pidOf) {
 // ---------- สรุปเป็นเอกสารหนึ่งเกม ----------
 
 // t = Table, accounts = { token: { pid, name } }
-export function gameDoc(g, t, { room, host, done, now }) {
+export function gameDoc(g, t, { room, host, done, now, accounts = t.s.accounts }) {
   const s = t.s, c = s.cfg, tour = c.mode === 'tournament', over = tour && s.phase === 'finished', m = tour && t.money();
   const players = {};
   for (const p of s.players) {
-    const a = s.accounts[p.token];
+    const a = accounts[p.token];
     if (!a) continue;
     const x = { ...blank(), ...g.players[a.pid], name: a.name };
     if (over) {
@@ -181,10 +190,10 @@ export function gameDoc(g, t, { room, host, done, now }) {
     if (x.h || over) players[a.pid] = x;
   }
   // คนที่เล่นไปแล้วแต่ไม่ได้อยู่ในรายชื่อโต๊ะแล้ว ยังเก็บสถิติไว้
-  for (const pid in g.players) players[pid] ??= { ...g.players[pid], name: Object.values(s.accounts).find(a => a.pid === pid)?.name || '' };
+  for (const pid in g.players) players[pid] ??= { ...g.players[pid], name: Object.values(accounts).find(a => a.pid === pid)?.name || '' };
   return {
     id: g.id, v: 1, room, host, mode: c.mode, at: g.at, end: now, done, hands: g.hands, bb: c.bb,
-    entries: s.players.length, guests: s.players.filter(p => !s.accounts[p.token]).length, prizes: !!m,
+    entries: s.players.length, guests: s.players.filter(p => !accounts[p.token]).length, prizes: !!m,
     ...(m && { buyIn: c.buyIn, pool: m.pool, bounty: c.bountyMode, dealt: s.dealt?.method || '' }),
     pids: Object.keys(players), players, top: g.top,
   };
