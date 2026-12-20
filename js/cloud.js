@@ -1,0 +1,253 @@
+// บัญชีผู้เล่นและผลเกมบน Firebase เรียกผ่าน REST ตรงๆ ไม่ต้องโหลด SDK
+import cfg from './cloud-config.js';
+
+const profile = new URLSearchParams(location.search).get('p') || '';
+const KEY = 'poker-auth' + profile, UNSENT = 'poker-unsent' + profile;
+const AUTH = cfg.authUrl || 'https://identitytoolkit.googleapis.com/v1', TOKEN = cfg.tokenUrl || 'https://securetoken.googleapis.com/v1';
+const ROOT = `projects/${cfg.projectId}/databases/(default)/documents`, STORE = cfg.storeUrl || 'https://firestore.googleapis.com/v1';
+export const RENAME_DAYS = 30;
+
+export const enabled = !!(cfg.apiKey && cfg.projectId);
+
+const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
+const keep = (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, JSON.stringify(v)); } catch { /* โหมดส่วนตัว */ } };
+
+// { uid, pid, name, login, admin, refresh, token, exp } หรือ null ถ้ายังไม่ได้ login
+export let me = enabled ? load(KEY, null) : null;
+const setMe = v => { me = v; keep(KEY, v); };
+
+const MESSAGE = {
+  name: 'ชื่อต้องมี 1-16 ตัว และใช้เครื่องหมาย / ไม่ได้',
+  pin: 'PIN ต้องเป็นตัวเลข 6 หลัก',
+  taken: 'ชื่อนี้มีคนใช้แล้ว',
+  nobody: 'ยังไม่มีบัญชีชื่อนี้',
+  wrong: 'PIN ไม่ถูก',
+  wait: 'ลองผิดหลายครั้งเกินไป รอสักพักแล้วลองใหม่',
+  invite: 'รหัสเชิญไม่ถูก',
+  reset: 'รหัสรีเซ็ตไม่ถูก หรือถูกใช้ไปแล้ว',
+  admin: 'รหัสผู้ดูแลไม่ถูก',
+  denied: 'ทำรายการนี้ไม่ได้',
+  soon: `เปลี่ยนชื่อได้ทุก ${RENAME_DAYS} วัน ยังไม่ถึงเวลา`,
+  signedout: 'บัญชีนี้ต้อง login ใหม่',
+  offline: 'ต่ออินเทอร์เน็ตไม่ได้ ลองใหม่อีกครั้ง',
+};
+export class CloudError extends Error {
+  constructor(code) { super(MESSAGE[code] || 'ติดต่อระบบบัญชีไม่ได้ ลองใหม่อีกครั้ง'); this.code = code; }
+}
+const fail = code => { throw new CloudError(code); };
+
+const cleanName = n => String(n ?? '').normalize('NFC').replace(/\s+/g, ' ').trim();
+function checkName(n) {
+  n = cleanName(n);
+  if (!n || n.length > 16 || n.includes('/') || /^(\.\.?|__.*__)$/.test(n)) fail('name');
+  return n;
+}
+const checkPin = p => /^\d{6}$/.test(p) ? p : fail('pin');
+const keyOf = n => n.toLowerCase();
+const random = (n, abc = 'abcdefghijkmnpqrstuvwxyz23456789') => [...crypto.getRandomValues(new Uint8Array(n))].map(b => abc[b % 32]).join('');
+
+// ---------- REST ----------
+
+async function call(url, body, token, form) {
+  let r;
+  try {
+    r = await fetch(url, {
+      method: body ? 'POST' : 'GET',
+      headers: { ...(body && { 'Content-Type': form ? 'application/x-www-form-urlencoded' : 'application/json' }), ...(token && { Authorization: 'Bearer ' + token }) },
+      body: body && (form ? new URLSearchParams(body) : JSON.stringify(body)), signal: AbortSignal.timeout?.(12000),
+    });
+  } catch { fail('offline'); }
+  const j = await r.json().catch(() => ({}));
+  if (r.ok) return j;
+  const e = (Array.isArray(j) ? j[0] : j)?.error, text = `${e?.status || ''} ${e?.message || ''}`;
+  const code = /INVALID_LOGIN_CREDENTIALS|INVALID_PASSWORD|EMAIL_NOT_FOUND/.test(text) ? 'wrong' : /TOO_MANY_ATTEMPTS/.test(text) ? 'wait'
+    : /TOKEN_EXPIRED|USER_DISABLED|USER_NOT_FOUND|INVALID_REFRESH_TOKEN|UNAUTHENTICATED/.test(text) ? 'signedout'
+      : /PERMISSION_DENIED/.test(text) ? 'denied' : r.status === 404 ? 'missing' : 'failed';
+  if (code !== 'missing') console.warn('cloud', r.status, text.slice(0, 200));
+  return fail(code);
+}
+const auth = (what, body) => call(`${AUTH}/accounts:${what}?key=${cfg.apiKey}`, { ...body, returnSecureToken: true });
+const session = r => ({ uid: r.localId, refresh: r.refreshToken, token: r.idToken, exp: Date.now() + r.expiresIn * 1000 });
+
+let refreshing = null;
+async function token() {
+  if (!me) fail('signedout');
+  if (me.exp - Date.now() > 60000) return me.token;
+  const { uid } = me;
+  refreshing ??= call(`${TOKEN}/token?key=${cfg.apiKey}`, { grant_type: 'refresh_token', refresh_token: me.refresh }, null, true)
+    .then(r => { if (me?.uid === uid) setMe({ ...me, refresh: r.refresh_token, token: r.id_token, exp: Date.now() + r.expires_in * 1000 }); return r.id_token; })
+    .catch(e => { if (e.code === 'signedout' && me?.uid === uid) setMe(null); throw e; })
+    .finally(() => { refreshing = null; });
+  return refreshing;
+}
+
+// แปลงไปกลับระหว่าง JSON ธรรมดากับรูปแบบของ Firestore
+function pack(v) {
+  if (v == null) return { nullValue: null };
+  if (typeof v === 'string') return { stringValue: v };
+  if (typeof v === 'boolean') return { booleanValue: v };
+  if (typeof v === 'number') return Number.isInteger(v) ? { integerValue: String(v) } : { doubleValue: v };
+  if (v instanceof Date) return { timestampValue: v.toISOString() };
+  if (Array.isArray(v)) return { arrayValue: { values: v.map(pack) } };
+  return { mapValue: { fields: packAll(v) } };
+}
+const packAll = o => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined).map(([k, v]) => [k, pack(v)]));
+function unpack(v) {
+  if ('integerValue' in v) return +v.integerValue;
+  if ('timestampValue' in v) return new Date(v.timestampValue);
+  if ('arrayValue' in v) return (v.arrayValue.values || []).map(unpack);
+  if ('mapValue' in v) return unpackAll(v.mapValue.fields);
+  return Object.values(v)[0];
+}
+const unpackAll = (f = {}) => Object.fromEntries(Object.entries(f).map(([k, v]) => [k, unpack(v)]));
+
+const get = (path, tok) => call(`${STORE}/${ROOT}/${path.split('/').map(encodeURIComponent).join('/')}`, null, tok).then(d => unpackAll(d.fields));
+const find = (path, tok) => get(path, tok).catch(e => { if (e.code === 'missing') return null; throw e; });
+const commit = (writes, tok) => call(`${STORE}/${ROOT}:commit`, { writes }, tok);
+// only = แก้เฉพาะช่องนี้, stamp = ช่องที่ให้เซิร์ฟเวอร์ใส่เวลาเอง
+const put = (path, data, { only, exists, stamp } = {}) => ({
+  update: { name: `${ROOT}/${path}`, fields: packAll(data) }, ...(only && { updateMask: { fieldPaths: only } }),
+  ...(exists != null && { currentDocument: { exists } }), ...(stamp && { updateTransforms: stamp.map(f => ({ fieldPath: f, setToServerValue: 'REQUEST_TIME' })) }),
+});
+const del = path => ({ delete: `${ROOT}/${path}` });
+const query = async q => (await call(`${STORE}/${ROOT}:runQuery`, { structuredQuery: q }, await token()))
+  .filter(x => x.document).map(x => ({ id: x.document.name.split('/').pop(), ...unpackAll(x.document.fields) }));
+
+// ---------- บัญชี ----------
+
+// สร้างตัวตนใน Firebase แล้วค่อยเขียนข้อมูล ถ้าเขียนไม่ผ่านลบตัวตนทิ้ง ไม่ให้ค้าง
+async function register(pin, writes, bad) {
+  const login = `${random(16)}@thefinaltable.example`, s = session(await auth('signUp', { email: login, password: pin }));
+  try { await commit(writes(s.uid, login), s.token); } catch (e) {
+    await auth('delete', { idToken: s.token }).catch(() => {});
+    throw e.code === 'denied' ? new CloudError(bad) : e;
+  }
+  return { ...s, login };
+}
+
+export async function signUp(name, pin, code) {
+  name = checkName(name); checkPin(pin);
+  const key = keyOf(name), pid = random(12);
+  if (await find('names/' + key)) fail('taken');
+  const s = await register(pin, (uid, login) => [
+    put('joins/' + uid, { pid, code: code.trim() }, { exists: false }),
+    put('players/' + pid, { uid, login, name, key, renamedAt: new Date(0) }, { exists: false, stamp: ['createdAt'] }),
+    put('names/' + key, { pid, login }, { exists: false }),
+  ], 'invite');
+  setMe({ ...s, pid, name, admin: false });
+}
+
+export async function signIn(name, pin) {
+  name = checkName(name); checkPin(pin);
+  const n = await find('names/' + keyOf(name));
+  if (!n) fail('nobody');
+  const s = session(await auth('signInWithPassword', { email: n.login, password: pin }));
+  const [p, admin] = await Promise.all([get('players/' + n.pid, s.token), find('admins/' + s.uid, s.token)]);
+  setMe({ ...s, login: n.login, pid: n.pid, name: p.name, admin: !!admin });
+}
+
+// ลืม PIN: ใช้รหัสจากผู้ดูแล ได้ตัวตนใหม่แต่ชื่อและสถิติเดิม
+export async function claim(name, pin, code) {
+  name = checkName(name); checkPin(pin);
+  const key = keyOf(name), n = await find('names/' + key);
+  if (!n) fail('nobody');
+  const s = await register(pin, (uid, login) => [
+    put('joins/' + uid, { pid: n.pid, code: code.trim().toUpperCase() }, { exists: false }),
+    put('players/' + n.pid, { uid, login }, { only: ['uid', 'login'], exists: true }),
+    put('names/' + key, { login }, { only: ['login'], exists: true }),
+    del('resets/' + n.pid),
+  ], 'reset');
+  setMe({ ...s, pid: n.pid, name, admin: false });
+  await sync();
+}
+
+export function signOut() { setMe(null); }
+
+// เช็กตอนเปิดหน้าเว็บ: ชื่ออาจถูกเปลี่ยนจากเครื่องอื่น หรือบัญชีถูกรีเซ็ตไปแล้ว
+export async function sync() {
+  if (!me) return;
+  const p = await get('players/' + me.pid, await token()).catch(e => { if (e.code === 'denied') setMe(null); throw e; });
+  if (p.uid !== me.uid) return setMe(null);
+  setMe({ ...me, name: p.name, login: p.login });
+  flush();
+}
+
+// วันที่เปลี่ยนชื่อได้อีกครั้ง (null = ตอนนี้เลย)
+export async function renameAt() {
+  const p = await get('players/' + me.pid, await token()), t = p.renamedAt.getTime() + RENAME_DAYS * 864e5;
+  return t > Date.now() ? new Date(t) : null;
+}
+
+export async function rename(name) {
+  name = checkName(name);
+  if (name === me.name) return;
+  const key = keyOf(name), old = keyOf(me.name);
+  if (key !== old && await find('names/' + key)) fail('taken');
+  if (await renameAt()) fail('soon');
+  await commit([
+    put('players/' + me.pid, { name, key }, { only: ['name', 'key'], exists: true, stamp: ['renamedAt'] }),
+    ...(key === old ? [] : [put('names/' + key, { pid: me.pid, login: me.login }, { exists: false }), del('names/' + old)]),
+  ], await token());
+  setMe({ ...me, name });
+}
+
+export async function changePin(old, pin) {
+  checkPin(pin);
+  const s = session(await auth('signInWithPassword', { email: me.login, password: old }));
+  setMe({ ...me, ...s });
+  const r = await auth('update', { idToken: s.token, password: pin });
+  if (r.idToken) setMe({ ...me, ...session({ ...r, localId: me.uid }) });
+}
+
+// ---------- ผู้ดูแล ----------
+
+export async function becomeAdmin(code) {
+  try { await commit([put('admins/' + me.uid, { code: code.trim() })], await token()); } catch (e) { fail(e.code === 'denied' ? 'admin' : e.code); }
+  setMe({ ...me, admin: true });
+}
+export const players = () => query({ from: [{ collectionId: 'players' }], orderBy: [{ field: { fieldPath: 'key' }, direction: 'ASCENDING' }], limit: 100 });
+export async function resetCode(pid) {
+  const code = random(8, 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789');
+  await commit([put('resets/' + pid, { code }, { stamp: ['at'] })], await token());
+  return code;
+}
+
+// ---------- ห้องและผลเกม ----------
+
+// ตั๋วยืนยันกับเจ้าห้องว่าเราเป็นเจ้าของบัญชีจริง ใช้ได้เฉพาะห้องนั้น
+export async function ticket(room) {
+  const id = random(24), tok = await token();
+  await commit([put('tickets/' + id, { uid: me.uid, pid: me.pid, room }, { exists: false, stamp: ['at'] })], tok);
+  return id;
+}
+export async function readTicket(id, room) {
+  if (!/^[a-z0-9]{24}$/.test(id)) return null;
+  const tok = await token(), t = await find('tickets/' + id, tok);
+  if (t?.room !== room) return null;
+  const p = await get('players/' + t.pid, tok);
+  return p.uid === t.uid ? { pid: t.pid, name: p.name } : null;
+}
+
+export const gameId = () => random(16);
+
+// ส่งไม่สำเร็จเก็บไว้ในเครื่องก่อน แล้วลองใหม่ครั้งหน้า
+export function saveGame(doc) {
+  keep(UNSENT, { ...load(UNSENT, {}), [doc.id]: doc });
+  return flush();
+}
+let flushing = null, again = false;
+export function flush() {
+  if (flushing) { again = true; return flushing; }
+  return flushing = (async () => {
+    do {
+      again = false;
+      for (const [id, { id: _, ...data }] of Object.entries(load(UNSENT, {}))) {
+        if (!me || data.host !== me.uid) continue;
+        try { await commit([put('games/' + id, data)], await token()); } catch (e) { if (e.code !== 'denied') return; }
+        const now = load(UNSENT, {});
+        if (now[id]?.end === data.end) { delete now[id]; keep(UNSENT, Object.keys(now).length ? now : null); } // ระหว่างส่งอาจมีผลใหม่กว่า
+      }
+    } while (again);
+  })().finally(() => { flushing = null; });
+}
+export const recentGames = n => query({ from: [{ collectionId: 'games' }], orderBy: [{ field: { fieldPath: 'at' }, direction: 'DESCENDING' }], limit: n });

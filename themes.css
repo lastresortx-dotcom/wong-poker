@@ -2,7 +2,14 @@
    mat/bgimg พื้นห้อง · onmat ตัวหนังสือบนพื้นห้อง · paper/ink แผงและป้ายชื่อ · felt ผ้าโต๊ะ · rim ขอบโต๊ะ
    pink ปุ่มหลัก · call ปุ่ม call · turn กรอบคนที่ถึงตา · back ลายหลังไพ่ */
 
-:root, [data-theme=mat] {
+:root, [data-theme=dark] {
+  --mat: #151619; --onmat: #e9eaec; --title: #f4f4f5; --ink: #f0f1f3; --paper: #26282d; --field: #17181b; --edge: #5d626b;
+  --felt: #24272c; --felt2: #3f444c; --onfelt: #f4f4f5; --rim: #5b6069; --rim2: #0c0d0f;
+  --pink: #bf2c38; --call: #4c525c; --turn: #ff6b72; --good: #7ddba6; --bad: #ff9088; --back1: #4c525c; --back2: #23262b;
+  --feltimg: linear-gradient(transparent, transparent);
+  --bgimg: repeating-linear-gradient(135deg, #ffffff06 0 2px, transparent 2px 9px);
+}
+[data-theme=mat] {
   --mat: #e0b84f; --onmat: #231a12; --title: #1f2d5c; --ink: #231a12; --paper: #fffaf0; --field: #fff; --edge: #231a12;
   --felt: #1f2d5c; --felt2: #2f4285; --onfelt: #fff; --feltimg: linear-gradient(transparent, transparent);
   --rim: #8a3321; --rim2: #4f1a10; --pink: #b01e5f; --call: #1f2d5c; --turn: #ff4d97; --good: #1e6b45; --bad: #a3161c;

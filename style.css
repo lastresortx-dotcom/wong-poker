@@ -12,7 +12,7 @@ body {
 h1, h2, h3, p { margin: 0; }
 h2 { font-size: 1.2rem; line-height: 1.3; }
 h3 { font-size: 1rem; margin-top: 16px; }
-button, input { font: inherit; color: inherit; }
+button, input, select { font: inherit; color: inherit; }
 :focus-visible { outline: 3px solid var(--pink); outline-offset: 2px; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
@@ -26,14 +26,14 @@ button, input { font: inherit; color: inherit; }
 .btn.danger { color: var(--bad); border-color: var(--bad); }
 .btn.small { min-height: 38px; padding: 2px 11px; font-size: .9rem; border-radius: 8px; }
 .btn.wide { width: 100%; white-space: normal; }
-input:not([type=range]):not([type=radio]):not([type=checkbox]) {
+input:not([type=range]):not([type=radio]):not([type=checkbox]), select {
   width: 100%; min-height: 46px; padding: 6px 12px; border: 1.5px solid var(--edge); border-radius: 10px; background: var(--field); color: var(--ink);
 }
 input.need { border-color: var(--bad) !important; box-shadow: 0 0 0 3px #a3161c40; }
 
 /* หน้าแรก */
 #home { max-width: 520px; margin: 0 auto; padding: 40px 28px 48px; display: grid; gap: 18px; }
-h1 { font-size: clamp(3.2rem, 15vw, 4.6rem); line-height: 1.15; font-weight: 700; color: var(--title); }
+h1 { font: 400 clamp(2.4rem, 14vw, 4.9rem)/.98 "Bungee Inline", "Bai Jamjuree", sans-serif; color: var(--title); }
 .lead { font-size: 1.1rem; margin-bottom: 6px; }
 .field { display: grid; gap: 4px; font-weight: 600; align-content: end; }
 .field input { font-weight: 400; }
@@ -52,9 +52,9 @@ h1 { font-size: clamp(3.2rem, 15vw, 4.6rem); line-height: 1.15; font-weight: 700
 .modes input:focus-visible + span { outline: 3px solid var(--pink); outline-offset: 2px; }
 
 /* ห้อง */
-#room { height: 100dvh; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; overflow: hidden; }
-header { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: max(8px, env(safe-area-inset-top)) 18px 8px; }
-#info { display: grid; line-height: 1.25; font-size: .85rem; min-width: 0; font-variant-numeric: tabular-nums; }
+#room { height: 100dvh; display: grid; grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr); overflow: hidden; }
+header { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 8px; padding: max(8px, env(safe-area-inset-top)) 18px 8px; }
+#info { border: 0; background: none; padding: 0; text-align: left; cursor: pointer; display: grid; line-height: 1.25; font-size: .85rem; min-width: 0; font-variant-numeric: tabular-nums; }
 #info b { font-size: 1rem; }
 nav { display: flex; gap: 6px; }
 #notice { position: fixed; z-index: 5; top: 64px; left: 50%; transform: translateX(-50%); width: max-content; max-width: 88vw; background: #1d1712; color: #fff; padding: 8px 16px; border-radius: 10px; text-align: center; }
@@ -128,7 +128,7 @@ nav { display: flex; gap: 6px; }
 .idle .acts { width: 100%; max-width: 420px; }
 .btn.plan { min-width: 0 !important; border-style: dashed; min-height: 46px !important; }
 .btn.plan.on { border-style: solid; background: var(--call); color: #fff; }
-.idle .vote .btn { min-width: 0; }
+.idle .acts .btn { min-width: 0; }
 .presets { display: flex; gap: 6px; }
 .presets .btn { flex: 1; min-height: 36px; padding: 0 2px; font-size: .82rem; }
 .slide { display: grid; grid-template-columns: 1fr 104px; gap: 12px; align-items: center; }
@@ -139,6 +139,12 @@ dialog { border: 0; border-radius: 14px; padding: 20px; width: min(440px, 92vw);
 dialog::backdrop { background: #1a120acc; }
 #dlgBody { display: grid; gap: 10px; margin-bottom: 10px; min-width: 0; }
 .stackv { display: grid; gap: 8px; }
+.stackv.gap { margin-top: 12px; }
+.error { color: var(--bad); font-weight: 600; }
+.error:empty { display: none; }
+.code b { font-size: 1.4rem; letter-spacing: .12em; user-select: all; }
+.whoami { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.whoami b { font-size: 1.3rem; overflow-wrap: anywhere; }
 .bigcode { font-size: 2.2rem; font-weight: 700; letter-spacing: .12em; line-height: 1.2; }
 .scroll { overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
@@ -159,6 +165,45 @@ th:first-child, td:first-child { text-align: left; overflow-wrap: anywhere; }
 .opts label { display: flex; align-items: center; gap: 6px; }
 .opts input { width: 58px !important; padding: 4px !important; min-height: 40px !important; text-align: center; }
 .lines { margin: 0; padding-left: 20px; display: grid; gap: 6px; }
+
+/* ทัวร์ */
+#tourBox { display: grid; gap: 12px; }
+#tourBox h3 { margin-top: 0; }
+details > summary { cursor: pointer; font-weight: 600; padding: 6px 0; }
+.opts input.long { width: 104px !important; }
+.opts select { width: auto; min-height: 40px; padding: 4px 8px; }
+.opts small { flex: 1 0 100%; font-size: .88rem; }
+.head { position: absolute; left: -4px; top: -11px; padding: 0 6px; border-radius: 8px; background: #b3202c; color: #fff; border: 1px solid #fff; font-size: .7rem; line-height: 16px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.shares { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 14px; font-variant-numeric: tabular-nums; }
+.blinds { display: grid; gap: 10px; }
+.blinds td { padding: 3px 4px; }
+.blinds input { width: 120px !important; min-height: 38px !important; padding: 2px 8px !important; text-align: right; }
+.now td { font-weight: 700; background: var(--call); color: #fff; }
+.gone td { opacity: .5; }
+.rest td { text-align: center !important; font-size: .88rem; font-weight: 600; }
+
+#stat { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 0 14px; font-size: .82rem; line-height: 1.35; font-variant-numeric: tabular-nums; }
+.mine td { background: color-mix(in srgb, var(--call) 45%, transparent); }
+
+/* ฉากตกรอบและแชมป์ */
+#scene { position: fixed; inset: 0; z-index: 4; display: grid; place-items: center; overflow: hidden; color: #fff; text-align: center; }
+#scene p, #scene small { display: block; }
+#scene.ko { pointer-events: none; }
+.card-in { position: relative; display: grid; justify-items: center; gap: 4px; max-width: 100%; animation: slam .28s cubic-bezier(.2, 1.4, .4, 1); }
+.ko .card-in { width: 100%; padding: 12px 16px 16px; background: #8e1420; }
+.shout { font: 400 clamp(2.4rem, 12vw, 4.4rem)/1.1 "Bungee Inline", "Bai Jamjuree", sans-serif; overflow-wrap: anywhere; }
+.champ .shout { font-family: "Bai Jamjuree", sans-serif; font-weight: 700; color: #ffd34d; }
+#scene.champ { background: #0b0c0ef5; cursor: pointer; }
+.champ .card-in { padding: 20px; }
+.cup { font-size: 4.6rem; line-height: 1.1; }
+.champ ol { margin: 8px 0 14px; padding-left: 24px; width: min(280px, 80vw); text-align: left; font-variant-numeric: tabular-nums; }
+.champ li { padding: 4px 0; border-bottom: 1px solid #fff3; }
+.champ li::marker { font-weight: 700; }
+.champ li b { float: right; }
+.bit { position: absolute; top: -16px; width: 9px; height: 14px; animation: fall linear infinite; }
+@keyframes slam { from { transform: scale(1.5); opacity: 0; } }
+@keyframes fall { to { transform: translateY(105dvh) rotate(680deg); } }
+.no-anim .card-in { animation: none; }
 
 /* มือย้อนหลัง */
 .past { border-bottom: 1px solid var(--line); }
@@ -225,12 +270,15 @@ th:first-child, td:first-child { text-align: left; overflow-wrap: anywhere; }
   #bar { min-height: 180px; padding-top: 6px; gap: 5px; }
   .acts .btn { min-height: 48px; }
 }
-@media (prefers-reduced-motion: reduce) { .card.new, .bubble { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .card.new, .bubble, .card-in { animation: none; } }
 
 /* มือถือแนวนอน: ย้ายปุ่มไปด้านขวา */
 @media (max-height: 500px) and (min-width: 560px) {
   #room { grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) 250px; }
-  header { grid-column: 1; padding-block: 4px; }
+  header { grid-column: 1; padding-block: 4px; row-gap: 0; }
+  #stat { font-size: .74rem; }
+  .cup { font-size: 2.4rem; }
+  .champ ol { margin: 2px 0 6px; }
   #table { grid-area: 2 / 1; max-width: none; --cw: 34px; --sw: 80px; }
   #bar { grid-area: 1 / 2 / 3 / 3; min-height: 0; border-top: 0; border-left: 1.5px solid var(--edge); }
   #felt { border-width: 7px; }

@@ -1,0 +1,191 @@
+// สถิติผู้เล่น คิดจากมือที่จบแล้วบนเครื่องเจ้าห้อง ไม่ยุ่งกับหน้าจอหรือเน็ตเวิร์ก
+// ยอดที่เป็น BB เก็บเป็น BB x 100 (จำนวนเต็ม) และไม่เก็บไพ่ที่ไม่ได้เปิดให้เห็นบนโต๊ะ
+import { autoPayout } from './engine.js';
+
+const RANKS = '23456789TJQKA', SUITS = 'shdc';
+const toInt = c => RANKS.indexOf(c[0]) * 4 + SUITS.indexOf(c[1]);
+const TOP = 3; // เก็บมือเด่นแต่ละแบบกี่มือต่อเกม
+const MIN_BB = 10; // bad beat / draw ไม่ติด นับเฉพาะมือที่ลงไปอย่างน้อยเท่านี้
+
+// ---------- โอกาสชนะ ----------
+
+const cnt = new Uint8Array(13), suitN = new Uint8Array(4), suitMask = new Uint16Array(4);
+function straightTop(m) {
+  for (let t = 12; t >= 4; t--) if ((m >> (t - 4) & 31) === 31) return t;
+  return (m & 0x100f) === 0x100f ? 3 : -1;
+}
+
+// คะแนนไพ่ 5-7 ใบแบบเร็ว เลขมากกว่าชนะ (ลำดับตรงกับ bestHand ใน engine)
+export function fastScore(cards) {
+  cnt.fill(0); suitN.fill(0); suitMask.fill(0);
+  let mask = 0, flush = -1;
+  for (const c of cards) {
+    const r = c >> 2, s = c & 3;
+    cnt[r]++; mask |= 1 << r; suitMask[s] |= 1 << r;
+    if (++suitN[s] === 5) flush = s;
+  }
+  const pack = (cat, ...k) => { let v = cat; for (let i = 0; i < 5; i++) v = v * 16 + (k[i] ?? 0); return v; };
+  const tops = (m, n) => { const out = []; for (let r = 12; r >= 0 && out.length < n; r--) if (m >> r & 1) out.push(r); return out; };
+  if (flush >= 0) { const t = straightTop(suitMask[flush]); if (t >= 0) return pack(8, t); }
+  let four = -1, three = -1, p1 = -1, p2 = -1;
+  for (let r = 12; r >= 0; r--) {
+    if (cnt[r] === 4 && four < 0) four = r;
+    else if (cnt[r] === 3 && three < 0) three = r;
+    else if (cnt[r] >= 2) { if (p1 < 0) p1 = r; else if (p2 < 0) p2 = r; }
+  }
+  if (four >= 0) return pack(7, four, ...tops(mask & ~(1 << four), 1));
+  if (three >= 0 && p1 >= 0) return pack(6, three, p1);
+  if (flush >= 0) return pack(5, ...tops(suitMask[flush], 5));
+  const st = straightTop(mask);
+  if (st >= 0) return pack(4, st);
+  if (three >= 0) return pack(3, three, ...tops(mask & ~(1 << three), 2));
+  if (p2 >= 0) return pack(2, p1, p2, ...tops(mask & ~(1 << p1 | 1 << p2), 1));
+  if (p1 >= 0) return pack(1, p1, ...tops(mask & ~(1 << p1), 3));
+  return pack(0, ...tops(mask, 5));
+}
+
+const rest = used => { const u = new Set(used), d = []; for (let c = 0; c < 52; c++) if (!u.has(c)) d.push(c); return d; };
+
+// ส่วนแบ่งที่แต่ละมือควรได้ เหลือไพ่ไม่เกิน 2 ใบนับครบทุกแบบ ก่อน flop สุ่มเอา
+export function equity(holes, board, dead = []) {
+  const share = holes.map(() => 0), deck = rest([...holes.flat(), ...board, ...dead]), need = 5 - board.length;
+  let n = 0;
+  const count = add => {
+    const full = [...board, ...add], v = holes.map(x => fastScore([...x, ...full])), m = Math.max(...v), k = v.filter(x => x === m).length;
+    v.forEach((x, i) => { if (x === m) share[i] += 1 / k; });
+    n++;
+  };
+  if (need <= 0) count([]);
+  else if (need === 1) for (const a of deck) count([a]);
+  else if (need === 2) { for (let i = 0; i < deck.length; i++) for (let j = i + 1; j < deck.length; j++) count([deck[i], deck[j]]); }
+  else for (let t = 0; t < 4000; t++) {
+    for (let i = 0; i < need; i++) { const j = i + Math.floor(Math.random() * (deck.length - i)); [deck[i], deck[j]] = [deck[j], deck[i]]; }
+    count(deck.slice(0, need));
+  }
+  return share.map(x => x / n);
+}
+
+// จำนวนไพ่ใบถัดไปที่ทำให้มือที่ i ขึ้นนำคนเดียว
+function outs(holes, board, i) {
+  return rest([...holes.flat(), ...board]).filter(c => {
+    const v = holes.map(x => fastScore([...x, ...board, c]));
+    return v.every((x, j) => j === i || v[i] > x);
+  }).length;
+}
+
+// ---------- จดทีละมือ ----------
+
+export const newGame = (id, at) => ({ id, at, hands: 0, players: {}, top: { best: [], pot: [], beat: [], draw: [] } });
+
+// h มือที่เล่น, w ชนะ, v ลงเงินเองก่อน flop, r raise ก่อน flop, a all-in, s ถึงเปิดไพ่, sw ชนะตอนเปิดไพ่, pot กองใหญ่สุดที่ชนะ,
+// net ได้เสีย (BB), chips ได้เสีย (ชิป), luck ได้จริงลบที่ควรได้ตอน all-in, ko น็อกใครไปกี่ครั้ง, best ไพ่ใหญ่สุด
+const blank = () => ({ h: 0, w: 0, v: 0, r: 0, a: 0, s: 0, sw: 0, pot: 0, net: 0, chips: 0, luck: 0, ko: {}, best: null });
+
+function keepTop(list, item) {
+  list.push(item);
+  list.sort((a, b) => b.val - a.val);
+  list.length = Math.min(TOP, list.length);
+}
+
+// hand = รายการเดียวกับมือย้อนหลัง บวก pots, runAt (ไพ่กลางกี่ใบตอนที่ไม่มีใครเล่นต่อได้แล้ว), wins, showdown, out
+// pidOf(id) = บัญชีของผู้เล่น หรือ undefined ถ้าไม่ได้ login
+export function recordHand(g, hand, pidOf) {
+  const { bb, rows, wins, pots } = hand, cbb = n => Math.round(n * 100 / bb), won = id => wins.find(w => w.id === id)?.amount || 0;
+  const stat = id => { const pid = pidOf(id); return pid && (g.players[pid] ??= blank()); };
+  g.hands++;
+
+  const voluntary = new Set(), raised = new Set(), jammed = new Set();
+  let top = bb;
+  for (const [street, id, name, n] of hand.acts) {
+    if (name === 'All-in') jammed.add(id);
+    if (street === 0 && ['Call', 'Bet', 'Raise', 'All-in'].includes(name)) { voluntary.add(id); if (n > top) raised.add(id); }
+    if (street === 0 && name !== 'Ante') top = Math.max(top, n);
+  }
+
+  const shown = hand.showdown ? rows.filter(r => !r.folded && r.show) : [];
+  const brief = (row, val, more = {}) => ({
+    val, no: hand.no, bb, pot: cbb(hand.pot), board: hand.board.join(' '), ...(hand.board2 && { board2: hand.board2.join(' ') }),
+    name: row.name, pid: pidOf(row.id) || '', ...more,
+    rows: rows.filter(r => r.show || won(r.id)).map(r => ({ name: r.name, pid: pidOf(r.id) || '', cards: r.show ? r.cards.join(' ') : '', hand: r.show ? r.hand : '', net: cbb(r.net) })),
+  });
+
+  for (const r of rows) {
+    const p = stat(r.id), got = won(r.id);
+    if (!p) continue;
+    p.h++; p.net += cbb(r.net); p.chips += r.net;
+    if (got) { p.w++; p.pot = Math.max(p.pot, cbb(hand.pot)); }
+    if (voluntary.has(r.id)) p.v++;
+    if (raised.has(r.id)) p.r++;
+    if (jammed.has(r.id)) p.a++;
+    if (shown.includes(r)) { p.s++; if (got) p.sw++; }
+  }
+  for (const o of hand.out || []) for (const id of o.by) {
+    const a = stat(id), b = pidOf(o.id);
+    if (a && b) a.ko[b] = (a.ko[b] || 0) + 1;
+  }
+
+  const main = [...rows].sort((a, b) => won(b.id) - won(a.id))[0];
+  keepTop(g.top.pot, brief(main, cbb(hand.pot)));
+  if (shown.length < 2) return;
+
+  const board = hand.board.map(toInt), holes = shown.map(r => r.cards.map(toInt));
+  shown.forEach((r, i) => {
+    const score = Math.max(...[hand.board, hand.board2].filter(Boolean).map(b => fastScore([...holes[i], ...b.map(toInt)]))), p = stat(r.id);
+    const item = brief(r, score, { hand: r.hand });
+    keepTop(g.top.best, item);
+    if (p && score > (p.best?.val ?? -1)) p.best = { val: score, hand: r.hand, cards: r.cards.join(' '), board: item.board, ...(item.board2 && { board2: item.board2 }) };
+  });
+
+  // ดวงตอน all-in: ได้จริงเทียบกับที่ควรได้ตามโอกาส ณ ตอนที่เงินลงครบ
+  if (hand.runAt != null && hand.runAt < 5) {
+    const want = {}, then = board.slice(0, hand.runAt);
+    for (const pot of pots) {
+      const in_ = shown.filter(r => pot.ids.includes(r.id)), out_ = shown.filter(r => !pot.ids.includes(r.id));
+      const eq = in_.length > 1 ? equity(in_.map(r => r.cards.map(toInt)), then, out_.flatMap(r => r.cards.map(toInt))) : [1];
+      in_.forEach((r, i) => { want[r.id] = (want[r.id] || 0) + eq[i] * pot.amount; });
+    }
+    for (const r of shown) { const p = stat(r.id); if (p) p.luck += cbb(won(r.id) - (want[r.id] || 0)); }
+  }
+
+  if (hand.board2) return; // เปิดสองรอบแล้วไม่นับ bad beat
+  const losers = shown.filter(r => !won(r.id) && r.put >= MIN_BB * bb);
+  if (!losers.length) return;
+  const eqs = [0, 3, 4].map(n => [n, equity(holes, board.slice(0, n))]);
+  for (const r of losers) {
+    const i = shown.indexOf(r), [at, eq] = eqs.map(([n, e]) => [n, e[i]]).sort((a, b) => b[1] - a[1])[0];
+    if (eq >= .7) keepTop(g.top.beat, brief(r, Math.round(eq * 1000), { at, hand: r.hand }));
+    const a = outs(holes, board.slice(0, 3), i), b = outs(holes, board.slice(0, 4), i);
+    if (a >= 8 && b >= 8 && eqs[1][1][i] < .7 && eqs[2][1][i] < .5) keepTop(g.top.draw, brief(r, a + b, { outs: [a, b], hand: r.hand }));
+  }
+}
+
+// ---------- สรุปเป็นเอกสารหนึ่งเกม ----------
+
+// t = Table, accounts = { token: { pid, name } }
+export function gameDoc(g, t, { room, host, done, now }) {
+  const s = t.s, c = s.cfg, tour = c.mode === 'tournament', over = tour && s.phase === 'finished', m = tour && t.money();
+  const players = {};
+  for (const p of s.players) {
+    const a = s.accounts[p.token];
+    if (!a) continue;
+    const x = { ...blank(), ...g.players[a.pid], name: a.name };
+    if (over) {
+      const n = s.players.length, places = Math.min(n, (c.payout.length ? c.payout : autoPayout(n)).length);
+      Object.assign(x, { place: p.place, buys: p.buys, addon: !!p.addon, kos: p.kos, pts: n - p.place + 1 + Math.max(0, 4 - p.place) });
+      if (m) {
+        const prize = t.prizeOf(p), won = c.bountyMode === 'off' ? 0 : p.won, paid = (1 + p.buys) * c.buyIn + (p.addon ? c.addonCost : 0);
+        const dealt = !!s.dealt && p.id in s.dealt.shares;
+        Object.assign(x, { paid, prize, won, money: prize + won - paid, itm: dealt || p.place <= places, bubble: !dealt && p.place === places + 1 });
+      }
+    }
+    if (x.h || over) players[a.pid] = x;
+  }
+  // คนที่เล่นไปแล้วแต่ไม่ได้อยู่ในรายชื่อโต๊ะแล้ว ยังเก็บสถิติไว้
+  for (const pid in g.players) players[pid] ??= { ...g.players[pid], name: Object.values(s.accounts).find(a => a.pid === pid)?.name || '' };
+  return {
+    id: g.id, v: 1, room, host, mode: c.mode, at: g.at, end: now, done, hands: g.hands, bb: c.bb,
+    entries: s.players.length, guests: s.players.filter(p => !s.accounts[p.token]).length, prizes: !!m,
+    ...(m && { buyIn: c.buyIn, pool: m.pool, bounty: c.bountyMode, dealt: s.dealt?.method || '' }),
+    pids: Object.keys(players), players, top: g.top,
+  };
+}

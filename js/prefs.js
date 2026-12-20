@@ -3,7 +3,7 @@
 const KEY = 'poker-prefs' + (new URLSearchParams(location.search).get('p') || '');
 
 export const THEMES = [
-  ['mat', 'เสื่อสาน'], ['casino', 'คาสิโน'], ['noir', 'ดำทอง'], ['sea', 'ทะเลใต้'], ['neon', 'นีออน'],
+  ['dark', 'ดำเทา'], ['mat', 'เสื่อสาน'], ['casino', 'คาสิโน'], ['noir', 'ดำทอง'], ['sea', 'ทะเลใต้'], ['neon', 'นีออน'],
   ['sakura', 'ซากุระ'], ['jungle', 'ป่าฝน'], ['space', 'อวกาศ'], ['lunar', 'ตรุษจีน'], ['plain', 'เรียบ'],
 ];
 
@@ -30,7 +30,7 @@ export const GROUPS = [
 ];
 
 const DEFAULTS = {
-  theme: 'mat', volume: 70, sound: true, sTurn: true, sSoon: true, sTime: true, sAction: true, sCards: true, sWin: true, sSay: true,
+  look: 2, theme: 'dark', volume: 70, sound: true, sTurn: true, sSoon: true, sTime: true, sAction: true, sCards: true, sWin: true, sSay: true,
   vibrate: true, showBB: false, fourColor: true, handName: true, preAct: true, emotes: true, anim: true,
 };
 
@@ -39,6 +39,8 @@ function load() {
     const old = localStorage.getItem('poker-muted') === '1' ? { sound: false } : {};
     const got = { ...old, ...JSON.parse(localStorage.getItem(KEY) || '{}') }, out = { ...DEFAULTS };
     for (const k in DEFAULTS) if (typeof got[k] === typeof DEFAULTS[k]) out[k] = got[k];
+    if (got.look !== 2 && got.theme === 'mat') out.theme = DEFAULTS.theme; // ค่าเดิมก่อนเปลี่ยนธีมเริ่มต้น ไม่ได้แปลว่าเลือกเอง
+    out.look = 2;
     if (!THEMES.some(t => t[0] === out.theme)) out.theme = DEFAULTS.theme;
     return out;
   } catch { return { ...DEFAULTS }; }
@@ -114,10 +116,12 @@ const SOUNDS = {
   card: () => swish(0),
   win: () => [523, 659, 784, 1047].forEach((f, i) => tone(i * .09, f, .32, .28, 'triangle')),
   bounty: () => [784, 988, 1175, 1568, 1175, 1568].forEach((f, i) => tone(i * .08, f, .26, .28, 'triangle')),
+  ko: () => { tone(0, 220, .35, .5, 'square', 60); noise(0, 500, .25, .5); tone(.18, 880, .25, .2, 'triangle', 440); },
+  champ: () => [[0, 523], [.14, 523], [.28, 523], [.42, 698], [.7, 587], [.84, 698], [1, 880]].forEach(([d, f]) => { tone(d, f, .4, .28, 'triangle'); tone(d, f / 2, .4, .16, 'sawtooth'); }),
   say: () => { tone(0, 620, .07, .18, 'sine', 900); tone(.07, 900, .09, .16); },
   end: () => { for (let i = 0; i < 5; i++) chip(i * .05, .22); },
 };
-const SWITCH = { turn: 'sTurn', soon: 'sSoon', warn: 'sTime', tick: 'sTime', deal: 'sCards', card: 'sCards', win: 'sWin', end: 'sWin', bounty: 'sWin', say: 'sSay' };
+const SWITCH = { turn: 'sTurn', soon: 'sSoon', warn: 'sTime', tick: 'sTime', deal: 'sCards', card: 'sCards', win: 'sWin', end: 'sWin', bounty: 'sWin', ko: 'sWin', champ: 'sWin', say: 'sSay' };
 
 export function play(name, delay = 0) {
   if (!SOUNDS[name] || !prefs.sound || !prefs[SWITCH[name] || 'sAction'] || ctx?.state !== 'running') return false;
@@ -132,7 +136,10 @@ const ACTION = { Fold: 'fold', Check: 'check', Call: 'call', Bet: 'raise', Raise
 // เทียบภาพโต๊ะก่อน/หลัง แล้วบอกว่าเกิดอะไรขึ้นบ้าง: [ชื่อเสียง, หน่วงเวลา ms]
 export function soundsFor(a, b) {
   const list = [];
+  if (a?.phase === 'playing' && b.phase === 'finished') return [['champ', 0]];
   if (!a || b.phase !== 'playing') return list;
+  if (b.result?.out && b.street === 'end' && a.street !== 'end') list.push(['ko', 1300]);
+  if ((b.canRebuy && !a.canRebuy) || (b.canAddon && !a.canAddon) || (b.deal?.mine === null && !a.deal) || (a.rest && !b.rest) || (a.queue?.pos && !b.queue.pos && b.players.some(p => p.id === b.me && p.seat != null))) list.push(['turn', 400]);
   if (b.street && a.handNo !== b.handNo) list.push(['deal', 0]);
   else for (const p of b.players) {
     const q = a.players.find(x => x.id === p.id);

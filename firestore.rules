@@ -1,0 +1,84 @@
+rules_version = '2';
+// กฎของฐานข้อมูล The Final Table: วางทั้งไฟล์นี้ใน Firebase → Firestore Database → Rules
+service cloud.firestore {
+  match /databases/{db}/documents {
+    function has(c, id) { return exists(/databases/$(db)/documents/$(c)/$(id)); }
+    function before(c, id) { return get(/databases/$(db)/documents/$(c)/$(id)).data; }
+    function later(c, id) { return getAfter(/databases/$(db)/documents/$(c)/$(id)).data; }
+    function signed() { return request.auth != null; }
+    function uid() { return request.auth.uid; }
+    function data() { return request.resource.data; }
+    function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
+    // สมาชิก = มีบัญชีผู้เล่นที่ยังผูกกับตัวตนนี้ (ถูกรีเซ็ต PIN แล้วตัวตนเก่าหมดสิทธิ์)
+    function member() { return signed() && has('joins', uid()) && before('players', before('joins', uid()).pid).uid == uid(); }
+    function admin() { return member() && has('admins', uid()); }
+    function goodName() {
+      return data().name is string && data().name.size() >= 1 && data().name.size() <= 16
+        && !data().name.matches('.*/.*') && data().key == data().name.lower();
+    }
+
+    // รหัสเชิญ (invite) และรหัสผู้ดูแล (admin) แก้ได้จากหน้า console เท่านั้น
+    match /config/{id} { allow read, write: if false; }
+
+    // หลักฐานว่าใช้รหัสอะไรเข้ามา: สมัครใหม่ใช้รหัสเชิญ บัญชีที่มีอยู่แล้วใช้รหัสรีเซ็ต
+    match /joins/{id} {
+      allow create: if signed() && id == uid() && data().keys().hasOnly(['pid', 'code'])
+        && (has('players', data().pid)
+          ? has('resets', data().pid) && data().code == before('resets', data().pid).code
+          : data().code == before('config', 'app').invite);
+    }
+
+    match /players/{pid} {
+      allow read: if member();
+      allow create: if signed() && data().uid == uid() && goodName()
+        && data().keys().hasOnly(['uid', 'login', 'name', 'key', 'renamedAt', 'createdAt'])
+        && data().renamedAt == timestamp.value(0) && data().createdAt == request.time
+        && later('joins', uid()).pid == pid && later('names', data().key).pid == pid;
+      // เปลี่ยนชื่อ
+      allow update: if signed() && resource.data.uid == uid() && goodName()
+        && changed().hasOnly(['name', 'key', 'renamedAt'])
+        && data().renamedAt == request.time && request.time > resource.data.renamedAt + duration.value(30, 'd')
+        && later('names', data().key).pid == pid;
+      // ตั้ง PIN ใหม่ด้วยรหัสรีเซ็ต (joins ที่สร้างพร้อมกันตรวจรหัสให้แล้ว และรหัสต้องถูกลบทิ้งทันที)
+      allow update: if signed() && data().uid == uid() && changed().hasOnly(['uid', 'login'])
+        && !has('joins', uid()) && later('joins', uid()).pid == pid
+        && !existsAfter(/databases/$(db)/documents/resets/$(pid));
+    }
+
+    // ชื่อ → บัญชี อ่านได้ทีละชื่อก่อน login
+    match /names/{key} {
+      function mine() {
+        return signed() && data().keys().hasOnly(['pid', 'login']) && later('players', data().pid).uid == uid()
+          && later('players', data().pid).key == key && later('players', data().pid).login == data().login;
+      }
+      allow get: if true;
+      allow create: if mine();
+      allow update: if data().pid == resource.data.pid && mine();
+      allow delete: if signed() && later('players', resource.data.pid).uid == uid() && later('players', resource.data.pid).key != key;
+    }
+
+    match /admins/{id} {
+      allow get: if signed() && id == uid();
+      allow create, update: if member() && id == uid() && data().keys().hasOnly(['code']) && data().code == before('config', 'app').admin;
+    }
+
+    match /resets/{pid} {
+      allow create, update: if admin() && data().keys().hasOnly(['code', 'at']) && data().code.size() == 8;
+      allow delete: if signed() && (later('players', pid).uid == uid() || admin());
+    }
+
+    match /tickets/{id} {
+      allow get: if member();
+      allow create: if member() && data().keys().hasOnly(['uid', 'pid', 'room', 'at'])
+        && data().uid == uid() && data().pid == before('joins', uid()).pid;
+    }
+
+    // ผลเกม: เจ้าห้องเป็นคนส่ง และแก้ได้เฉพาะเกมของตัวเอง
+    match /games/{id} {
+      allow read: if member();
+      allow create: if member() && data().host == uid() && data().at is int && data().at < request.time.toMillis() + 86400000;
+      allow update: if member() && resource.data.host == uid() && data().host == uid() && data().at == resource.data.at;
+      allow delete: if admin();
+    }
+  }
+}

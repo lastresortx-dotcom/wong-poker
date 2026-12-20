@@ -2,11 +2,15 @@
 /* global Peer */
 import { Table, randomInt } from './engine.js';
 import { RelayHost, relayConnect } from './relay.js';
+import * as cloud from './cloud.js';
+import { newGame, recordHand, gameDoc } from './stats.js';
 
 const PREFIX = 'wong-poker-v1-';
 const ALPHA = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const SAVE_KEY = 'poker-host';
 const MAX_CONNS = 60;
+const GAME_MS = 12 * 3600000; // cash ที่เล่นยาวกว่านี้ตัดเป็นเกมใหม่ สถิติรายสัปดาห์/เดือนจะได้ไม่เพี้ยน
+const within = (ms, p) => Promise.race([p, new Promise(r => setTimeout(r, ms, null))]);
 
 // STUN อย่างเดียว: TURN ฟรีของ PeerJS ใช้ไม่ได้แล้ว ถ้าต่อตรงไม่ได้ให้ไปทาง relay.js แทน
 const PEER_OPTS = { config: { iceServers: [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }] } };
@@ -30,15 +34,15 @@ export function savedRoom() {
 }
 
 export class Host {
-  constructor({ code, cfg, saved, token, name, onView, onStatus, onSay, onHistory }) {
-    Object.assign(this, { code, token, name, onView, onStatus, onSay, onHistory, isHost: true });
+  constructor({ code, cfg, saved, token, name, onView, onStatus, onSay, onHistory, onSeason }) {
+    Object.assign(this, { code, token, name, onView, onStatus, onSay, onHistory, onSeason, isHost: true });
     this.said = new Map(); // token -> เวลาที่ส่งข้อความล่าสุด
     this.conns = new Map(); // conn -> { token, name, last }
     const now = Date.now();
     if (saved) {
       this.table = new Table(saved.state);
       this.table.shift(now - saved.savedAt); // เวลาไม่เดินระหว่างที่ปิดหน้าไป
-      for (const p of this.table.s.players) p.conn = p.token === token;
+      for (const p of [...this.table.s.players, ...this.table.s.queue]) p.conn = p.token === token;
       // ให้เวลาเพื่อนต่อกลับเข้ามาก่อนนับเวลาตานี้ใหม่
       const st = this.table.s;
       if (st.turn) { st.bankOn = false; st.turnMs = st.cfg.turnSec * 1000 + 15000; st.deadline = (st.pausedAt ?? now) + st.turnMs; }
@@ -46,6 +50,10 @@ export class Host {
       this.table = Table.create(cfg);
       this.table.join(token, name);
     }
+    const st = this.table.s;
+    st.statsOn = cloud.enabled ? !!cloud.me : null;
+    if (cloud.me) st.accounts[token] = { pid: cloud.me.pid, name: cloud.me.name }; else delete st.accounts[token];
+    this.table.onHand = hand => { try { this.record(hand); } catch (e) { console.error(e); } }; // สถิติพังต้องไม่ทำให้เกมหยุด
     this.openPeer(0);
     this.stopLoop = steadyInterval(() => this.loop(), 250);
     this.beat = setInterval(() => this.save(), 2000);
@@ -87,18 +95,56 @@ export class Host {
       info.last = Date.now();
       if (m.t === 'ping') return this.send(conn, { t: 'pong' });
       if (m.t === 'hello') {
-        if (info.token || typeof m.token !== 'string' || m.token.length < 16 || m.token.length > 64) return;
+        if (info.token || info.busy || typeof m.token !== 'string' || m.token.length < 16 || m.token.length > 64) return;
         // token ของเจ้าห้องใช้ได้จากแท็บเจ้าห้องเท่านั้น
         if (m.token === this.token) return this.drop(conn, 'same');
-        for (const [c, i] of [...this.conns]) if (i.token === m.token) { i.token = null; this.drop(c, 'replaced'); }
-        info.token = m.token; info.name = m.name;
-        this.table.join(m.token, m.name);
-        return this.publish();
+        if (!cloud.me || typeof m.ticket !== 'string') return this.admit(conn, info, m, null);
+        info.busy = true;
+        within(5000, cloud.readTicket(m.ticket, this.code).catch(() => null)).then(acc => {
+          info.busy = false;
+          if (!this.closed && this.conns.has(conn)) this.admit(conn, info, m, acc);
+        });
+        return;
       }
       if (info.token) this.command(info.token, m, info.name);
     });
     conn.on('close', () => this.gone(conn));
     conn.on('error', () => this.gone(conn));
+  }
+
+  // acc = บัญชีที่ตรวจตั๋วแล้ว ถ้าบัญชีนี้เล่นอยู่จากเครื่องอื่น ให้ได้ที่นั่งเดิม
+  admit(conn, info, m, acc) {
+    const t = this.table, { accounts } = t.s;
+    let { token } = m;
+    if (acc) {
+      for (const k of Object.keys(accounts)) if (accounts[k].pid === acc.pid && k !== token) {
+        if (k === this.token) return this.drop(conn, 'sameuser');
+        if (t.byToken(k) || t.s.queue.some(q => q.token === k)) token = k; else delete accounts[k];
+      }
+      accounts[token] = acc;
+    } else if (m.anon) delete accounts[token];
+    for (const [c, i] of [...this.conns]) if (i.token === token) { i.token = null; this.drop(c, 'replaced'); }
+    info.token = token; info.name = accounts[token]?.name || m.name;
+    t.join(token, info.name, undefined, Date.now());
+    this.publish();
+  }
+
+  // ---------- สถิติ ----------
+
+  record(hand) {
+    const s = this.table.s, now = Date.now(), pidOf = id => s.accounts[this.table.byId(id)?.token]?.pid;
+    if (!cloud.me || (!s.rec && hand.rows.filter(r => pidOf(r.id)).length < 2)) return; // เก็บเมื่อมีคน login เล่นด้วยกันอย่างน้อย 2 คน
+    if (s.rec && this.table.cash && now - s.rec.at > GAME_MS) { this.upload(true); s.rec = null; }
+    s.rec ??= newGame(cloud.gameId(), now);
+    recordHand(s.rec, hand, pidOf);
+    if (s.rec.hands % 10 === 0) this.upload(false);
+  }
+
+  upload(done) {
+    const { rec } = this.table.s;
+    if (!rec || rec.done || !cloud.me) return;
+    rec.done = done;
+    cloud.saveGame(gameDoc(rec, this.table, { room: this.code, host: cloud.me.uid, done, now: Date.now() }));
   }
 
   send(conn, msg) { try { if (conn.open) conn.send(msg); } catch { /* loop จะเก็บกวาดเอง */ } }
@@ -113,8 +159,7 @@ export class Host {
     const info = this.conns.get(conn);
     if (!info) return;
     this.conns.delete(conn);
-    const p = info.token && this.table.byToken(info.token);
-    if (p) { p.conn = false; this.publish(); }
+    if (info.token) { this.table.offline(info.token); this.publish(); }
   }
 
   // คำสั่งจากผู้เล่น (รวมเจ้าห้องเอง) engine เป็นคนตรวจว่าทำได้ไหม
@@ -122,19 +167,27 @@ export class Host {
     const t = this.table, now = Date.now(), p = t.byToken(token), id = p?.id, host = token === this.token;
     let ok = false;
     if (m.t === 'history') return this.sendHistory(token, t.historyFor(id));
-    if (m.t === 'sit') ok = t.sit(token, name, m.seat);
+    if (host && m.t === 'clearseason') t.clearSeason();
+    if (m.t === 'season' || (host && m.t === 'clearseason')) return this.sendSeason(token);
+    if (m.t === 'sit') ok = t.sit(token, name, m.seat, now);
+    else if (m.t === 'queue') ok = m.on ? t.enqueue(token, name, now) : t.unqueue(token);
     else if (host && m.t === 'start') ok = t.start(now);
     else if (host && m.t === 'pause') ok = t.pause(!!m.on, now);
     else if (host && m.t === 'reset') { t.reset(); ok = true; }
     else if (host && m.t === 'kick') ok = this.kick(m.id, now);
     else if (host && m.t === 'rules') ok = t.setRules(m.rules);
+    else if (host && m.t === 'endbreak') ok = t.endBreak(now);
     else if (host && m.t === 'bomb') ok = t.callBomb(m.on);
     else if (!p) return;
     // turnNo กันกดซ้ำแล้วไปโดนตาถัดไป
     else if (m.t === 'act') ok = m.turnNo === t.s.turnNo && t.act(id, m.a, m.amt, now);
     else if (m.t === 'leave') ok = t.leave(id, now);
     else if (m.t === 'sitout') ok = t.sitOut(id, !!m.on, now);
-    else if (m.t === 'rebuy') ok = t.rebuy(id);
+    else if (m.t === 'rebuy') ok = t.rebuy(id, now);
+    else if (m.t === 'askdeal') ok = t.askDeal(id, m.method);
+    else if (m.t === 'deal') ok = t.answerDeal(id, !!m.yes, now);
+    else if (m.t === 'norebuy') ok = t.skipRebuy(id);
+    else if (m.t === 'addon') ok = t.takeAddon(id, !!m.yes);
     else if (m.t === 'show') ok = t.showCards(id);
     else if (m.t === 'vote') ok = t.voteTwice(id, !!m.yes, now);
     else if (m.t === 'straddle') ok = t.setStraddle(id, m.on);
@@ -160,6 +213,12 @@ export class Host {
     }
   }
 
+  sendSeason(token) {
+    const season = this.table.seasonFor(token);
+    if (token === this.token) { this.save(); return this.onSeason(season); }
+    for (const [c, i] of this.conns) if (i.token === token) this.send(c, { t: 'season', season });
+  }
+
   kick(id, now) {
     const p = this.table.byId(id);
     if (!p || p.token === this.token) return false;
@@ -171,13 +230,15 @@ export class Host {
   loop() {
     const now = Date.now();
     for (const [c, i] of [...this.conns]) if (now - i.last > 15000) { this.gone(c); c.close(); }
-    if (this.table.tick(now)) this.publish();
+    const seated = this.table.fill(now);
+    if (this.table.tick(now) || seated) this.publish();
   }
 
   publish() {
     if (this.closed) return;
     const now = Date.now(), t = this.table;
-    for (const [c, i] of this.conns) if (i.token) this.send(c, { t: 'view', v: t.viewFor(t.byToken(i.token)?.id, now) });
+    if (t.s.phase === 'finished') this.upload(true);
+    for (const [c, i] of this.conns) if (i.token) this.send(c, { t: 'view', v: t.viewFor(t.byToken(i.token)?.id, now, i.token) });
     this.save();
     this.onView(t.viewFor(t.byToken(this.token)?.id, now));
   }
@@ -192,6 +253,7 @@ export class Host {
   do(msg) { this.command(this.token, msg); }
 
   close() {
+    this.upload(this.table.cash);
     for (const c of this.conns.keys()) this.send(c, { t: 'bye', why: 'closed' });
     this.closed = true;
     this.stopLoop(); clearInterval(this.beat);
@@ -201,8 +263,8 @@ export class Host {
 }
 
 export class Client {
-  constructor({ code, token, name, onView, onStatus, onSay, onHistory }) {
-    Object.assign(this, { code, token, name, onView, onStatus, onSay, onHistory, isHost: false });
+  constructor({ code, token, name, onView, onStatus, onSay, onHistory, onSeason }) {
+    Object.assign(this, { code, token, name, onView, onStatus, onSay, onHistory, onSeason, isHost: false });
     this.connect();
     this.timer = setInterval(() => this.loop(), 4000);
     this.wake = () => { if (document.visibilityState === 'visible') this.loop(); };
@@ -251,13 +313,17 @@ export class Client {
       this.last = Date.now();
       clearTimeout(round.timer); clearTimeout(round.giveUp);
       if (relay) round.peer?.destroy(); else round.relay?.close();
-      conn.send({ t: 'hello', token: this.token, name: this.name });
+      const hello = ticket => { if (conn === this.conn && conn.open) conn.send({ t: 'hello', token: this.token, name: this.name, ticket, anon: !cloud.me }); };
+      if (!cloud.me) return hello(null);
+      this.ticket ??= cloud.ticket(this.code).catch(() => { this.ticket = null; return null; }); // พลาดแล้วลองใหม่ตอนต่อรอบหน้า
+      within(5000, this.ticket).then(hello);
     });
     conn.on('data', m => {
       if (conn !== this.conn || this.closed) return;
       this.last = Date.now();
       if (m?.t === 'view') { this.missing = this.failed = false; this.onStatus('ok'); this.onView(m.v); }
       else if (m?.t === 'say') this.onSay(m.id, m.text);
+      else if (m?.t === 'season') this.onSeason(m.season);
       else if (m?.t === 'hist') {
         if (m.hand) this.hist?.list.push(m.hand); else this.hist = { n: m.n, list: [] };
         if (this.hist && this.hist.list.length === this.hist.n) { this.onHistory(this.hist.list); this.hist = null; }
