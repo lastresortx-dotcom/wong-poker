@@ -205,6 +205,32 @@ details > summary { cursor: pointer; font-weight: 600; padding: 6px 0; }
 @keyframes fall { to { transform: translateY(105dvh) rotate(680deg); } }
 .no-anim .card-in { animation: none; }
 
+/* อันดับของกลุ่ม */
+.seg { border: 0; margin: 0; padding: 0; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; min-width: 0; border-radius: 10px; background: var(--field); }
+.seg label { position: relative; cursor: pointer; }
+.seg input { position: absolute; opacity: 0; }
+.seg span { display: grid; place-items: center; min-height: 42px; padding: 4px; border-radius: 10px; font-weight: 600; font-size: .95rem; }
+.seg input:checked + span { background: var(--call); color: #fff; }
+.seg input:focus-visible + span { outline: 3px solid var(--pink); outline-offset: 2px; }
+.period { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 40px; text-align: center; }
+.period b { flex: 1; }
+.period .btn { width: 46px; min-height: 42px; font-size: 1.3rem; line-height: 1; }
+.period .btn:disabled { opacity: .3; cursor: default; }
+.ranks { min-height: 40vh; align-content: start; }
+.rank th:nth-child(2), .rank td:nth-child(2) { text-align: left; width: 99%; overflow-wrap: anywhere; min-width: 90px; }
+.rank td:first-child { font-weight: 700; padding-right: 8px; }
+.rank th { white-space: nowrap; }
+.rank small, .award small { display: block; font-size: .8rem; font-weight: 400; }
+.award h3 { margin-top: 8px; }
+.award ol { list-style: none; margin: 4px 0 0; padding: 0; }
+.award li { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; align-items: baseline; gap: 6px; padding: 5px 4px; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+.award li.me { background: color-mix(in srgb, var(--call) 45%, transparent); }
+.award li i { font-style: normal; font-weight: 700; }
+.award li span { overflow-wrap: anywhere; }
+.award li > b { text-align: right; }
+.award li p { grid-column: 2 / -1; text-align: right; }
+.award .tiny { margin: 0 0 0 3px; }
+
 /* มือย้อนหลัง */
 .past { border-bottom: 1px solid var(--line); }
 .past summary { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; cursor: pointer; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }

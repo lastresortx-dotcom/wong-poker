@@ -3,6 +3,7 @@ import { bestHand, MAX_SEATS, SPEEDS, MAX_LEVELS, levelsFor, estimateMin, dealSh
 import { Host, Client, newCode, parseCode, savedRoom } from './net.js';
 import * as cloud from './cloud.js';
 import { accountUI } from './account.js';
+import { rankUI } from './rank.js';
 import { prefs, setPref, applyPrefs, THEMES, GROUPS, play, buzz, soundsFor } from './prefs.js';
 
 const $ = id => document.getElementById(id);
@@ -60,10 +61,12 @@ nameInput.addEventListener('input', () => nameInput.classList.remove('need'));
 
 // บัญชีบนหน้าแรก: login แล้วใช้ชื่อจากบัญชี ไม่ login ก็พิมพ์ชื่อเล่นได้ แต่ไม่เก็บสถิติ
 const ui = accountUI({ h, openDialog, closeDialog: () => dlg.close(), onChange: drawAccount });
+const showRank = rankUI({ h, openDialog, tiny: c => tiny(c), signed: n => signed(n), onSignedOut: () => { if (!net) drawAccount(); } });
 function drawAccount() {
   $('account').hidden = !cloud.enabled; $('nameBox').hidden = !!cloud.me;
   if (cloud.enabled) $('account').replaceChildren(cloud.me
-    ? h('div', { class: 'whoami' }, h('b', {}, cloud.me.name), h('button', { class: 'btn', onclick: ui.account }, 'บัญชีของฉัน'))
+    ? h('div', { class: 'stackv' }, h('div', { class: 'whoami' }, h('b', {}, cloud.me.name), h('button', { class: 'btn', onclick: ui.account }, 'บัญชีของฉัน')),
+      h('button', { class: 'btn wide', onclick: showRank }, 'อันดับของกลุ่ม'))
     : h('div', { class: 'stackv' }, h('button', { class: 'btn primary wide', onclick: () => ui.signIn() }, 'เข้าสู่ระบบ'), h('p', { class: 'hint' }, 'เข้าสู่ระบบเพื่อเก็บสถิติ หรือใส่ชื่อแล้วเล่นเลยแบบไม่เก็บ')));
 }
 
@@ -882,7 +885,8 @@ $('menuBtn').addEventListener('click', () => {
   if (v?.canDeal) add('ขอตกลงแบ่งรางวัล', dealDialog);
   if (v && net.isHost && v.phase === 'playing' && v.cfg.mode === 'cash') add(v.bombNext ? 'ยกเลิก Bomb pot มือหน้า' : `มือหน้าเป็น Bomb pot (ลงคนละ ${v.cfg.bombBB} BB)`, () => net.do({ t: 'bomb', on: !v.bombNext }));
   if (v) add('มือย้อนหลัง', () => net.do({ t: 'history' }));
-  if (v?.cfg.mode === 'tournament') add('คะแนนสะสม', () => askSeason());
+  if (v?.cfg.mode === 'tournament') add('คะแนนสะสมของห้องนี้', () => askSeason());
+  if (v && cloud.me) add('อันดับของกลุ่ม', showRank);
   if (v?.cfg.mode === 'tournament') add('โครงสร้างทัวร์และตาราง blind', structure);
   if (v) add(net.isHost ? 'แก้กติกา' : 'กติกา', rulesDialog);
   add('ตั้งค่าเสียง หน้าจอ และธีมโต๊ะ', settings);

@@ -251,3 +251,17 @@ export function flush() {
   })().finally(() => { flushing = null; });
 }
 export const recentGames = n => query({ from: [{ collectionId: 'games' }], orderBy: [{ field: { fieldPath: 'at' }, direction: 'DESCENDING' }], limit: n });
+
+// เกมทั้งหมดที่เริ่มในช่วง [from, to) ทยอยโหลดทีละหน้า
+const PAGE = 300;
+export async function gamesBetween(from, to) {
+  const all = new Map(), at = (op, v) => ({ fieldFilter: { field: { fieldPath: 'at' }, op, value: pack(v) } });
+  for (let end = Number.isFinite(to) ? to - 1 : Number.MAX_SAFE_INTEGER; ;) {
+    const page = await query({ from: [{ collectionId: 'games' }], where: { compositeFilter: { op: 'AND', filters: [at('GREATER_THAN_OR_EQUAL', from), at('LESS_THAN_OR_EQUAL', end)] } },
+      orderBy: [{ field: { fieldPath: 'at' }, direction: 'DESCENDING' }], limit: PAGE });
+    const before = all.size;
+    for (const g of page) all.set(g.id, g);
+    if (page.length < PAGE || all.size === before) return [...all.values()];
+    end = page.at(-1).at; // เกมที่เริ่มพร้อมกันพอดีจะมาซ้ำ Map ตัดให้
+  }
+}

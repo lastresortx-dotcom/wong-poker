@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Table, bestHand, score5, newDeck, randomInt, cleanConfig, levelsFor, estimateMin, prizeList, dealShares, autoPayout } from '../js/engine.js';
 import { fastScore, equity, newGame, recordHand, gameDoc } from '../js/stats.js';
+import { rangeOf, totals, ranked, rivals, AWARDS } from '../js/rank.js';
 
 const chips = t => t.s.players.reduce((a, p) => a + p.stack + p.total, t.s.ante);
 
@@ -435,6 +436,33 @@ test('สถิติ: สรุปทัวร์ ITM bubble และน็อ
   assert.deepEqual([u2.place, u2.itm, u2.bubble], [3, false, false]);
   assert.deepEqual(d.pids, ['u0', 'u1', 'u2']); assert.ok(!JSON.stringify(d).includes('t0'));
   t.reset(); assert.equal(t.s.rec, null); assert.equal(Object.keys(t.s.accounts).length, 3);
+});
+
+test('อันดับ: ช่วงสัปดาห์เริ่มวันจันทร์ และเดือน', () => {
+  const at = (...x) => +new Date(...x), r = (k, b, now) => { const { from, to } = rangeOf(k, b, now); return [from, to]; };
+  assert.deepEqual(r('week', 0, at(2026, 11, 20, 23, 59)), [at(2026, 11, 14), at(2026, 11, 21)]); // อาทิตย์ยังเป็นสัปดาห์เดิม
+  assert.deepEqual(r('week', 0, at(2026, 11, 21)), [at(2026, 11, 21), at(2026, 11, 28)]);
+  assert.deepEqual(r('week', 1, at(2027, 0, 2)), [at(2026, 11, 21), at(2026, 11, 28)]);
+  assert.deepEqual(r('month', 1, at(2027, 0, 31)), [at(2026, 11, 1), at(2027, 0, 1)]);
+  assert.equal(rangeOf('all').from, 0);
+});
+
+test('อันดับ: รวมหลายเกม ชื่อล่าสุด เสมอกัน และคู่ปรับ', () => {
+  const p = (name, more) => ({ name, h: 10, w: 2, a: 1, pot: 500, luck: 0, net: 0, ko: {}, best: null, ...more });
+  const tour = (at, players) => ({ at, mode: 'tournament', prizes: true, players });
+  const games = [
+    tour(1, { a: p('เก่า', { place: 1, pts: 7, kos: 2, money: 100, itm: true, bubble: false, ko: { b: 1 } }), b: p('B', { place: 2, pts: 4, kos: 0, money: -100, itm: false, bubble: true }) }),
+    tour(5, { a: p('ใหม่', { place: 2, pts: 4, kos: 0, money: -100, itm: false, bubble: true, pot: 900 }), b: p('B', { place: 1, pts: 7, kos: 1, money: 100, itm: true, bubble: false }), x: p('X', {}) }),
+    tour(6, { a: p('ใหม่', { ko: { b: 1 } }) }), // ไม่จบ
+    { at: 7, mode: 'cash', players: { a: p('ใหม่', { net: -2500, luck: -300, best: { val: 5, hand: 'Flush' } }), x: p('X', { net: 2500, luck: 300, best: { val: 9, hand: 'Quads' } }) } },
+  ];
+  const l = totals(games, { x: 'ชื่อปัจจุบัน' }), [a, b, x] = ['a', 'b', 'x'].map(k => l.find(y => y.pid === k));
+  assert.deepEqual([a.name, a.h, a.tours, a.wins, a.itm, a.bubble, a.miss, a.pts, a.money, a.pot], ['ใหม่', 40, 2, 1, 1, 1, 1, 11, 0, 900]);
+  assert.deepEqual([a.cashGames, a.cashH, a.net, x.net, x.tours, x.name], [1, 10, -2500, 2500, 0, 'ชื่อปัจจุบัน']);
+  assert.deepEqual(ranked([a, b, x], y => y.pts, y => y.wins).map(y => [y.pid, y.place]), [['a', 1], ['b', 1], ['x', 3]]);
+  assert.deepEqual(rivals(l), [{ by: 'ใหม่', who: 'B', n: 2 }]);
+  const top = title => { const [, , val] = AWARDS.flatMap(g => g[1]).find(y => y[0] === title); return ranked(l.filter(y => val(y) > 0), val).map(y => y.pid); };
+  assert.deepEqual([top('ไพ่ใหญ่สุด'), top('ดวงดีสุด'), top('ดวงซวยสุด')], [['x', 'a'], ['x'], ['a']]);
 });
 
 test('ห้องทัวร์ที่เซฟไว้ก่อนอัปเดตเปิดต่อได้', () => {
