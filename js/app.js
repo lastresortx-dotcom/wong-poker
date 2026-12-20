@@ -1,6 +1,6 @@
 /* global Peer */
 import { bestHand, positions, MAX_SEATS, SPEEDS, MAX_LEVELS, levelsFor, estimateMin, dealShares } from './engine.js';
-import { Host, Client, newCode, parseCode, savedRoom } from './net.js';
+import { Host, Client, okFace, newCode, parseCode, savedRoom } from './net.js';
 import * as cloud from './cloud.js';
 import { accountUI } from './account.js';
 import { rankUI } from './rank.js';
@@ -116,6 +116,8 @@ function rulesForm(cfg, cash, { locked = false, closed = false } = {}) { // lock
   const asText = (cfg.payout || []).join('/'), known = PAYOUTS.some(x => x[0] === asText);
   const buyIn = num(cfg.buyIn || 100, 1, 10000000), addonCost = num(cfg.addonCost || cfg.buyIn || 100, 0, 10000000), bounty = num(cfg.bounty || 50, 1, 10000000);
   const payout = pick([...PAYOUTS, ['own', 'กำหนดเอง']], known ? asText : 'own'), own = h('input', { value: asText || '50/30/20', class: 'long', 'aria-label': 'เปอร์เซ็นต์แต่ละอันดับ คั่นด้วย /' });
+  const early = num(cfg.earlyPct || 20, 1, 100);
+  const turn = num(cfg.shuffleEvery || 30, 1, 240), turnBy = pick([['min', 'นาที'], ['level', 'level']], cfg.shuffleBy || 'min');
   const mode = pick(Object.entries(BOUNTY_NAME), cfg.bountyMode && cfg.bountyMode !== 'off' ? cfg.bountyMode : 'pko');
   const percents = () => own.value.split(/[^0-9]+/).filter(Boolean).map(Number);
   for (const x of [buyIn, addonCost, bounty]) x.className = 'long';
@@ -130,9 +132,11 @@ function rulesForm(cfg, cash, { locked = false, closed = false } = {}) { // lock
     straddle: row('Straddle', 'คนถัดจาก big blind ลง 2 BB ก่อนเห็นไพ่ได้', cfg.straddle, [], 'cash'),
     ante: row('Ante', 'คนที่เป็น big blind จ่ายแทนทั้งโต๊ะ มือละ 1 BB', cfg.anteFrom, [inline('เริ่ม level', anteFrom, '')], 'tour'),
     rest: row('พักเบรก', 'หยุดเกมและนาฬิกาให้เองเมื่อจบมือ', cfg.breakEvery, [inline('ทุก', breakEvery, 'level'), inline('พัก', breakMin, 'นาที')], 'tour'),
+    early: row('Early bird', 'คนที่อยู่ในห้องก่อนกดเริ่มได้ชิปเพิ่ม คนเข้าสายไม่ได้', cfg.earlyPct, [inline('ชิปเพิ่ม', early, '%')], 'tour'),
     late: row('เข้าสาย', 'คนที่มาทีหลังยังเข้าได้ ได้ชิปเริ่มต้นเท่ากัน', cfg.lateUntil, [inline('ถึงจบ level', lateUntil, '')], 'tour'),
     rebuy: row('Rebuy', 'ชิปหมดแล้วซื้อใหม่เท่าชิปเริ่มต้น', cfg.rebuyMax, [inline('คนละ', rebuyMax, 'ครั้ง'), inline('ถึงจบ level', rebuyUntil, '')], 'tour'),
     addon: row('Add-on', 'ทุกคนซื้อชิปเพิ่มได้คนละหนึ่งครั้ง', cfg.addonAt, [inline('หลังจบ level', addonAt, ''), inline('ได้ชิป', addonStack, ''), payLabel], 'tour'),
+    shuffle: row('สลับที่นั่ง', 'สุ่มที่นั่งใหม่ทั้งโต๊ะเมื่อจบมือ (ตอนเริ่มเกมสุ่มให้ทุกครั้งอยู่แล้ว)', cfg.shuffleEvery, [inline('ทุก', turn, ''), inline('', turnBy, '')]),
     bank: row('เวลาสำรอง', 'หมดเวลาคิดแล้วใช้ต่อให้เอง เติมคืนมือละ 2 วินาที', cfg.bankSec, [inline('คนละ', bank, 'วินาที')]),
   };
   const setCash = on => { for (const x of Object.values(r)) if (x.only) x.el.hidden = x.el.disabled = (x.only === 'cash') !== on; isCash = on; sync(); };
@@ -141,7 +145,8 @@ function rulesForm(cfg, cash, { locked = false, closed = false } = {}) { // lock
   const sync = () => {
     const off = isCash || !r.prize.on;
     const hide = (x, v) => { x.hidden = x.disabled = v; };
-    hide(r.prize.el, isCash || locked); hide(r.bounty.el, off || locked); hide(r.bubble.el, off || closed);
+    hide(r.prize.el, isCash || locked); hide(r.early.el, isCash || locked); hide(r.bounty.el, off || locked); hide(r.bubble.el, off || closed);
+    turnBy.disabled = isCash; if (isCash) turnBy.value = 'min';
     payLabel.hidden = off || locked; addonCost.disabled = payLabel.hidden;
     own.hidden = own.disabled = payout.value !== 'own';
     own.setCustomValidity(own.disabled || percents().reduce((a, b) => a + b, 0) === 100 ? '' : 'ใส่เป็นเปอร์เซ็นต์รวมกันให้ได้ 100 เช่น 50/30/20');
@@ -156,6 +161,7 @@ function rulesForm(cfg, cash, { locked = false, closed = false } = {}) { // lock
     stackIs: n => { if (!ownAddon) addonStack.value = n; },
     read: () => ({
       sevenTwo: r.seven.on ? val(seven) : 0, bankSec: r.bank.on ? val(bank) : 0, bombEvery: r.bomb.on ? val(every) : 0,
+      earlyPct: r.early.on ? val(early) : 0, shuffleEvery: r.shuffle.on ? val(turn) : 0, shuffleBy: turnBy.value,
       bombBB: val(bombBB), runTwice: r.twice.on, straddle: r.straddle.on,
       anteFrom: r.ante.on ? val(anteFrom) : 0, breakEvery: r.rest.on ? val(breakEvery) : 0, breakMin: val(breakMin), lateUntil: r.late.on ? val(lateUntil) : 0,
       rebuyMax: r.rebuy.on ? val(rebuyMax) : 0, rebuyUntil: val(rebuyUntil), addonAt: r.addon.on ? val(addonAt) : 0, addonStack: val(addonStack),
@@ -235,9 +241,11 @@ const ruleLines = c => [
   c.bubble && 'Bubble protection: คนที่ตกรอบก่อนติดรางวัลพอดีได้ค่าเข้าคืน ไม่เกินรางวัลต่ำสุด',
   c.anteFrom && `Ante 1 BB จากคนที่เป็น big blind ตั้งแต่ level ${c.anteFrom}`,
   c.breakEvery && `พักเบรก ${c.breakMin} นาที ทุก ${c.breakEvery} level`,
+  c.earlyPct && `Early bird: มาก่อนเริ่มได้ชิปเพิ่ม ${c.earlyPct}% (${fmt(Math.round(c.stack * c.earlyPct / 100))})`,
   c.lateUntil && `เข้าสายได้ถึงจบ level ${c.lateUntil}`,
   c.rebuyMax && `ชิปหมดซื้อใหม่ได้คนละ ${c.rebuyMax} ครั้ง ถึงจบ level ${c.rebuyUntil}`,
   c.addonAt && `Add-on ${fmt(c.addonStack)} ชิป คนละครั้ง หลังจบ level ${c.addonAt}` + (c.buyIn ? ` จ่าย ${fmt(c.addonCost)}` : ''),
+  c.shuffleEvery && `สลับที่นั่งทุก ${c.shuffleEvery} ${c.shuffleBy === 'level' ? 'level' : 'นาที'}`,
   c.bankSec && `เวลาสำรองคนละ ${c.bankSec} วินาที`,
 ].filter(Boolean);
 
@@ -287,11 +295,11 @@ function enter(code, name, host) {
   if (typeof Peer === 'undefined') { showHome(); return openDialog(h('p', {}, 'โหลดระบบเชื่อมต่อไม่สำเร็จ เช็กอินเทอร์เน็ตแล้วรีเฟรชหน้านี้')); }
   history.replaceState(null, '', location.pathname + location.search + '#' + code);
   $('home').hidden = true; $('room').hidden = false;
-  closeScene(); onChat([]);
+  closeScene(); onChat([]); faces.clear();
   view = null; barKey = null; plan = null; autoTurn = 0; seen = { hand: 0, board: 0, board2: 0 };
   for (const id of ['seats', 'board', 'board2', 'pot', 'say', 'bar', 'bubbles']) $(id).replaceChildren();
   $('info').textContent = `ห้อง ${code}`;
-  const opts = { code, token, name, onView, onStatus, onSay, onHistory, onSeason, onRecap, onChat };
+  const opts = { code, token, name, onView, onStatus, onSay, onHistory, onSeason, onRecap, onChat, onFace, face: myFace() };
   onStatus('connecting');
   net = host ? new Host({ ...opts, ...host }) : new Client(opts);
   keepAwake();
@@ -354,8 +362,36 @@ function onView(v) {
   if (v.opts && (prev?.turnNo !== v.turnNo || prev.bankOn !== v.bankOn)) warned = Infinity;
   if (v.opts && !auto && prev?.turnNo !== v.turnNo) buzz();
   if (auto) playPlan(auto, v.turnNo);
+  const bets = [...document.querySelectorAll('#seats .bet')].map(middle);
   render();
+  moveChips(prev, v, bets);
   scenes(prev, v);
+}
+
+// ---------- ชิปเคลื่อนที่ ----------
+
+const middle = el => { const r = el.getBoundingClientRect(), t = $('table').getBoundingClientRect(); return [r.x + r.width / 2 - t.x, r.y + r.height / 2 - t.y]; };
+const still = matchMedia('(prefers-reduced-motion: reduce)');
+
+function fly(from, to, n, wait) {
+  for (let i = 0; i < n; i++) {
+    const el = h('i', { class: 'chip c' + i % 4 }), x = Math.random() * 22 - 11, y = Math.random() * 16 - 8;
+    $('fly').append(el);
+    const at = ([a, b], s) => `translate(${a + x}px, ${b + y}px) scale(${s})`;
+    el.animate([{ transform: at(from, .7), opacity: 0 }, { transform: at(from, 1), opacity: 1, offset: .15 }, { transform: at(to, 1), opacity: 1, offset: .88 }, { transform: at(to, .6), opacity: 0 }],
+      { duration: 620, delay: wait + i * 38, easing: 'cubic-bezier(.45, .05, .3, 1)', fill: 'both' }).onfinish = () => el.remove();
+  }
+}
+
+// จบรอบเดิมพัน: ชิปหน้าแต่ละคนไหลเข้ากอง จบมือ: ชิปจากกองไหลไปหาคนชนะ
+function moveChips(prev, v, bets) {
+  if (!prefs.anim || still.matches || document.hidden || !prev?.street || prev.handNo !== v.handNo) return;
+  const pot = middle($('pot')), ended = v.street === 'end' && prev.street !== 'end', swept = bets.length > 0 && !v.players.some(p => p.bet);
+  if (swept) for (const b of bets) fly(b, pot, 3, 0);
+  if (ended) for (const id of new Set((v.result?.wins || []).map(w => w.id))) {
+    const seat = document.querySelector(`#seats [data-id="${id}"] .plate`), won = v.result.wins.filter(w => w.id === id).reduce((a, w) => a + (w.amount || 0), 0);
+    if (seat) fly(pot, middle(seat), Math.min(16, 6 + Math.round(Math.log2(1 + won / v.bb) * 1.6)), swept ? 450 : 200);
+  }
 }
 
 // ---------- เลือกล่วงหน้า ----------
@@ -406,29 +442,29 @@ function render() {
   const runs = v.street === 'end' && v.result ? v.result.runs || [v.result.wins] : [], bounty = v.street === 'end' ? v.result?.bounty : null;
   const marker = ws => { const hits = new Set(ws.flatMap(w => w.cards)); return c => hits.size && c ? (hits.has(c) ? 'hit' : 'dim') : ''; };
   const mark = marker(runs.flat());
-  const spot = v.street ? positions(v.players, v.btn)[v.me] : null;
-  const canMove = v.canSeat && !(my?.inHand && v.street) && (v.cfg.mode === 'cash' || v.phase === 'lobby' || !my);
+  const medals = chipRanks(v), spot = v.street ? positions(v.players, v.btn)[v.me] : null;
+  const canSit = v.canSeat && my?.seat == null && (v.cfg.mode === 'cash' || v.phase === 'lobby' || !my);
   for (let seat = 0; seat < MAX_SEATS; seat++) {
     const slot = (seat - offset + MAX_SEATS) % MAX_SEATS, p = v.players.find(x => x.seat === seat);
     if (!p) {
       nodes.push(h('button', {
-        class: 'seat empty', style: pos(SEAT, slot), disabled: !canMove, 'aria-label': `ที่ว่าง ${seat + 1}`,
-        onclick: () => net.do({ t: 'sit', seat }),
-      }, canMove ? (my?.seat != null ? 'ว่าง' : 'นั่ง') : ''));
+        class: 'seat empty', style: pos(SEAT, slot), disabled: !canSit, 'aria-label': canSit ? 'นั่งเล่น ระบบสุ่มที่ให้' : 'ที่ว่าง',
+        onclick: () => net.do({ t: 'sit' }),
+      }, canSit ? 'นั่ง' : ''));
       continue;
     }
-    const win = winners.get(p.id);
-    const cls = ['seat', slot > 5 && 'flip', p === my && 'me', p.folded && 'folded', v.turn === p.id && 'turn', win && 'win', p.cards[0] && 'open',
+    const win = winners.get(p.id), face = faces.get(p.id), medal = medals[p.id];
+    const cls = ['seat', slot > 5 && 'flip', p === my && 'me', p.folded && 'folded', p.show && 'shown', v.turn === p.id && 'turn', win && 'win', p.cards[0] && 'open', face && 'faced',
       (!p.conn || p.sitOut || p.place > 1) && 'away'].filter(Boolean).join(' ');
     const tag = win ? '+' + amt(win.amount + (bounty?.id === p.id ? bounty.total : 0))
       : bounty?.paid[p.id] ? '−' + amt(bounty.paid[p.id])
       : p.place ? (p.place > 1 && v.rebuyOpen ? 'ชิปหมด' : `อันดับ ${p.place}`)
       : !p.conn ? 'หลุด' : p.sitOut ? 'พัก'
       : p.allIn && p.inHand ? 'All-in' : p.last;
-    nodes.push(h('div', { class: cls, style: pos(SEAT, slot) },
-      h('div', { class: 'hole' }, (!p.folded || p === my) && p.cards.map(c => card(c, (dealt ? 'new ' : '') + mark(c)))),
-      h('div', { class: 'pw' }, h('div', { class: 'plate' },
-        h('span', { class: 'nm' }, p.name), h('span', { class: 'st' }, amt(p.stack)),
+    nodes.push(h('div', { class: cls, style: pos(SEAT, slot), 'data-id': p.id },
+      h('div', { class: 'hole' }, (!p.folded || p === my || p.show) && p.cards.map(c => card(c, (dealt ? 'new ' : '') + mark(c)))),
+      h('div', { class: 'pw' }, face, h('div', { class: 'plate' },
+        h('span', { class: 'nm' }, medal && h('b', { class: 'medal m' + medal, title: `ชิปมากเป็นที่ ${medal}` }, String(medal)), p.name), h('span', { class: 'st' }, amt(p.stack)),
         v.turn === p.id && h('span', { class: 'timer' + (v.bankOn ? ' bank' : '') }, h('i', { id: 'timer' }))),
         v.money && ['fixed', 'pko'].includes(v.cfg.bountyMode) && p.head > 0 && h('span', { class: 'head', title: 'ค่าหัว' }, fmt(p.head)),
         v.btn === seat && h('span', { class: 'dealer', title: 'ปุ่มเจ้ามือ' }, 'D'),
@@ -440,6 +476,9 @@ function render() {
 
   // กลางโต๊ะ
   const row = (id, cards, m) => {
+    const key = cards.map(c => c + m(c)).join();
+    if (key === $(id).dataset.key && seen[id] === cards.length) return; // ไพ่เดิม ไม่วาดซ้ำ ไม่งั้นจังหวะพลิกไพ่ขาดตอน
+    $(id).dataset.key = key;
     $(id).replaceChildren(...cards.map((c, i) => card(c, (i >= seen[id] ? 'new ' : '') + m(c))));
     seen[id] = cards.length;
   };
@@ -454,12 +493,63 @@ function render() {
   tickClock();
 }
 
+// เหรียญ 1-3 ของคนชิปมากสุด เสมอกันได้เลขเดียวกัน คนที่ชิปน้อยสุดไม่ได้ (ตอนเริ่มเท่ากันหมดจึงยังไม่มีใครได้)
+function chipRanks(v) {
+  if (v.phase !== 'playing') return {};
+  const chips = p => p.stack + p.total, live = v.players.filter(p => p.seat != null && chips(p) > 0), out = {}, low = Math.min(...live.map(chips));
+  for (const p of live) {
+    const rank = 1 + live.filter(x => chips(x) > chips(p)).length;
+    if (rank <= 3 && chips(p) > low && live.filter(x => chips(x) >= chips(p)).length <= 3) out[p.id] = rank;
+  }
+  return out;
+}
+
+// ---------- รูปโปรไฟล์ ----------
+
+// เก็บเป็น element เดิมไว้ใช้ซ้ำ วาดโต๊ะใหม่กี่ครั้งรูปก็ไม่กะพริบ
+const faces = new Map(), FACE_KEY = 'poker-face' + profile;
+function myFace() { const x = store.get(FACE_KEY) || ''; return okFace(x) ? x : ''; }
+function onFace(id, img) {
+  if (img) faces.set(id, h('img', { class: 'face', src: img, alt: '' })); else faces.delete(id);
+  if (view) render();
+}
+async function shrink(file) {
+  const img = new Image(), url = URL.createObjectURL(file), c = document.createElement('canvas');
+  try {
+    img.src = url;
+    await img.decode();
+    const w = img.naturalWidth, t = img.naturalHeight, side = Math.min(w, t), g = c.getContext('2d');
+    c.width = c.height = 112;
+    g.fillStyle = '#fff'; g.fillRect(0, 0, 112, 112);
+    g.drawImage(img, (w - side) / 2, (t - side) / 2, side, side, 0, 0, 112, 112);
+    for (const q of [.85, .7, .5, .3]) { const out = c.toDataURL('image/jpeg', q); if (okFace(out)) return out; }
+    throw new Error('รูปใหญ่เกินไป');
+  } finally { URL.revokeObjectURL(url); }
+}
+function facePicker() {
+  const box = h('div', { class: 'picker' }), error = h('p', { class: 'error', role: 'alert' });
+  const save = x => { store.set(FACE_KEY, x); net?.do({ t: 'face', img: x }); draw(); };
+  const file = h('input', { type: 'file', accept: 'image/*', hidden: true, onchange: async () => {
+    error.textContent = '';
+    const f = file.files[0];
+    file.value = '';
+    if (f) try { save(await shrink(f)); } catch { error.textContent = 'เปิดรูปนี้ไม่ได้ ลองรูปอื่น'; }
+  } });
+  const draw = () => {
+    const x = myFace();
+    box.replaceChildren(x ? h('img', { src: x, alt: 'รูปของคุณ' }) : h('span', { class: 'noface' }, 'ไม่มีรูป'),
+      h('button', { class: 'btn', onclick: () => file.click() }, x ? 'เปลี่ยนรูป' : 'เลือกรูป'), ...(x ? [h('button', { class: 'btn', onclick: () => save('') }, 'ลบรูป')] : []));
+  };
+  draw();
+  return h('div', {}, box, file, error, h('p', { class: 'hint' }, 'ทุกคนในห้องเห็นรูปนี้ ตัวรูปเก็บในเครื่องคุณ ถ้าเปลี่ยนเครื่องต้องเลือกใหม่'));
+}
+
 function centerText() {
   const v = view;
   if (v.phase === 'lobby') {
     const c = v.cfg, extra = [c.sevenTwo && `7-2 ได้คนละ ${c.sevenTwo} BB`, c.bombEvery && `Bomb pot ทุก ${c.bombEvery} มือ`, c.runTwice && 'Run it twice', c.straddle && 'Straddle'];
     if (c.mode !== 'cash') extra.push(`${SPEED_NAME[c.speed]} ขึ้นทุก ${c.levelMin} นาที`, c.lateUntil && `เข้าสายได้ถึง level ${c.lateUntil}`, c.rebuyMax && `Rebuy ${c.rebuyMax} ครั้ง`, v.money && `กองรางวัล ${fmt(v.money.pool)}`, v.money && c.bountyMode !== 'off' && `Bounty ${BOUNTY_NAME[c.bountyMode]} ${fmt(c.bounty)}`);
-    return [c.mode === 'cash' ? 'Cash game' : 'Tournament', ...extra.filter(Boolean)].join('\n');
+    return [c.mode === 'cash' ? 'Cash game' : 'Tournament', 'สุ่มที่นั่งตอนเริ่ม', ...extra.filter(Boolean)].join('\n');
   }
   if (v.phase === 'finished') {
     if (v.dealt) return 'ตกลงแบ่งรางวัลกันแล้ว';
@@ -478,6 +568,7 @@ function centerText() {
   if (v.vote) return 'All-in!';
   if (v.dealAsk) return 'จบมือนี้คุยเรื่องแบ่งรางวัล';
   if (v.bomb && v.street === 'pre') return `Bomb pot! ลงคนละ ${v.cfg.bombBB} BB`;
+  if (v.shuffled && v.street === 'pre') return v.handNo === 1 ? 'สุ่มที่นั่งแล้ว' : 'สลับที่นั่งใหม่';
   if (v.rest) return v.rest.addonOnly ? 'ช่วงซื้อ add-on' : 'พักเบรก';
   if (v.waitLeft != null) return 'รอตัดสินใจซื้อใหม่';
   if (!v.street) return 'รอผู้เล่นให้ครบ 2 คน';
@@ -572,7 +663,7 @@ function watching(v, my, note, btn) {
   if (pos) return [note(`คุณอยู่คิวที่ ${pos} จาก ${n} พอมีที่ว่างจะได้นั่งเลย`), btn('ออกจากคิว', { t: 'queue', on: false }, '')];
   if (v.canRebuy) return [note(full ? 'คืนที่นั่งไปแล้ว ถ้าซื้อใหม่จะได้ต่อคิวรอที่' : 'ยังซื้อใหม่ได้'), btn(`ซื้อใหม่ ${fmt(v.cfg.stack)}`, { t: 'rebuy' })];
   if (v.canQueue && full) return [note(n ? `โต๊ะเต็ม มีคนรออยู่ ${n} คน` : 'โต๊ะเต็มแล้ว ต่อคิวไว้ พอมีที่ว่างจะได้นั่งเลย'), btn('ต่อคิว', { t: 'queue', on: true })];
-  if (v.canSeat && v.canQueue) return [note('คุณดูอยู่ แตะที่ว่างเพื่อนั่งเล่น')];
+  if (v.canSeat && v.canQueue) return [note('คุณดูอยู่ แตะที่ว่างเพื่อนั่งเล่น ระบบจะสุ่มที่ให้')];
   return [note(my?.place > 1 ? ended(my) : 'คุณดูอยู่ ทัวร์นี้ปิดรับแล้ว รอรอบหน้า')];
 }
 
@@ -632,7 +723,7 @@ function drawBar() {
       if (v.vote.yes.includes(my.id)) out.push(note('ตอบแล้ว รอคนอื่นตกลง'));
       else out.push(note('All-in แล้ว เปิดไพ่ที่เหลือกี่รอบดี'), h('div', { class: 'acts vote' }, btn('รอบเดียว', { t: 'vote', yes: false }, ''), btn('สองรอบ', { t: 'vote', yes: true })));
     } else if (v.vote) out.push(note('รอตกลงว่าจะเปิดไพ่กี่รอบ'));
-    if (v.street === 'end' && my.inHand && !my.show) out.push(btn('โชว์ไพ่ให้ดู', { t: 'show' }, ''));
+    if (v.street === 'end' && my.inHand) out.push(my.show ? note('เพื่อนเห็นไพ่คุณแล้ว') : btn('โชว์ไพ่ให้ดู', { t: 'show' }, ''));
     else if (v.turn === my.id) out.push(note('เล่นให้ตามที่เลือกไว้'));
     else if (v.turn) {
       out.push(note(`รอ ${player(v.turn).name}`));
@@ -705,12 +796,13 @@ function tickClock() {
     bar.style.width = f * 100 + '%';
     bar.classList.toggle('low', f < .3);
   }
-  // เตือนครั้งแรกตอนเหลือ 10 วิ (ถ้าเวลาต่อตายาวพอ) แล้วนับทีละวินาทีใน 5 วิสุดท้าย
+  // นาฬิกาเดินเบาๆ ทุกวินาที เตือนตอนเหลือ 10 วิ (ถ้าเวลาต่อตายาวพอ) แล้วนับดังใน 5 วิสุดท้าย
   if (view.opts && !view.paused) {
     const s = Math.ceil((turnEnd - t) / 1000);
-    if (s > 0 && s < warned && (s <= 5 || (s <= 10 && warned === Infinity && view.turnMs >= 20000))) {
+    if (s > 0 && s < warned) {
+      const first = warned === Infinity, ten = s <= 10 && warned > 10 && view.turnMs >= 20000;
       warned = s;
-      play(s <= 5 ? 'tick' : 'warn');
+      if (s <= 5) play('tick'); else if (ten) play('warn'); else if (!first) play('tock');
     }
   }
   const bankNote = $('bankNote');
@@ -928,7 +1020,7 @@ $('menuBtn').addEventListener('click', () => {
   if (net.isHost) {
     if (v.phase === 'playing') add(v.paused ? 'เล่นต่อ' : 'พักเกมทั้งโต๊ะ', () => net.do({ t: 'pause', on: !v.paused }));
     for (const p of v.players) if (p !== my && p.seat != null && !p.place) add(`เชิญ ${p.name} ออก`, () => { if (confirm(`เชิญ ${p.name} ออกจากโต๊ะไหม`)) net.do({ t: 'kick', id: p.id }); });
-    add('ปิดห้อง', () => { if (confirm('ปิดห้องแล้วเกมจะจบทันที ปิดเลยไหม')) exit(); }, 'danger');
+    add('ปิดห้อง', closeRoom, 'danger apart');
   } else add('ออกจากห้อง', () => {
     if (!confirm('ออกจากห้องไหม')) return;
     if (view?.queue.pos) net.do({ t: 'queue', on: false });
@@ -937,6 +1029,19 @@ $('menuBtn').addEventListener('click', () => {
   }, 'danger');
   openDialog(h('h2', {}, `ห้อง ${net.code}`), h('div', { class: 'stackv' }, items));
 });
+
+// ถามสองครั้ง ปุ่มยืนยันครั้งที่สองอยู่คนละตำแหน่งและกดได้หลังหนึ่งวินาที กันกดรัว
+function closeRoom() {
+  const n = view.players.filter(p => p !== me() && p.conn).length;
+  const keep = cls => h('button', { class: 'btn wide ' + cls, onclick: () => dlg.close() }, 'ไม่ปิด เล่นต่อ');
+  openDialog(h('h2', {}, 'ปิดห้องไหม'), h('p', {}, `เกมจะจบทันที${n ? ` และเพื่อน ${n} คนจะหลุดออก` : ''} กลับมาเล่นต่อไม่ได้`),
+    h('button', { class: 'btn wide danger', onclick: () => {
+      const yes = h('button', { class: 'btn wide danger', disabled: true, onclick: exitRoom }, 'ยืนยันปิดห้อง');
+      openDialog(h('h2', {}, 'แน่ใจนะ ปิดห้องจริงๆ'), keep('primary'), yes);
+      setTimeout(() => { yes.disabled = false; }, 1000);
+    } }, 'ปิดห้อง'), keep('primary'));
+}
+function exitRoom() { dlg.close(); exit(); }
 
 function settings() {
   const change = (k, v) => {
@@ -958,6 +1063,7 @@ function settings() {
     h('input', { type: 'range', min: 5, max: 100, value: prefs.volume, onchange: e => { change('volume', +e.target.value); play('turn') || play('call'); } }));
   const subs = h('fieldset', { class: 'subs', disabled: !prefs.sound }, volume, switches(rest));
   openDialog(h('h2', {}, 'ตั้งค่า'), h('p', { class: 'hint' }, 'มีผลเฉพาะเครื่องคุณ เพื่อนไม่เห็น'),
+    h('h3', {}, 'รูปโปรไฟล์'), facePicker(),
     h('h3', {}, 'ธีมโต๊ะ'), h('div', { class: 'swatches' }, swatches),
     h('h3', {}, screenName), h('div', {}, switches(screen)),
     h('h3', {}, soundName), h('div', {}, switches([master]), subs));

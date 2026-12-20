@@ -12,10 +12,11 @@ export const GROUPS = [
     ['sound', 'เปิดเสียงทั้งหมด'],
     ['sTurn', 'ถึงตาคุณ', 'turn'],
     ['sSoon', 'ใกล้ถึงตา (คนก่อนหน้าคุณกำลังคิด)', 'soon'],
-    ['sTime', 'ใกล้หมดเวลาคิด', 'tick'],
-    ['sAction', 'Fold, Check, Call, Raise, All-in', 'call'],
+    ['sClock', 'เสียงนาฬิกาเดินระหว่างตาคุณ', 'tock'],
+    ['sTime', 'นับถอยหลังตอนใกล้หมดเวลา', 'tick'],
+    ['sAction', 'ลงชิป Fold และ Check', 'call'],
     ['sCards', 'แจกไพ่และเปิดไพ่กลาง', 'deal'],
-    ['sWin', 'จบมือ', 'win'],
+    ['sWin', 'จบมือและเก็บ pot', 'win'],
     ['sSay', 'มีคนส่งอีโมจิหรือข้อความ', 'say'],
     ['vibrate', 'สั่นเมื่อถึงตา'],
   ]],
@@ -26,12 +27,12 @@ export const GROUPS = [
     ['handName', 'บอกชื่อมือที่คุณมี'],
     ['preAct', 'ปุ่มเลือกล่วงหน้าก่อนถึงตา'],
     ['emotes', 'อีโมจิและข้อความบนโต๊ะ'],
-    ['anim', 'ไพ่เคลื่อนไหว'],
+    ['anim', 'ไพ่และชิปเคลื่อนไหว'],
   ]],
 ];
 
 const DEFAULTS = {
-  look: 2, theme: 'dark', volume: 70, sound: true, sTurn: true, sSoon: true, sTime: true, sAction: true, sCards: true, sWin: true, sSay: true,
+  look: 2, theme: 'dark', volume: 70, sound: true, sTurn: true, sSoon: true, sClock: true, sTime: true, sAction: true, sCards: true, sWin: true, sSay: true,
   vibrate: true, tall: false, showBB: false, fourColor: true, handName: true, preAct: true, emotes: true, anim: true,
 };
 
@@ -105,7 +106,9 @@ function noise(delay, freq, dur, peak = .3, q = 1) {
   s.buffer = noiseBuf; f.type = 'bandpass'; f.frequency.value = freq; f.Q.value = q;
   s.connect(f).connect(out(at, dur, peak)); s.start(at); s.stop(at + dur);
 }
-const chip = (d, p = .3) => { tone(d, 3100 + Math.random() * 500, .05, p * .5, 'triangle'); noise(d, 5200, .035, p, 3); };
+// ชิปกระทบกัน: เสียงแหลมสั้นสองโน้ตทับกับเสียงกระแทกทุ้ม
+const chip = (d, p = .5) => { const f = 2500 + Math.random() * 700; tone(d, f, .07, p * .55, 'triangle'); tone(d, f * 1.52, .045, p * .3); noise(d, 4600, .04, p, 2); noise(d, 900, .03, p * .5); };
+const rake = d => { noise(d, 1900, .5, .35, .5); for (let i = 0; i < 11; i++) chip(d + .04 + i * .042 + Math.random() * .015, .28 + i * .025); }; // กวาด pot เข้าตัว
 const swish = d => noise(d, 2600, .11, .4, .7);
 const knock = d => { tone(d, 190, .09, .6, 'sine', 90); noise(d, 700, .03, .3); };
 
@@ -113,22 +116,24 @@ const SOUNDS = {
   turn: () => { tone(0, 660, .22, .35, 'triangle'); tone(.13, 880, .3, .35, 'triangle'); },
   soon: () => tone(0, 523, .16, .16, 'triangle'),
   warn: () => { tone(0, 988, .12, .3, 'triangle'); tone(.16, 988, .12, .3, 'triangle'); },
-  tick: () => tone(0, 1175, .07, .3, 'square', 1100),
+  tock: () => { tone(0, 1250, .03, .14, 'triangle', 900); noise(0, 2400, .02, .16, 2); },
+  tick: () => { tone(0, 1175, .1, .4, 'square', 1100); tone(0, 587, .1, .3, 'triangle'); },
   fold: () => noise(0, 1300, .16, .35, .6),
   check: () => { knock(0); knock(.12); },
-  call: () => { chip(0); chip(.07); },
-  raise: () => [0, .06, .12, .17].forEach((d, i) => chip(d, .25 + i * .04)),
-  allin: () => { for (let i = 0; i < 9; i++) chip(i * .045, .35); tone(.1, 330, .4, .22, 'sawtooth', 660); },
+  blind: () => { chip(0, .4); chip(.09, .35); },
+  call: () => { chip(0); chip(.07); chip(.13, .4); },
+  raise: () => [0, .06, .12, .17, .22].forEach((d, i) => chip(d, .42 + i * .04)),
+  allin: () => { for (let i = 0; i < 9; i++) chip(i * .045, .5); tone(.1, 330, .4, .22, 'sawtooth', 660); },
   deal: () => { swish(0); swish(.12); },
   card: () => swish(0),
-  win: () => [523, 659, 784, 1047].forEach((f, i) => tone(i * .09, f, .32, .28, 'triangle')),
+  win: () => { rake(0); [523, 659, 784, 1047].forEach((f, i) => tone(.45 + i * .09, f, .32, .28, 'triangle')); },
   bounty: () => [784, 988, 1175, 1568, 1175, 1568].forEach((f, i) => tone(i * .08, f, .26, .28, 'triangle')),
   ko: () => { tone(0, 220, .35, .5, 'square', 60); noise(0, 500, .25, .5); tone(.18, 880, .25, .2, 'triangle', 440); },
   champ: () => [[0, 523], [.14, 523], [.28, 523], [.42, 698], [.7, 587], [.84, 698], [1, 880]].forEach(([d, f]) => { tone(d, f, .4, .28, 'triangle'); tone(d, f / 2, .4, .16, 'sawtooth'); }),
   say: () => { tone(0, 620, .07, .18, 'sine', 900); tone(.07, 900, .09, .16); },
-  end: () => { for (let i = 0; i < 5; i++) chip(i * .05, .22); },
+  end: () => rake(0),
 };
-const SWITCH = { turn: 'sTurn', soon: 'sSoon', warn: 'sTime', tick: 'sTime', deal: 'sCards', card: 'sCards', win: 'sWin', end: 'sWin', bounty: 'sWin', ko: 'sWin', champ: 'sWin', say: 'sSay' };
+const SWITCH = { turn: 'sTurn', soon: 'sSoon', warn: 'sTime', tock: 'sClock', tick: 'sTime', deal: 'sCards', card: 'sCards', win: 'sWin', end: 'sWin', bounty: 'sWin', ko: 'sWin', champ: 'sWin', say: 'sSay' };
 
 export function play(name, delay = 0) {
   if (!SOUNDS[name] || !prefs.sound || !prefs[SWITCH[name] || 'sAction'] || ctx?.state !== 'running') return false;
@@ -147,13 +152,13 @@ export function soundsFor(a, b) {
   if (!a || b.phase !== 'playing') return list;
   if (b.result?.out && b.street === 'end' && a.street !== 'end') list.push(['ko', 1300]);
   if ((b.canRebuy && !a.canRebuy) || (b.canAddon && !a.canAddon) || (b.deal?.mine === null && !a.deal) || (a.rest && !b.rest) || (a.queue?.pos && !b.queue.pos && b.players.some(p => p.id === b.me && p.seat != null))) list.push(['turn', 400]);
-  if (b.street && a.handNo !== b.handNo) list.push(['deal', 0]);
+  if (b.street && a.handNo !== b.handNo) list.push(['deal', 0], ['blind', 320]);
   else for (const p of b.players) {
     const q = a.players.find(x => x.id === p.id);
     if (p.inHand && q && ACTION[p.last] && (p.last !== q.last || p.bet > q.bet)) list.push([ACTION[p.last], 0]);
   }
   const dealt = a.handNo === b.handNo ? b.board.length - a.board.length : 0;
-  for (let i = 0; i < dealt; i++) list.push(['card', i * 90]);
+  for (let i = 0; i < dealt; i++) list.push(['card', (dealt > 1 ? 420 : 330) + i * 110]); // ตรงกับตอนไพ่พลิกหงาย
   if (b.board2 && b.board2.length > (a.board2 || b.board2).length) list.push(['card', 0]);
   if (b.vote && !a.vote && b.players.some(p => p.id === b.me && p.inHand && !p.folded)) list.push(['turn', 200]);
   if (b.street === 'end' && a.street !== 'end') list.push([b.result?.bounty ? 'bounty' : b.result?.wins.some(w => w.id === b.me) ? 'win' : 'end', 250]);

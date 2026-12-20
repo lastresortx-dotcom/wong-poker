@@ -10,7 +10,7 @@ const chips = t => t.s.players.reduce((a, p) => a + p.stack + p.total, t.s.ante)
 // โต๊ะที่กำหนดสแต็กเองได้ ที่นั่ง 0..n-1 และ BB มือแรกอยู่ที่นั่ง bb
 function table(stacks, { mode = 'cash', bb = 2 % stacks.length, ...rules } = {}) {
   const t = Table.create({ ...rules, mode, sb: 50, stack: 10000, turnSec: 30, levelMin: 5 });
-  stacks.forEach((x, i) => { const p = t.join('t' + i, 'P' + i); p.stack = p.bought = x; });
+  stacks.forEach((x, i) => { const p = t.join('t' + i, 'P' + i); p.stack = p.bought = x; p.seat = i; });
   t.s.phase = 'playing';
   t.s.bbSeat = (bb - 1 + stacks.length) % stacks.length;
   if (mode === 'tournament') t.s.levelEnds = 300000;
@@ -211,7 +211,7 @@ test('พักเบรก: รอจบมือ นาฬิกา level ห�
 test('เข้าสาย: เข้าได้ถึงจบ level ที่ตั้ง ย้ายที่ไม่ได้', () => {
   const t = T([1000, 1000], { lateUntil: 1 });
   const p = t.join('late', 'สาย'); assert.equal(p.stack, 10000); assert.equal(p.inHand, false);
-  assert.equal(t.sit('late', 'สาย', 7), false);
+  assert.equal(t.sit('late', 'สาย'), false);
   t.s.level = 1; assert.ok(t.canSeatNew()); // มือของ level 1 ยังไม่จบ
   act(t, 'fold'); t.tick(t.s.nextAt);
   assert.ok(p.inHand); assert.equal(t.join('x', 'สายไป'), null);
@@ -255,7 +255,7 @@ test('คนตกรอบคืนที่นั่งให้คนให�
   assert.deepEqual([P(t, 4).place, P(t, 5).place], [11, 10]);
   assert.equal(t.join('new2', 'x').seat, 5); assert.equal(t.join('new3', 'x'), null);
   t = go({ rebuyMax: 1, rebuyUntil: 3 });
-  assert.equal(t.join('new', 'ใหม่', undefined, 59999), null); assert.ok(t.enqueue('new', 'ใหม่', 59999));
+  assert.equal(t.join('new', 'ใหม่', 59999), null); assert.ok(t.enqueue('new', 'ใหม่', 59999));
   assert.equal(t.viewFor('p5', 50000).keepLeft, 10000); assert.equal(t.viewFor(undefined, 0, 'new').queue.pos, 1);
   t.skipRebuy('p6'); assert.ok(t.fill(59999)); assert.equal(t.byToken('new').seat, 5); // กดไม่ซื้อ = คืนที่ทันที
   assert.ok(t.enqueue('n2', 'x', 60000)); assert.equal(t.byToken('n2').seat, 4);
@@ -267,11 +267,11 @@ test('คนตกรอบคืนที่นั่งให้คนให�
 
 test('คิว: ห้ามแซง ข้ามคนหลุด ปิดรับแล้วคิวหาย และทัวร์ไม่จบก่อนคนในคิวได้นั่ง', () => {
   const t = Table.create({ mode: 'cash', sb: 5, stack: 400 });
-  for (let i = 0; i < 10; i++) t.join('t' + i, 'P' + i);
+  for (let i = 0; i < 10; i++) t.join('t' + i, 'P' + i).seat = i;
   for (const q of ['a', 'b', 'c']) assert.ok(t.enqueue(q, q, 0));
   assert.equal(t.enqueue('a', 'a', 0), false); assert.equal(t.enqueue('t1', 'x', 0), false);
   t.offline('a'); t.leave('p3', 0);
-  assert.equal(t.join('d', 'd'), null); assert.ok(t.sit('d', 'd', 2)); // แตะที่ว่างตอนมีคิว = ต่อท้าย
+  assert.equal(t.join('d', 'd'), null); assert.ok(t.sit('d', 'd')); // แตะที่ว่างตอนมีคิว = ต่อท้าย
   assert.equal(t.byToken('b').seat, 2); assert.deepEqual(t.s.queue.map(q => q.token), ['a', 'c', 'd']);
   t.join('a', 'a'); t.leave('p4', 0); t.fill(0); assert.equal(t.byToken('a').seat, 3);
   const u = T(Array(10).fill(1000), { lateUntil: 1 });
@@ -437,6 +437,48 @@ test('สถิติ: สรุปทัวร์ ITM bubble และน็อ
   assert.deepEqual([u2.place, u2.itm, u2.bubble], [3, false, false]);
   assert.deepEqual(d.pids, ['u0', 'u1', 'u2']); assert.ok(!JSON.stringify(d).includes('t0'));
   t.reset(); assert.equal(t.s.rec, null); assert.equal(Object.keys(t.s.accounts).length, 3);
+});
+
+test('ที่นั่ง: สุ่มตอนเริ่ม ย้ายเองไม่ได้ และสลับตามรอบ', () => {
+  const open = (rules, n = 6) => { const t = Table.create({ sb: 50, stack: 10000, levelMin: 5, ...rules }); for (let i = 0; i < n; i++) t.join('t' + i, 'P' + i); return t; };
+  const where = t => t.s.players.map(p => p.seat).join(), bb = t => t.s.players.find(p => p.last === 'BB')?.id;
+  const firsts = new Set();
+  for (let k = 0; k < 40; k++) { const t = open({ mode: 'cash' }); t.start(0); assert.deepEqual(t.seated().map(p => p.seat), [0, 1, 3, 5, 6, 8]); firsts.add(where(t)); }
+  assert.ok(firsts.size > 20);
+  const end = (t, now) => { while (t.s.turn) t.act(t.s.turn, t.options(t.byId(t.s.turn)).toCall ? 'fold' : 'check', 0, now); t.s.nextAt = now; t.tick(now); };
+  // cash ทุก 10 นาที: ยังไม่ถึงเวลาไม่สลับ ถึงแล้วสลับตอนจบมือ และคนเดิมไม่โดน BB ซ้ำ
+  for (let k = 0; k < 30; k++) {
+    const t = open({ mode: 'cash', shuffleEvery: 10, shuffleBy: 'level' }, 2 + k % 8);
+    assert.equal(t.s.cfg.shuffleBy, 'min'); t.start(0);
+    const was = where(t); end(t, 599999); assert.equal(where(t), was); assert.equal(t.s.handNo, 2);
+    const last = bb(t); assert.equal(t.sit('t0', 'P0'), false);
+    end(t, 600000); assert.equal(t.s.shuffled, 3); assert.ok(bb(t) !== last); assert.equal(new Set(t.seated().map(p => p.seat)).size, t.s.players.length);
+    end(t, 600001); assert.equal(t.s.shuffled, 3);
+  }
+  const t = open({ mode: 'tournament', shuffleEvery: 2, shuffleBy: 'level' }); t.start(0);
+  t.s.level = 1; end(t, 1); assert.equal(t.s.shuffled, 1); t.s.level = 2; end(t, 2); assert.equal(t.s.shuffled, 3); t.s.level = 3; end(t, 3); assert.equal(t.s.shuffled, 3);
+});
+
+test('Early bird: มาก่อนเริ่มได้ชิปเพิ่ม รวมคนในคิว แต่คนเข้าสายและซื้อใหม่ไม่ได้', () => {
+  const t = Table.create({ mode: 'tournament', sb: 50, stack: 10000, earlyPct: 25, lateUntil: 3, rebuyMax: 1, rebuyUntil: 3 });
+  for (let i = 0; i < 10; i++) t.join('t' + i, 'P' + i);
+  t.enqueue('q', 'Q', 0); t.start(0);
+  assert.ok(t.s.players.every(p => p.stack + p.total === 12500 && p.bought === 12500));
+  t.setRules({ earlyPct: 90 }); assert.equal((t.s.newRules || t.s.cfg).earlyPct, 25);
+  t.clearHand(); for (const i of [3, 4]) Object.assign(P(t, i), { stack: 0, out: 100 + i, noRebuy: true });
+  t.fill(0); assert.equal(t.byToken('q').stack, 12500);
+  assert.equal(t.join('late', 'สาย').stack, 10000);
+  Object.assign(P(t, 5), { stack: 0, out: 110 }); assert.ok(t.reenter(P(t, 5))); assert.equal(P(t, 5).stack, 10000);
+  assert.equal(Table.create({ mode: 'cash', earlyPct: 25 }).s.cfg.earlyPct, undefined);
+});
+
+test('โชว์ไพ่หลังจบมือ: คนที่หมอบก็โชว์ได้ และเพื่อนเห็น', () => {
+  const t = table([1000, 1000, 1000]);
+  act(t, 'fold'); act(t, 'fold');
+  const p = P(t, 0), seen = () => t.viewFor('p2', 0).players[0].cards;
+  assert.equal(t.s.street, 'end'); assert.deepEqual(seen(), [null, null]);
+  assert.ok(t.showCards(p.id, t.s.nextAt - 10)); assert.deepEqual(seen(), p.cards); assert.ok(t.s.nextAt > 3500);
+  assert.equal(t.showCards(p.id, 0), false);
 });
 
 test('ชื่อตำแหน่งตามจำนวนคน', () => {
@@ -615,7 +657,7 @@ for (const mode of ['cash', 'tournament']) test(`จำลองสุ่ม ${m
       mode, sb: 5, stack: 400, turnSec: 10, levelMin: 1, sevenTwo: randomInt(4), bankSec: randomInt(3) * 10,
       bombEvery: randomInt(4), bombBB: 1 + randomInt(6), straddle: randomInt(2), runTwice: randomInt(2),
       anteFrom: randomInt(4), breakEvery: randomInt(4), breakMin: 1, lateUntil: randomInt(5), rebuyMax: randomInt(3), rebuyUntil: 1 + randomInt(6), addonAt: randomInt(4), addonStack: 300,
-      buyIn: randomInt(5) * 37, addonCost: randomInt(3) * 25, bountyMode: ['off', 'fixed', 'pko', 'mystery'][randomInt(4)], bounty: 1 + randomInt(60), bubble: randomInt(2), payout: [[], [100], [50, 30, 20], [70, 30]][randomInt(4)],
+      buyIn: randomInt(5) * 37, addonCost: randomInt(3) * 25, bountyMode: ['off', 'fixed', 'pko', 'mystery'][randomInt(4)], bounty: 1 + randomInt(60), bubble: randomInt(2), earlyPct: randomInt(3) * 10, shuffleEvery: randomInt(3), shuffleBy: ['min', 'level'][randomInt(2)], payout: [[], [100], [50, 30, 20], [70, 30]][randomInt(4)],
     });
     for (let i = 0; i < n; i++) assert.ok(t.join('t' + i, 'P' + i));
     if (n === 10) assert.equal(t.join('x', 'เกิน'), null);
@@ -630,19 +672,19 @@ for (const mode of ['cash', 'tournament']) test(`จำลองสุ่ม ${m
       else if (r < 9) p.conn = false;
       else if (r < 14) t.join(p.token, p.name);
       else if (r < 15) t.leave(p.id, now);
-      else if (r < 20) t.sit(p.token, p.name, randomInt(10));
+      else if (r < 20) t.sit(p.token, p.name, now);
       else if (r < 26) { if (t.rebuy(p.id) && mode === 'tournament') seen.rebuy++; }
       else if (r < 32) t.setStraddle(p.id, true);
       else if (r < 33) t.callBomb(true);
       if (r === 40) t.enqueue('q' + i, 'Q', now);
       if (r === 41 && s.queue.length) t.offline(s.queue[0].token);
-      if (r === 42 && s.queue.length) t.join(s.queue[0].token, 'Q', undefined, now);
+      if (r === 42 && s.queue.length) t.join(s.queue[0].token, 'Q', now);
       const line = s.queue.length; t.fill(now);
       if (t.s.queue.length < line && s.phase === 'playing') seen.queue++;
       assert.equal(new Set(t.seated().map(x => x.seat)).size, t.seated().length); assert.ok(t.seated().length <= 10);
       assert.ok(t.s.players.every(x => x.seat != null || x.stack === 0 || mode === 'cash'));
       if (mode === 'tournament') {
-        if (r > 96 && t.join('n' + i, 'N', undefined, now)) seen.late++;
+        if (r > 96 && t.join('n' + i, 'N', now)) seen.late++;
         if (r > 80 && r < 86) t.skipRebuy(p.id);
         if (r === 87 && t.askDeal(p.id, randomInt(2) ? 'icm' : 'chip')) seen.ask++;
         if (s.deal && r > 60) t.answerDeal(p.id, r > 62, now);

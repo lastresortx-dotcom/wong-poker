@@ -12,6 +12,8 @@ const SAVE_KEY = 'poker-host';
 const MAX_CONNS = 60;
 const GAME_MS = 12 * 3600000; // cash ที่เล่นยาวกว่านี้ตัดเป็นเกมใหม่ สถิติรายสัปดาห์/เดือนจะได้ไม่เพี้ยน
 const CHAT = 40; // เก็บข้อความย้อนหลังกี่ข้อความ (ทั้งชุดต้องส่งได้ในข้อความเดียว ไม่เกิน 16 KB)
+const FACE = /^data:image\/jpeg;base64,[A-Za-z0-9+/=]{1,9000}$/; // รูปโปรไฟล์ย่อแล้ว เล็กพอจะส่งในข้อความเดียว
+export const okFace = x => x === '' || (typeof x === 'string' && FACE.test(x));
 const within = (ms, p) => Promise.race([p, new Promise(r => setTimeout(r, ms, null))]);
 
 // STUN อย่างเดียว: TURN ฟรีของ PeerJS ใช้ไม่ได้แล้ว ถ้าต่อตรงไม่ได้ให้ไปทาง relay.js แทน
@@ -36,9 +38,10 @@ export function savedRoom() {
 }
 
 export class Host {
-  constructor({ code, cfg, saved, token, name, onView, onStatus, onSay, onHistory, onSeason, onRecap, onChat }) {
-    Object.assign(this, { code, token, name, onView, onStatus, onSay, onHistory, onSeason, onRecap, onChat, isHost: true });
+  constructor({ code, cfg, saved, token, name, face = '', onView, onStatus, onSay, onHistory, onSeason, onRecap, onChat, onFace }) {
+    Object.assign(this, { code, token, name, onView, onStatus, onSay, onHistory, onSeason, onRecap, onChat, onFace, isHost: true });
     this.said = new Map(); // token -> เวลาที่ส่งข้อความล่าสุด
+    this.faces = new Map([[token, face]]); this.shownFaces = new Map(); // รูปโปรไฟล์ตาม token เก็บแค่ในแท็บนี้ ต่อกลับมาแล้วเครื่องเพื่อนส่งให้ใหม่
     this.conns = new Map(); // conn -> { token, name, last }
     const now = Date.now();
     if (saved) {
@@ -50,7 +53,7 @@ export class Host {
       if (st.turn) { st.bankOn = false; st.turnMs = st.cfg.turnSec * 1000 + 15000; st.deadline = (st.pausedAt ?? now) + st.turnMs; }
     } else {
       this.table = Table.create(cfg);
-      this.table.join(token, name);
+      this.table.join(token, name, now);
     }
     const st = this.table.s;
     st.statsOn = cloud.enabled ? !!cloud.me : null;
@@ -90,7 +93,7 @@ export class Host {
 
   accept(conn) {
     if (this.conns.size >= MAX_CONNS) return conn.on('open', () => conn.close());
-    const info = { token: null, last: Date.now() };
+    const info = { token: null, faces: new Map(), last: Date.now() };
     this.conns.set(conn, info);
     conn.on('data', m => {
       if (!m || typeof m !== 'object') return;
@@ -127,9 +130,18 @@ export class Host {
     } else if (m.anon) delete accounts[token];
     for (const [c, i] of [...this.conns]) if (i.token === token) { i.token = null; this.drop(c, 'replaced'); }
     info.token = token; info.name = accounts[token]?.name || m.name;
-    t.join(token, info.name, undefined, Date.now());
+    if (okFace(m.face)) this.faces.set(token, m.face);
+    t.join(token, info.name, Date.now());
     this.publish();
     this.send(conn, { t: 'chat', list: this.chatLog() });
+  }
+
+  // ส่งรูปเฉพาะของคนที่อยู่ในโต๊ะ และเฉพาะที่ปลายทางยังไม่มี
+  syncFaces(sent, send) {
+    for (const p of this.table.s.players) {
+      const img = this.faces.get(p.token) || '';
+      if (img !== (sent.get(p.id) || '')) { sent.set(p.id, img); send(p.id, img); }
+    }
   }
 
   // ---------- สถิติ ----------
@@ -184,7 +196,8 @@ export class Host {
     if (host && m.t === 'clearseason') t.clearSeason();
     if (m.t === 'season' || (host && m.t === 'clearseason')) return this.sendSeason(token);
     if (m.t === 'recap') return this.sendRecap(token);
-    if (m.t === 'sit') ok = t.sit(token, name, m.seat, now);
+    if (m.t === 'face') { if (okFace(m.img)) { this.faces.set(token, m.img); this.publish(); } return; }
+    if (m.t === 'sit') ok = t.sit(token, name, now);
     else if (m.t === 'queue') ok = m.on ? t.enqueue(token, name, now) : t.unqueue(token);
     else if (host && m.t === 'start') ok = t.start(now);
     else if (host && m.t === 'pause') ok = t.pause(!!m.on, now);
@@ -203,7 +216,7 @@ export class Host {
     else if (m.t === 'deal') ok = t.answerDeal(id, !!m.yes, now);
     else if (m.t === 'norebuy') ok = t.skipRebuy(id);
     else if (m.t === 'addon') ok = t.takeAddon(id, !!m.yes);
-    else if (m.t === 'show') ok = t.showCards(id);
+    else if (m.t === 'show') ok = t.showCards(id, now);
     else if (m.t === 'vote') ok = t.voteTwice(id, !!m.yes, now);
     else if (m.t === 'straddle') ok = t.setStraddle(id, m.on);
     else if (m.t === 'say') return this.say(token, id, m.text, now);
@@ -266,6 +279,8 @@ export class Host {
     const now = Date.now(), t = this.table;
     if (t.s.phase === 'finished') { this.wrapUp(); this.upload(true); }
     for (const [c, i] of this.conns) if (i.token) this.send(c, { t: 'view', v: t.viewFor(t.byToken(i.token)?.id, now, i.token) });
+    for (const [c, i] of this.conns) if (i.token) this.syncFaces(i.faces, (id, img) => this.send(c, { t: 'face', id, img }));
+    this.syncFaces(this.shownFaces, (id, img) => this.onFace(id, img));
     this.save();
     this.onView(t.viewFor(t.byToken(this.token)?.id, now));
   }
@@ -290,8 +305,8 @@ export class Host {
 }
 
 export class Client {
-  constructor({ code, token, name, onView, onStatus, onSay, onHistory, onSeason, onRecap, onChat }) {
-    Object.assign(this, { code, token, name, onView, onStatus, onSay, onHistory, onSeason, onRecap, onChat, isHost: false });
+  constructor({ code, token, name, face = '', onView, onStatus, onSay, onHistory, onSeason, onRecap, onChat, onFace }) {
+    Object.assign(this, { code, token, name, face, onView, onStatus, onSay, onHistory, onSeason, onRecap, onChat, onFace, isHost: false });
     this.connect();
     this.timer = setInterval(() => this.loop(), 4000);
     this.wake = () => { if (document.visibilityState === 'visible') this.loop(); };
@@ -340,7 +355,7 @@ export class Client {
       this.last = Date.now();
       clearTimeout(round.timer); clearTimeout(round.giveUp);
       if (relay) round.peer?.destroy(); else round.relay?.close();
-      const hello = ticket => { if (conn === this.conn && conn.open) conn.send({ t: 'hello', token: this.token, name: this.name, ticket, anon: !cloud.me }); };
+      const hello = ticket => { if (conn === this.conn && conn.open) conn.send({ t: 'hello', token: this.token, name: this.name, face: this.face, ticket, anon: !cloud.me }); };
       if (!cloud.me) return hello(null);
       this.ticket ??= cloud.ticket(this.code).catch(() => { this.ticket = null; return null; }); // พลาดแล้วลองใหม่ตอนต่อรอบหน้า
       within(5000, this.ticket).then(hello);
@@ -350,6 +365,7 @@ export class Client {
       this.last = Date.now();
       if (m?.t === 'view') { this.missing = this.failed = false; this.onStatus('ok'); this.onView(m.v); }
       else if (m?.t === 'say') this.onSay(m.id, m.text);
+      else if (m?.t === 'face') { if (okFace(m.img)) this.onFace(m.id, m.img); }
       else if (m?.t === 'chat') this.onChat(m.list);
       else if (m?.t === 'season') this.onSeason(m.season);
       else if (m?.t === 'recap') this.onRecap(m.recap);
@@ -386,7 +402,7 @@ export class Client {
     this.do({ t: 'ping' });
   }
 
-  do(msg) { try { if (this.conn?.open) this.conn.send(msg); } catch { this.connect(); } }
+  do(msg) { if (msg.t === 'face') this.face = msg.img; try { if (this.conn?.open) this.conn.send(msg); } catch { this.connect(); } }
 
   close() {
     this.closed = true;

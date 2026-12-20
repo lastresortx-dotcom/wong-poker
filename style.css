@@ -87,8 +87,23 @@ nav { display: flex; gap: 6px; }
 .card.hit { box-shadow: 0 0 0 3px var(--gold); }
 .card.dim { filter: brightness(.62); }
 .card.new { animation: deal .28s ease-out backwards; }
-#board .card.new:nth-child(2) { animation-delay: .08s; }
-#board .card.new:nth-child(3) { animation-delay: .16s; }
+/* ไพ่กลาง: มาคว่ำ คลี่ออกจากกัน แล้วพลิกหงายทีละใบ */
+#board .card.new, #board2 .card.new { position: relative; animation: flip .62s linear var(--wait, 0s) backwards; }
+#board .card.new::after, #board2 .card.new::after { content: ''; position: absolute; inset: 0; border-radius: inherit; border: 2px solid #fff; background: repeating-linear-gradient(45deg, var(--back1) 0 4px, var(--back2) 4px 8px); opacity: 0; animation: cover .62s linear var(--wait, 0s) backwards; }
+#board .card.new:nth-child(2) { --n: 1; --wait: .11s; }
+#board .card.new:nth-child(3) { --n: 2; --wait: .22s; }
+@keyframes flip {
+  from { transform: perspective(500px) translate(calc(var(--n, 0) * (var(--cw) + 4px) * -1), -34px) rotateY(180deg); opacity: 0; }
+  20% { transform: perspective(500px) translate(calc(var(--n, 0) * (var(--cw) + 4px) * -1), 0) rotateY(180deg); opacity: 1; }
+  48% { transform: perspective(500px) rotateY(180deg); }
+  to { transform: perspective(500px) rotateY(0); }
+}
+@keyframes cover { from, 73.9% { opacity: 1; } 74%, to { opacity: 0; } }
+#fly { position: absolute; inset: 0; z-index: 4; pointer-events: none; }
+.chip { position: absolute; left: -8px; top: -8px; width: 16px; height: 16px; border-radius: 50%; border: 3px dashed #fff; background: #bf2c38; background-clip: border-box; box-shadow: 0 1px 3px #0009; }
+.chip.c1 { background: #2a62b8; }
+.chip.c2 { background: #1f7d4c; }
+.chip.c3 { background: #24262b; }
 @keyframes deal { from { transform: translateY(-22px) rotate(-6deg); opacity: 0; } }
 
 .seat { width: var(--sw); display: grid; justify-items: center; }
@@ -107,10 +122,26 @@ nav { display: flex; gap: 6px; }
 .timer i.low { background: #d3161d; }
 .timer.bank i { background: #e08a00; }
 .folded .plate, .away .plate { background: color-mix(in srgb, var(--paper) 72%, #777); color: color-mix(in srgb, var(--ink) 82%, #777); }
-.folded .hole { filter: brightness(.6); }
+.folded:not(.shown) .hole { filter: brightness(.6); }
 .tag { height: 19px; margin-top: 2px; font-size: .74rem; line-height: 19px; font-weight: 600; background: #1d1712; color: #fff; padding: 0 8px; border-radius: 6px; white-space: nowrap; }
 .tag.good { background: var(--gold); color: #231a12; font-size: .85rem; }
-.seat { --d: 30px; }
+.seat { --d: 30px; --f: 33px; }
+.face { position: absolute; z-index: -1; bottom: calc(100% - 3px); left: 0; width: var(--f); height: var(--f); border-radius: 50%; object-fit: cover; border: 2px solid #fff; background: #fff; box-shadow: 0 1px 4px #0007; }
+.flip .face { left: auto; right: 0; }
+.seat.me .face { left: calc(-9px - var(--f)); bottom: calc(100% + 2px); }
+.faced:not(.me) .hole { translate: 17px; }
+.flip.faced:not(.me) .hole { translate: -17px; }
+.seat.faced:not(.me) .head { top: auto; bottom: -9px; }
+.folded .face, .away .face { filter: grayscale(.8) brightness(.75); }
+.medal { display: inline-grid; place-content: center; width: 17px; height: 17px; margin-right: 4px; border-radius: 50%; color: #231a12; font-size: .72rem; line-height: 1; border: 1px solid #0006; }
+.m1 { background: #ffd34d; }
+.m2 { background: #d5dae1; }
+.m3 { background: #dd9a5f; }
+.picker { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.picker img, .noface { width: 64px; height: 64px; border-radius: 50%; object-fit: cover; }
+.noface { display: grid; place-content: center; border: 2px dashed var(--edge); font-size: .75rem; }
+.btn.apart { margin-top: 18px; }
+.btn:disabled { opacity: .45; cursor: default; }
 .flip .dealer { right: auto; left: -12px; }
 .flip .head { left: auto; right: -4px; }
 .seat.me .dealer { right: calc(-8px - var(--d)); top: 6px; }
@@ -305,7 +336,7 @@ details > summary { cursor: pointer; font-weight: 600; padding: 6px 0; }
 .volume input { max-width: 190px; }
 .subs { border: 0; margin: 0; padding: 0; min-width: 0; }
 .subs:disabled { opacity: .45; }
-.no-anim .card.new { animation: none; }
+.no-anim .card.new, .no-anim #center .card.new, .no-anim #center .card.new::after { animation: none; }
 
 /* จอกว้าง: โต๊ะแนวนอน (js/prefs.js เป็นคนใส่คลาส .wide) */
 :where(.wide) #table { max-width: min(1120px, 190dvh); --cw: clamp(38px, 8dvh, 66px); --sw: 116px; }
@@ -318,11 +349,12 @@ details > summary { cursor: pointer; font-weight: 600; padding: 6px 0; }
 :where(.wide) .seat.open .hole { --cw: 38px; height: 50px; }
 :where(.wide) .seat.me .hole { --cw: 48px; height: 64px; }
 :where(.wide) .nm { font-size: .88rem; }
+:where(.wide) .seat { --f: 42px; }
 @media (max-height: 700px) {
   #bar { min-height: 180px; padding-top: 6px; gap: 5px; }
   .acts .btn { min-height: 48px; }
 }
-@media (prefers-reduced-motion: reduce) { .card.new, .bubble, .card-in { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .card.new, #center .card.new, #center .card.new::after, .bubble, .card-in { animation: none; } }
 
 /* มือถือแนวนอน: ย้ายปุ่มไปด้านขวา */
 @media (max-height: 500px) and (min-width: 560px) {
@@ -349,7 +381,8 @@ details > summary { cursor: pointer; font-weight: 600; padding: 6px 0; }
   .seat.me .hole { --cw: 34px; height: 44px; }
   .tag { font-size: .68rem; height: 15px; line-height: 15px; margin-top: 1px; }
   .tag.good { font-size: .75rem; }
-  .seat { --d: 25px; }
+  .seat { --d: 25px; --f: 27px; }
+  .medal { width: 14px; height: 14px; font-size: .62rem; margin-right: 2px; }
   .dealer { font-size: .9rem; }
   .spot { top: 4px; font-size: .75rem; }
   .seat.empty { width: 38px; height: 38px; font-size: .7rem; }
@@ -363,6 +396,7 @@ details > summary { cursor: pointer; font-weight: 600; padding: 6px 0; }
 
 /* มือถือจอเตี้ยแนวตั้ง: ย่อที่นั่งให้ 10 คนไม่บังกัน */
 @media (max-height: 700px) {
+  :where(:root:not(.wide)) .seat { --f: 25px; }
   :where(:root:not(.wide)) .hole { --cw: 19px; height: 16px; }
   :where(:root:not(.wide)) .seat.open .hole { --cw: 28px; height: 30px; }
   :where(:root:not(.wide)) .seat.me .hole { --cw: 40px; height: 52px; }
