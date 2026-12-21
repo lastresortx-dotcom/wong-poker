@@ -298,7 +298,7 @@ const balance = t => {
   const bounties = c.bountyMode === 'off' ? 0 : m.entries * c.bounty;
   if (c.bountyMode === 'fixed' || c.bountyMode === 'pko') assert.equal(add(p => p.won + p.head), bounties);
   if (t.s.phase !== 'finished') return;
-  assert.equal(add(p => m.prize[p.id] + (c.bountyMode === 'off' ? 0 : p.won)), add(p => (1 + p.buys) * c.buyIn + (p.addon ? c.addonCost : 0)));
+  assert.equal(m.fee + add(p => m.prize[p.id] + (c.bountyMode === 'off' ? 0 : p.won)), add(p => (1 + p.buys) * c.buyIn + (p.addon ? c.addonCost : 0)));
 };
 
 test('กองรางวัล: แบ่งตามสัดส่วน ตามจำนวนคน และ bubble protection', () => {
@@ -477,8 +477,46 @@ test('โชว์ไพ่หลังจบมือ: คนที่หมอ
   act(t, 'fold'); act(t, 'fold');
   const p = P(t, 0), seen = () => t.viewFor('p2', 0).players[0].cards;
   assert.equal(t.s.street, 'end'); assert.deepEqual(seen(), [null, null]);
-  assert.ok(t.showCards(p.id, t.s.nextAt - 10)); assert.deepEqual(seen(), p.cards); assert.ok(t.s.nextAt > 3500);
+  assert.ok(t.showCards(p.id, undefined, true, t.s.nextAt - 10)); assert.deepEqual(seen(), p.cards); assert.ok(t.s.nextAt > 3500);
   assert.equal(t.showCards(p.id, 0), false);
+});
+
+test('Rake ทัวร์: หักจากกองรางวัลก่อนแบ่ง ไม่แตะค่าหัว แก้หลังเริ่มไม่ได้', () => {
+  const m = (n, o) => T(Array(n).fill(1000), o).money();
+  assert.deepEqual([m(2, { buyIn: 50, feePct: 2 }).fee, m(2, { buyIn: 50, feePct: 2 }).pool, m(2, { buyIn: 50, feePct: 2 }).prizes], [2, 98, [98]]);
+  assert.deepEqual([m(10, { buyIn: 100, feePct: 5 }).fee, m(10, { buyIn: 100, feePct: 5, payout: [50, 30, 20] }).prizes], [50, [475, 285, 190]]);
+  const b = m(4, { buyIn: 100, bounty: 50, bountyMode: 'pko', feePct: 10 }); assert.deepEqual([b.fee, b.pool], [20, 180]);
+  assert.equal(m(2, { buyIn: 20, feePct: 2 }).fee, 0); assert.equal(m(3, { buyIn: 100 }).fee, 0);
+  const t = T([1000, 1000, 1000], { buyIn: 100, feePct: 2 }); t.setRules({ feePct: 20 }); assert.equal((t.s.newRules || t.s.cfg).feePct, 2);
+  assert.equal(t.viewFor('p1', 0).money.fee, 6);
+  assert.equal(Table.create({ mode: 'tournament', feePct: 5 }).s.cfg.feePct, 0); // ไม่มีกองรางวัลก็ไม่มีอะไรให้หัก
+});
+
+test('โชว์ไพ่ทีละใบ: เลือกไว้ก่อนเป็นความลับจนจบมือ', () => {
+  const t = table([1000, 1000, 1000]), p = P(t, 0), eyes = id => t.viewFor(id, 0).players[0], [a, b] = p.cards;
+  assert.ok(t.showCards('p1', 0)); assert.ok(t.showCards('p1', 1)); assert.ok(t.showCards('p1', 0, false)); // เปลี่ยนใจได้ระหว่างมือ
+  assert.equal(t.showCards('p1', 2), false); assert.equal(t.showCards('p1', 1), false);
+  assert.deepEqual(eyes('p2').cards, [null, null]); assert.equal(eyes('p2').pick, undefined); assert.deepEqual(eyes('p1').pick, [false, true]);
+  act(t, 'fold'); act(t, 'fold');
+  assert.deepEqual(eyes('p2').cards, [null, b]); assert.equal(t.s.nextAt, 5000);
+  const row = me => t.historyFor(me)[0].rows.find(r => r.id === 'p1');
+  assert.deepEqual(row('p2').cards, [null, b]); assert.equal(row('p2').pick, undefined); assert.deepEqual(row('p1').cards, [a, b]);
+  assert.equal(t.showCards('p1', 1, false), false); // เปิดแล้วเอาคืนไม่ได้
+  assert.ok(t.showCards('p1', 0)); assert.deepEqual(row('p2').cards, [a, b]);
+  t.tick(t.s.nextAt); assert.deepEqual(eyes('p1').pick, [false, false]); // มือใหม่เริ่มเลือกใหม่
+});
+
+test('Rake: หักตาม % มีเพดาน จบก่อน flop ไม่หัก และทัวร์ไม่มี', () => {
+  let t = table([10000, 10000, 10000], { rakePct: 5, rakeCap: 0 }); act(t, 'raise', 1000); act(t, 'fold'); act(t, 'fold'); assert.equal(t.s.rake, 0);
+  const flop = o => { const t = table([10000, 10000, 10000], o); act(t, 'raise', 1000); act(t, 'call'); act(t, 'fold'); t.tick(t.s.nextAt); act(t, 'raise', 500); act(t, 'fold'); return t; };
+  t = flop({ rakePct: 5, rakeCap: 0 }); // pot 2100 ส่วน 500 ที่ไม่มีใครตามได้คืนเต็ม
+  assert.equal(t.s.result.pot, 2100); assert.equal(t.s.rake, 105); assert.equal(t.s.result.wins[0].amount, 1995); assert.equal(chips(t), 29895);
+  assert.equal(t.viewFor('p1', 0).rake, 105); assert.equal(t.historyFor('p1')[0].rake, 105);
+  assert.equal(flop({ rakePct: 5, rakeCap: 1 }).s.rake, 100);
+  assert.equal(flop({ rakePct: 2.5, rakeCap: 3 }).s.rake, 52);
+  assert.equal(T([1000, 1000], { rakePct: 5 }).s.cfg.rakePct, 0);
+  const pct = x => Table.create({ mode: 'cash', rakePct: x }).s.cfg.rakePct;
+  assert.deepEqual([undefined, -3, 'x', 2.6, 99].map(pct), [0, 0, 0, 2.5, 20]);
 });
 
 test('ชื่อตำแหน่งตามจำนวนคน', () => {
@@ -655,9 +693,9 @@ for (const mode of ['cash', 'tournament']) test(`จำลองสุ่ม ${m
   for (let g = 0; g < (mode === 'cash' ? 40 : 150); g++) {
     const n = 2 + randomInt(9), t = Table.create({
       mode, sb: 5, stack: 400, turnSec: 10, levelMin: 1, sevenTwo: randomInt(4), bankSec: randomInt(3) * 10,
-      bombEvery: randomInt(4), bombBB: 1 + randomInt(6), straddle: randomInt(2), runTwice: randomInt(2),
+      bombEvery: randomInt(4), bombBB: 1 + randomInt(6), straddle: randomInt(2), runTwice: randomInt(2), rakePct: randomInt(5) * 2.5, rakeCap: randomInt(4),
       anteFrom: randomInt(4), breakEvery: randomInt(4), breakMin: 1, lateUntil: randomInt(5), rebuyMax: randomInt(3), rebuyUntil: 1 + randomInt(6), addonAt: randomInt(4), addonStack: 300,
-      buyIn: randomInt(5) * 37, addonCost: randomInt(3) * 25, bountyMode: ['off', 'fixed', 'pko', 'mystery'][randomInt(4)], bounty: 1 + randomInt(60), bubble: randomInt(2), earlyPct: randomInt(3) * 10, shuffleEvery: randomInt(3), shuffleBy: ['min', 'level'][randomInt(2)], payout: [[], [100], [50, 30, 20], [70, 30]][randomInt(4)],
+      buyIn: randomInt(5) * 37, addonCost: randomInt(3) * 25, bountyMode: ['off', 'fixed', 'pko', 'mystery'][randomInt(4)], bounty: 1 + randomInt(60), bubble: randomInt(2), feePct: randomInt(4) * 2.5, earlyPct: randomInt(3) * 10, shuffleEvery: randomInt(3), shuffleBy: ['min', 'level'][randomInt(2)], payout: [[], [100], [50, 30, 20], [70, 30]][randomInt(4)],
     });
     for (let i = 0; i < n; i++) assert.ok(t.join('t' + i, 'P' + i));
     if (n === 10) assert.equal(t.join('x', 'เกิน'), null);
@@ -705,13 +743,14 @@ for (const mode of ['cash', 'tournament']) test(`จำลองสุ่ม ${m
         else if (o.toCall) assert.ok(t.act(q.id, k < 6 ? 'fold' : 'call', 0, now));
         else assert.ok(t.act(q.id, 'check', 0, now));
       } else { now = Math.max(now, s.deadline ?? s.nextAt ?? now + (randomInt(10) ? 500 : 20000)); t.tick(now); }
-      assert.equal(chips(t), bought());
+      assert.equal(chips(t) + t.s.rake, bought());
+      if (r > 90) t.showCards(p.id, [0, 1, undefined][randomInt(3)], randomInt(3) > 0, now);
       assert.ok(t.s.players.every(x => x.stack >= 0 && Number.isInteger(x.stack)));
       assert.ok(t.s.phase !== 'playing' || t.s.street === null || t.s.turn || t.s.nextAt != null, 'ค้าง');
     }
     if (rec.hands) {
       for (const p of Object.values(rec.players)) assert.ok(p.w <= p.h && p.sw <= p.s && p.r <= p.v && p.v <= p.h && Number.isInteger(p.luck), JSON.stringify(p));
-      assert.equal(rec.hands, t.s.handNo - (t.midHand ? 1 : 0)); assert.equal(Object.values(rec.players).reduce((a, p) => a + p.chips, 0), 0);
+      assert.equal(rec.hands, t.s.handNo - (t.midHand ? 1 : 0)); assert.equal(Object.values(rec.players).reduce((a, p) => a + p.chips, 0) + t.s.rake, 0);
       for (const p of t.s.players) t.s.accounts[p.token] = { pid: p.token, name: p.name };
       if (mode === 'tournament') recapSize = Math.max(recapSize, new TextEncoder().encode(JSON.stringify(recapOf(gameDoc(rec, t, { done: true, now: 1 })))).length);
       docSize = Math.max(docSize, JSON.stringify(gameDoc(rec, t, { room: 'x', host: 'x', done: true, now: 1 })).length);
@@ -720,7 +759,7 @@ for (const mode of ['cash', 'tournament']) test(`จำลองสุ่ม ${m
     if (mode === 'tournament') {
       if (t.s.cfg.buyIn) { balance(t); seen.money++; }
       if (t.s.dealt) seen.dealt++;
-      assert.equal(t.seasonFor('t0').rows.reduce((a, r) => a + r.net, 0), 0);
+      assert.equal(t.seasonFor('t0').rows.reduce((a, r) => a + r.net, 0) + (t.money()?.fee || 0), 0);
       if (t.s.cfg.bountyMode === 'mystery') seen.mystery++;
       assert.equal(t.s.phase, 'finished', 'ทัวร์ไม่จบ');
       assert.deepEqual(t.s.players.map(p => p.place).sort((a, b) => a - b), t.s.players.map((_, i) => i + 1));

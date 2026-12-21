@@ -109,17 +109,17 @@ export function rankUI({ h, tiny, signed, openDialog, onSignedOut }) {
   const none = text => h('p', { class: 'hint' }, text);
 
   const views = {
-    tour(list) {
+    tour(list, { fee }) {
       const l = ranked(list.filter(x => x.tours), x => x.pts, x => x.wins, x => x.itm, x => x.money), money = l.some(x => x.prized);
       return l.length ? [table(['#', 'ชื่อ', 'แชมป์', ...(money ? ['ITM', 'เงิน'] : []), 'แต้ม'],
         l.map(x => [x, who(x, `${num(x.tours)} ทัวร์`), num(x.wins), ...(money ? [num(x.itm), signed(x.money)] : []), h('b', {}, num(x.pts))])),
-        none('แต้มต่อทัวร์ = จำนวนคนที่ชนะได้ + 1 และที่ 1, 2, 3 บวกเพิ่ม 3, 2, 1')] : [none('ช่วงนี้ยังไม่มีทัวร์ที่เล่นจบ')];
+        none('แต้มต่อทัวร์ = จำนวนคนที่ชนะได้ + 1 และที่ 1, 2, 3 บวกเพิ่ม 3, 2, 1'), ...(fee ? [h('p', {}, 'Rake จากกองรางวัลช่วงนี้ ', h('b', {}, num(fee)))] : [])] : [none('ช่วงนี้ยังไม่มีทัวร์ที่เล่นจบ')];
     },
-    cash(list) {
+    cash(list, { rake }) {
       const l = ranked(list.filter(x => x.cashH), x => x.net);
       return l.length ? [table(['#', 'ชื่อ', 'มือ', 'BB/100', 'ได้เสีย'],
         l.map(x => [x, who(x, `${num(x.cashGames)} เกม`), num(x.cashH), signed(Math.round(x.net / x.cashH)), signed(Math.round(x.net / 100))])),
-        none('ได้เสียคิดเป็น big blind เพื่อให้เทียบกันได้ทุกโต๊ะ ส่วน BB/100 คือเฉลี่ยต่อ 100 มือ')] : [none('ช่วงนี้ยังไม่มีเกม cash')];
+        none('ได้เสียคิดเป็น big blind เพื่อให้เทียบกันได้ทุกโต๊ะ ส่วน BB/100 คือเฉลี่ยต่อ 100 มือ'), ...(rake ? [h('p', {}, 'Rake จาก pot ช่วงนี้ ', h('b', {}, `${num(Math.round(rake / 10) / 10)} BB`))] : [])] : [none('ช่วงนี้ยังไม่มีเกม cash')];
     },
     best(list) {
       const foes = rivals(list);
@@ -143,11 +143,13 @@ export function rankUI({ h, tiny, signed, openDialog, onSignedOut }) {
       seg('ช่วงเวลา', 'rank-kind', [['week', 'สัปดาห์'], ['month', 'เดือน'], ['all', 'ทั้งหมด']], kind, k => { kind = k; back = 0; show(); }),
       h('div', { class: 'period' }, kind !== 'all' && step('ย้อนไปช่วงก่อน', '‹', 1), h('b', {}, range.label), kind !== 'all' && step('ช่วงถัดไป', '›', -1, back === 0)),
       seg('แบบ', 'rank-tab', [['tour', 'Tournament'], ['cash', 'Cash'], ['best', 'ที่สุด']], tab, t => { tab = t; draw(); }), body);
-    let list = null;
-    const draw = () => { if (list) body.replaceChildren(...views[tab](list)); };
+    let list = null, cut = {};
+    const draw = () => { if (list) body.replaceChildren(...views[tab](list, cut)); };
     try {
       const [games, players] = await Promise.all([cached(`${kind} ${range.from}`, () => cloud.gamesBetween(range.from, range.to)), cached('players', cloud.players)]);
       if (id !== run) return;
+      const add = f => games.reduce((a, g) => a + (f(g) || 0), 0);
+      cut = { rake: add(g => g.rake), fee: add(g => g.done && g.fee) }; // ทัวร์ที่ไม่จบยังไม่มีการแบ่งรางวัล
       list = totals(games, Object.fromEntries(players.map(p => [p.id, p.name])));
       draw();
     } catch (e) {

@@ -137,6 +137,17 @@ nav { display: flex; gap: 6px; }
 .m1 { background: #ffd34d; }
 .m2 { background: #d5dae1; }
 .m3 { background: #dd9a5f; }
+.card { position: relative; }
+.card.pick { cursor: pointer; }
+.card.pick:focus-visible { outline: 3px solid var(--pink); outline-offset: 1px; }
+.eye { position: absolute; z-index: 1; top: -11px; left: 50%; translate: -50%; width: 22px; height: 22px; border-radius: 50%; display: grid; place-content: center; background: var(--gold); color: #231a12; border: 1.5px solid #231a12; font: 14px/1 "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif; }
+.folded.me:not(.shown) .hole { filter: none; }
+.folded.me:not(.shown) .card { background: #9a9a9e; }
+.pickrow { display: flex; align-items: center; justify-content: center; gap: 8px; }
+.idle .pickrow .btn { min-width: 62px; padding: 2px 8px; }
+.pickrow .btn.on { border-color: var(--gold); box-shadow: 0 0 0 1px var(--gold); opacity: 1; }
+.pickrow .tiny { margin: 0; }
+.tiny.hid { background: var(--back1); color: #fff; }
 .picker { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .picker img, .noface { width: 64px; height: 64px; border-radius: 50%; object-fit: cover; }
 .noface { display: grid; place-content: center; border: 2px dashed var(--edge); font-size: .75rem; }

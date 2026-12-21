@@ -103,7 +103,7 @@ export class Host {
         if (info.token || info.busy || typeof m.token !== 'string' || m.token.length < 16 || m.token.length > 64) return;
         // token ของเจ้าห้องใช้ได้จากแท็บเจ้าห้องเท่านั้น
         if (m.token === this.token) return this.drop(conn, 'same');
-        if (!cloud.me || typeof m.ticket !== 'string') return this.admit(conn, info, m, null);
+        if (!cloud.enabled || !cloud.me || typeof m.ticket !== 'string') return this.admit(conn, info, m, null);
         info.busy = true;
         within(5000, cloud.readTicket(m.ticket, this.code).catch(() => null)).then(acc => {
           info.busy = false;
@@ -127,7 +127,10 @@ export class Host {
         if (t.byToken(k) || t.s.queue.some(q => q.token === k)) token = k; else delete accounts[k];
       }
       accounts[token] = acc;
-    } else if (m.anon) delete accounts[token];
+    } else if (cloud.enabled) {
+      if (m.anon) return this.drop(conn, 'needlogin'); // ต้องมีบัญชีถึงจะเข้าห้องได้
+      if (!accounts[token]) return this.drop(conn, 'verify'); // เคยตรวจผ่านในห้องนี้แล้วเท่านั้นที่ให้ต่อกลับโดยไม่มีตั๋ว
+    }
     for (const [c, i] of [...this.conns]) if (i.token === token) { i.token = null; this.drop(c, 'replaced'); }
     info.token = token; info.name = accounts[token]?.name || m.name;
     if (okFace(m.face)) this.faces.set(token, m.face);
@@ -216,7 +219,7 @@ export class Host {
     else if (m.t === 'deal') ok = t.answerDeal(id, !!m.yes, now);
     else if (m.t === 'norebuy') ok = t.skipRebuy(id);
     else if (m.t === 'addon') ok = t.takeAddon(id, !!m.yes);
-    else if (m.t === 'show') ok = t.showCards(id, now);
+    else if (m.t === 'show') ok = t.showCards(id, m.i, m.on !== false, now);
     else if (m.t === 'vote') ok = t.voteTwice(id, !!m.yes, now);
     else if (m.t === 'straddle') ok = t.setStraddle(id, m.on);
     else if (m.t === 'say') return this.say(token, id, m.text, now);

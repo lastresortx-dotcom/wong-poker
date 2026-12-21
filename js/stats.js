@@ -75,7 +75,7 @@ function outs(holes, board, i) {
 
 // ---------- จดทีละมือ ----------
 
-export const newGame = (id, at) => ({ id, at, hands: 0, players: {}, top: { best: [], pot: [], beat: [], draw: [] } });
+export const newGame = (id, at) => ({ id, at, hands: 0, rake: 0, players: {}, top: { best: [], pot: [], beat: [], draw: [] } });
 
 // h มือที่เล่น, w ชนะ, v ลงเงินเองก่อน flop, r raise ก่อน flop, a all-in, s ถึงเปิดไพ่, sw ชนะตอนเปิดไพ่, pot กองใหญ่สุดที่ชนะ,
 // net ได้เสีย (BB), chips ได้เสีย (ชิป), luck ได้จริงลบที่ควรได้ตอน all-in, ko น็อกใครไปกี่ครั้ง, best ไพ่ใหญ่สุด
@@ -101,7 +101,7 @@ function odds(hand, ...args) {
 export function recordHand(g, hand, pidOf) {
   const { bb, rows, wins, pots } = hand, cbb = n => Math.round(n * 100 / bb), won = id => wins.find(w => w.id === id)?.amount || 0;
   const stat = id => { const pid = pidOf(id); return pid && (g.players[pid] ??= blank()); };
-  g.hands++;
+  g.hands++; g.rake = (g.rake || 0) + cbb(hand.rake || 0);
 
   const voluntary = new Set(), raised = new Set(), jammed = new Set();
   let top = bb;
@@ -192,9 +192,9 @@ export function gameDoc(g, t, { room, host, done, now, accounts = t.s.accounts }
   // คนที่เล่นไปแล้วแต่ไม่ได้อยู่ในรายชื่อโต๊ะแล้ว ยังเก็บสถิติไว้
   for (const pid in g.players) players[pid] ??= { ...g.players[pid], name: Object.values(accounts).find(a => a.pid === pid)?.name || '' };
   return {
-    id: g.id, v: 1, room, host, mode: c.mode, at: g.at, end: now, done, hands: g.hands, bb: c.bb,
+    id: g.id, v: 1, room, host, mode: c.mode, at: g.at, end: now, done, hands: g.hands, rake: g.rake || 0, bb: c.bb,
     entries: s.players.length, guests: s.players.filter(p => !accounts[p.token]).length, prizes: !!m,
-    ...(m && { buyIn: c.buyIn, pool: m.pool, bounty: c.bountyMode, dealt: s.dealt?.method || '' }),
+    ...(m && { buyIn: c.buyIn, pool: m.pool, fee: m.fee, bounty: c.bountyMode, dealt: s.dealt?.method || '' }),
     pids: Object.keys(players), players, top: g.top,
   };
 }
