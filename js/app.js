@@ -5,7 +5,7 @@ import * as cloud from './cloud.js';
 import { accountUI } from './account.js';
 import { rankUI } from './rank.js';
 import { recapUI } from './recap.js';
-import { prefs, setPref, applyPrefs, canTall, THEMES, GROUPS, play, buzz, soundsFor, awardAt } from './prefs.js';
+import { prefs, setPref, applyPrefs, canTall, THEMES, DIGITS, GROUPS, play, buzz, soundsFor, awardAt } from './prefs.js';
 
 const $ = id => document.getElementById(id);
 const fmt = n => Number(n).toLocaleString('en-US');
@@ -617,26 +617,29 @@ function render() {
     }
     const win = winners.get(p.id), face = faces.get(p.id), medal = medals[p.id];
     const cls = ['seat', slot > 5 && 'flip', p === my && 'me', p.folded && 'folded', (p.show || (ended && (p === my ? p.pick?.some(Boolean) : p.cards.some(Boolean)))) && 'shown', v.turn === p.id && 'turn', win && 'win', p.cards.some(Boolean) && 'open', face && 'faced',
-      (!p.conn || p.sitOut || p.place > 1) && 'away'].filter(Boolean).join(' ');
+      (p.place > 1 || (v.street ? !p.inHand : !p.conn || p.sitOut)) && 'away'].filter(Boolean).join(' '); // folded, away = ไม่ได้ลุ้นมือนี้ ป้ายจาง
+    const muck = p.folded && p !== my && !p.show && !p.cards.some(Boolean), buys = 1 + (p.buys || 0); // muck = ไม่มีไพ่ให้เห็น มีตรา FOLD แทน
     const tag = win ? '+' + amt(win.amount + (bounty?.id === p.id ? bounty.total : 0))
       : bounty?.paid[p.id] ? '−' + amt(bounty.paid[p.id])
       : p.place ? (p.place > 1 && v.rebuyOpen ? 'ชิปหมด' : `อันดับ ${p.place}`)
       : !p.conn ? 'หลุด' : p.sitOut ? 'พัก'
-      : p.allIn && p.inHand ? 'All-in' : p.last;
+      : p.allIn && p.inHand ? 'All-in' : v.street && !p.inHand ? (p.stack ? 'รอแจก' : 'ชิปหมด') : muck ? '' : p.last;
     nodes.push(h('div', { class: cls, style: pos(SEAT, slot), 'data-id': p.id },
-      h('div', { class: 'hole' }, (!p.folded || p === my || p.show || p.cards.some(Boolean)) && p.cards.map((c, i) => {
+      h('div', { class: 'hole' }, muck ? h('span', { class: 'muck' }, 'FOLD') : p.cards.map((c, i) => {
         const el = card(c, (dealt ? 'new ' : '') + mark(c));
         if (p === my) pickable(el, my, i);
         return el;
       })),
       h('div', { class: 'pw' }, face, h('div', { class: 'plate' },
-        h('span', { class: 'nm' }, medal && h('b', { class: 'medal m' + medal, title: `ชิปมากเป็นที่ ${medal}` }, String(medal)), p.name), h('span', { class: 'st' }, amt(p.stack)),
+        h('span', { class: 'nm' }, medal && h('b', { class: 'medal m' + medal, title: `ชิปมากเป็นที่ ${medal}` }, String(medal)), p.name), h('span', { class: 'st', style: { '--len': amt(p.stack).length } }, amt(p.stack)),
         v.turn === p.id && h('span', { class: 'timer' + (v.bankOn ? ' bank' : '') }, h('i', { id: 'timer' }))),
         v.money && ['fixed', 'pko'].includes(v.cfg.bountyMode) && p.head > 0 && h('span', { class: 'head', title: 'ค่าหัว' }, fmt(p.head)),
         v.btn === seat && h('span', { class: 'dealer', title: 'ปุ่มเจ้ามือ' }, 'D'),
-        p === my && spot && h('span', { class: 'spot', title: 'ตำแหน่งของคุณ' }, spot)),
-      tag && h('span', { class: 'tag' + (win ? ' good' : '') }, tag)));
-    if (p.bet) bets[up(slot) * 2 + (slot > 5)] = h('div', { 'data-bet': p.id, class: 'bet' + (slot % 5 ? '' : ' side') + (placed.has(p.id) ? ' new' : ''), style: pos(BET, slot) }, pile(chipsIn(p.bet, BET_CHIPS), BET_HIGH), amt(p.bet));
+        p === my && h('span', { class: 'mine-info' }, spot && h('span', { class: 'spot', title: 'ตำแหน่งของคุณ' }, spot),
+          v.phase === 'playing' && v.cfg.bankSec > 0 && p.place == null && h('span', { id: 'bank', title: 'เวลาสำรองของคุณ (วินาที)' }))),
+      (tag || buys > 1) && h('div', { class: 'under' }, tag && h('span', { class: 'tag' + (win ? ' good' : '') }, tag),
+        buys > 1 && !win && h('span', { class: 'buys', title: `ซื้อไป ${buys} ครั้ง รวม ${fmt(p.bought)} ชิป` }, `ซื้อ ${buys}`))));
+    if (p.bet) bets[up(slot) * 2 + (slot > 5)] = h('div', { 'data-bet': p.id, class: 'bet' + (slot % 5 ? '' : ' side') + (p === my ? ' own' : '') + (placed.has(p.id) ? ' new' : ''), style: pos(BET, slot) }, pile(chipsIn(p.bet, BET_CHIPS), BET_HIGH), amt(p.bet));
   }
   $('seats').replaceChildren(...nodes, ...bets.filter(Boolean)); // แถวบนทับกองชิปของแถวล่าง ยอดจึงอ่านออกเสมอ
 
@@ -652,7 +655,8 @@ function render() {
   row('board2', v.board2 || [], marker(runs[1] || []));
   $('table').classList.toggle('twice', !!v.board2);
   const total = v.street === 'end' ? v.result?.pot : v.pot;
-  $('potText').textContent = total ? `Pot ${amt(total)}` + (v.pots.length > 1 ? ` (${v.pots.map(amt).join(' + ')})` : '') + (v.street === 'end' && v.result?.rake ? ` · rake ${amt(v.result.rake)}` : '') : '';
+  const more = [v.pots.length > 1 && `(${v.pots.map(amt).join(' + ')})`, v.street === 'end' && v.result?.rake && `· rake ${amt(v.result.rake)}`].filter(Boolean).join(' ');
+  $('potText').replaceChildren(...(total ? [`Pot ${amt(total)} `, more && h('span', { class: prefs.digits || (amt(total) + more).length > 20 ? 'low' : '' }, more)] : []).filter(Boolean));
   $('say').textContent = centerText();
 
   drawBar();
@@ -815,7 +819,7 @@ function drawInfo() {
   const v = view;
   drawStat();
   $('info').replaceChildren(
-    h('b', {}, `${v.ante ? '' : 'Blind '}${fmt(v.sb)}/${fmt(v.bb)}${v.ante ? ` ante ${fmt(v.ante)}` : ''}`), // มี ante แล้วตัดคำนำหน้า ไม่ให้ล้นบนมือถือ
+    h('b', {}, `${v.ante || prefs.digits ? '' : 'Blind '}${fmt(v.sb)}/${fmt(v.bb)}${v.ante ? ` ante ${fmt(v.ante)}` : ''}`), // มี ante หรือตัวเลขใหญ่ ตัดคำนำหน้า ไม่ให้ล้นบนมือถือ
     h('span', { id: 'level' }, v.levelLeft != null || v.rest ? '' : v.breakDue ? 'จบมือนี้แล้วพัก' : v.phase === 'playing' && v.bombIn ? (v.bombIn === 1 ? 'มือหน้า Bomb pot' : `Bomb pot อีก ${v.bombIn} มือ`) : `ห้อง ${net.code}`));
 }
 
@@ -973,8 +977,11 @@ function tickClock() {
       if (s <= 5) play('tick'); else if (ten) play('warn'); else if (!first) play('tock');
     }
   }
-  const bankNote = $('bankNote');
-  if (bankNote) bankNote.textContent = view.bankOn && !view.paused ? ` · ใช้เวลาสำรอง ${Math.max(0, Math.ceil((turnEnd - t) / 1000))}` : '';
+  // เวลาสำรองของเรา: อยู่ข้างป้ายชื่อตลอด และบอกเป็นคำตอนถึงตา
+  const my = me(), using = view.bankOn && view.turn === view.me, bank = $('bank'), bankNote = $('bankNote');
+  const sec = Math.max(0, Math.ceil((!using ? my?.bank ?? 0 : view.paused ? view.turnLeft : turnEnd - t) / 1000));
+  if (bank) { bank.textContent = `⏱\uFE0E ${sec}`; bank.classList.toggle('on', using); }
+  if (bankNote) bankNote.textContent = !view.cfg.bankSec ? '' : using ? ` · กำลังใช้เวลาสำรอง ${sec} วิ` : sec ? ` · เวลาสำรอง ${sec} วิ` : ' · เวลาสำรองหมดแล้ว';
   if (lv && view.levelLeft != null) {
     const s = Math.max(0, Math.ceil((view.paused ? view.levelLeft : levelEnd - t) / 1000));
     const { cfg, level, next } = view;
@@ -1034,16 +1041,17 @@ function scores() {
   const list = [...view.players].sort((a, b) => cash ? gain(b) - gain(a) : (a.place ?? 0) - (b.place ?? 0) || chips(b) - chips(a));
   const { cfg, money: m } = view, done = m && view.phase === 'finished', ko = m && cfg.bountyMode !== 'off';
   const paid = p => (1 + p.buys) * cfg.buyIn + (p.addon ? cfg.addonCost : 0);
-  const head = cash ? ['ชื่อ', 'ซื้อไป', 'มีอยู่', 'ได้เสีย'] : done ? ['ชื่อ', 'ที่', 'จ่าย', 'รางวัล', ...(ko ? ['ค่าหัว'] : []), 'สุทธิ']
-    : ['ชื่อ', 'ซื้อ', 'ชิป', 'อันดับ', ...(ko ? ['ค่าหัวที่ได้'] : [])];
+  const head = cash ? ['ชื่อ', 'ซื้อ', 'มีอยู่', 'ได้เสีย'] : done ? ['ชื่อ', 'ที่', 'จ่าย', 'รางวัล', ...(ko ? ['ค่าหัว'] : []), 'สุทธิ']
+    : ['ชื่อ', 'ซื้อ', 'ชิป', 'อันดับ', ...(ko ? ['ค่าหัว'] : [])];
   const row = p => {
     const g = gain(p), name = p.name + (cash && p.seat == null ? ' (ลุกแล้ว)' : '');
-    return cash ? [name, fmt(p.bought), fmt(chips(p)), h('b', { class: g > 0 ? 'up' : g < 0 ? 'down' : '' }, (g > 0 ? '+' : '') + fmt(g))]
-      : done ? [name, String(p.place), fmt(paid(p)), fmt(p.prize), ...(ko ? [fmt(p.won)] : []), signed(p.prize + p.won - paid(p))]
-      : [name, `${1 + p.buys}${p.addon ? ' + add-on' : ''}`, fmt(chips(p)), (p.place ? String(p.place) : 'ยังเล่นอยู่') + (p.prize ? ` ได้ ${fmt(p.prize)}` : ''), ...(ko ? [fmt(p.won)] : [])];
+    const times = `${1 + p.buys} ครั้ง`, small = x => h('small', {}, x);
+    return cash ? [name, [times, small(`รวม ${fmt(p.bought)}`), p.tops > 0 && small(`เติม ${p.tops} ครั้ง`)], fmt(chips(p)), h('b', { class: g > 0 ? 'up' : g < 0 ? 'down' : '' }, (g > 0 ? '+' : '') + fmt(g))]
+      : done ? [name, String(p.place), [fmt(paid(p)), p.buys > 0 && small(`ซื้อ ${times}`)], fmt(p.prize), ...(ko ? [fmt(p.won)] : []), signed(p.prize + p.won - paid(p))]
+      : [name, [times, p.addon && small('+ add-on')], fmt(chips(p)), (p.place ? String(p.place) : 'ยังเล่น') + (p.prize ? ` ได้ ${fmt(p.prize)}` : ''), ...(ko ? [fmt(p.won)] : [])];
   };
   openDialog(h('h2', {}, cash ? 'สรุปได้เสีย' : `อันดับ (ลงแข่ง ${list.length} คน)`),
-    h('div', { class: 'scroll' }, h('table', {}, h('thead', {}, h('tr', {}, head.map(x => h('th', {}, x)))),
+    h('div', { class: 'scroll sums' }, h('table', {}, h('thead', {}, h('tr', {}, head.map(x => h('th', {}, x)))),
       h('tbody', {}, list.map(p => h('tr', {}, row(p).map(x => h('td', {}, x))))))),
     m && !done && h('p', {}, prizeText(view)),
     view.rake > 0 && h('p', {}, 'Rake เข้าระบบแล้ว ', h('b', {}, fmt(view.rake)), ' ชิป'),
@@ -1227,6 +1235,8 @@ function settings() {
       if (k === 'sound') subs.disabled = !e.target.checked;
       if (e.target.checked) play(demo || (k === 'sound' ? 'turn' : ''));
     } })));
+  const digits = h('fieldset', { class: 'seg digits', 'aria-label': 'ขนาดตัวเลขและหน้าไพ่' }, DIGITS.map(([name, z], i) => h('label', {},
+    h('input', { type: 'radio', name: 'digits', checked: prefs.digits === i, onchange: () => change('digits', i) }), h('span', {}, h('b', { style: { 'font-size': z + 'rem' } }, '2,350'), name))));
   const [[soundName, [master, ...rest]], [screenName, screen]] = GROUPS;
   const volume = h('label', { class: 'volume' }, 'ความดัง',
     h('input', { type: 'range', min: 5, max: 100, value: prefs.volume, onchange: e => { change('volume', +e.target.value); play('turn') || play('call'); } }));
@@ -1234,7 +1244,7 @@ function settings() {
   openDialog(h('h2', {}, 'ตั้งค่า'), h('p', { class: 'hint' }, 'มีผลเฉพาะเครื่องคุณ เพื่อนไม่เห็น'),
     h('h3', {}, 'รูปโปรไฟล์'), facePicker(),
     h('h3', {}, 'ธีมโต๊ะ'), h('div', { class: 'swatches' }, swatches),
-    h('h3', {}, screenName), h('div', {}, switches(screen)),
+    h('h3', {}, screenName), h('p', {}, 'ขนาดตัวเลขและหน้าไพ่'), digits, h('div', {}, switches(screen)),
     h('h3', {}, soundName), h('div', {}, switches([master]), subs));
 }
 $('homeSettings').addEventListener('click', settings);

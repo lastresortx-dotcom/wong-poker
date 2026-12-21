@@ -31,8 +31,10 @@ export const GROUPS = [
   ]],
 ];
 
+export const DIGITS = [['ปกติ', 1], ['ใหญ่', 1.2], ['ใหญ่มาก', 1.42]]; // ขนาดตัวเลข ตัวคูณตรงกับ --z ใน style.css
+
 const DEFAULTS = {
-  look: 2, theme: 'dark', volume: 70, sound: true, sTurn: true, sSoon: true, sClock: true, sTime: true, sAction: true, sCards: true, sWin: true, sSay: true,
+  look: 2, digits: 0, theme: 'dark', volume: 70, sound: true, sTurn: true, sSoon: true, sClock: true, sTime: true, sAction: true, sCards: true, sWin: true, sSay: true,
   vibrate: true, tall: false, showBB: false, fourColor: true, handName: true, preAct: true, emotes: true, anim: true,
 };
 
@@ -44,6 +46,7 @@ function load() {
     if (got.look !== 2 && got.theme === 'mat') out.theme = DEFAULTS.theme; // ค่าเดิมก่อนเปลี่ยนธีมเริ่มต้น ไม่ได้แปลว่าเลือกเอง
     out.look = 2;
     if (!THEMES.some(t => t[0] === out.theme)) out.theme = DEFAULTS.theme;
+    if (!DIGITS[out.digits]) out.digits = 0;
     return out;
   } catch { return { ...DEFAULTS }; }
 }
@@ -58,6 +61,7 @@ for (const m of [WIDE, HIGH]) m.addEventListener('change', () => applyPrefs());
 export function applyPrefs() {
   const r = document.documentElement;
   r.dataset.theme = prefs.theme;
+  r.dataset.digits = prefs.digits;
   r.classList.toggle('wide', WIDE.matches && !(prefs.tall && HIGH.matches));
   r.classList.toggle('two-color', !prefs.fourColor);
   r.classList.toggle('no-anim', !prefs.anim);

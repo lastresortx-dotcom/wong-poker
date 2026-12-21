@@ -252,6 +252,7 @@ export class Table {
       p.bank ??= this.s.cfg.bankSec * 1000; p.straddle ??= false;
       p.head ??= 0; p.won ??= 0; p.kos ??= 0; p.buys ??= 0; p.keepTill ??= null; p.addon ??= null; p.noRebuy ??= false;
       if (p.out === undefined) p.out = p.place > 1 ? 100 - p.place : null;
+      if (p.tops === undefined) { p.tops = 0; if (this.cash) p.buys = Math.max(0, Math.floor(p.bought / this.s.cfg.stack) - 1); } // ห้องเก่าไม่ได้นับไว้ ประมาณจากยอดที่ซื้อ
     }
   }
 
@@ -315,7 +316,7 @@ export class Table {
     const { cfg } = this.s;
     return {
       stack: cfg.stack, bought: cfg.stack, sitOut: false, leaving: false, timeouts: 0, bank: cfg.bankSec * 1000,
-      place: null, out: null, keepTill: null, head: cfg.bounty || 0, won: 0, kos: 0, buys: 0, addon: null, noRebuy: false, ...this.blankHand(), // out = ลำดับที่ตกรอบ
+      place: null, out: null, keepTill: null, head: cfg.bounty || 0, won: 0, kos: 0, buys: 0, tops: 0, addon: null, noRebuy: false, ...this.blankHand(), // out = ลำดับที่ตกรอบ, buys = ซื้อใหม่ตอนชิปหมดกี่ครั้ง, tops = เติมชิปกี่ครั้ง (cash)
     };
   }
 
@@ -475,8 +476,8 @@ export class Table {
     if (s.phase !== 'playing' || !p || p.seat == null) return false;
     if ((this.midHand && p.inHand) || p.stack >= s.cfg.stack) return false;
     const add = s.cfg.stack - p.stack;
+    if (p.stack) { p.tops++; this.log(`${p.name} เติมชิป ${add}`); } else { p.buys++; this.log(`${p.name} ซื้อใหม่ ${add} (ครั้งที่ ${p.buys})`); }
     p.stack += add; p.bought += add; p.sitOut = false;
-    this.log(`${p.name} เติมชิป ${add}`);
     return true;
   }
 
@@ -1138,11 +1139,11 @@ export class Table {
       bombNext: s.bombNext, bombIn: !this.cash ? null : s.bombNext ? 1 : s.cfg.bombEvery ? s.cfg.bombEvery - s.handNo % s.cfg.bombEvery : null,
       rake: s.rake, result: s.result, recap: !!s.recap, shuffled: s.handNo > 0 && s.shuffled === s.handNo, log: s.log.slice(-15), opts: me && s.turn === me.id ? this.options(me) : null,
       players: s.players.map(p => p.seat == null ? { // ไม่ได้นั่งอยู่: ส่งเท่าที่ใช้ในหน้าสรุป
-        id: p.id, name: p.name, seat: null, conn: p.conn, stack: p.stack, total: 0, bought: p.bought, place: p.place, buys: p.buys, addon: p.addon, noRebuy: p.noRebuy, cards: [], ...bonus(p),
+        id: p.id, name: p.name, seat: null, conn: p.conn, stack: p.stack, total: 0, bought: p.bought, place: p.place, buys: p.buys, ...(this.cash && { tops: p.tops }), addon: p.addon, noRebuy: p.noRebuy, cards: [], ...bonus(p),
       } : ({
         id: p.id, name: p.name, seat: p.seat, conn: p.conn, stack: p.stack, bought: p.bought, sitOut: p.sitOut,
         place: p.place, inHand: p.inHand, folded: p.folded, allIn: p.allIn, bet: p.bet, total: p.total, last: p.last, show: p.show,
-        acted: p.acted, bank: p.bank, straddle: p.straddle, buys: p.buys, addon: p.addon, noRebuy: p.noRebuy, ...bonus(p),
+        acted: p.acted, bank: p.bank, straddle: p.straddle, buys: p.buys, ...(this.cash && { tops: p.tops }), addon: p.addon, noRebuy: p.noRebuy, ...bonus(p),
         ...(p === me && { pick: this.picked(p) }), // คนอื่นไม่รู้ว่าเลือกอะไรไว้จนกว่าจะจบมือ
         cards: p === me || p.show ? p.cards : p.cards.map((c, i) => s.street === 'end' && this.picked(p)[i] ? c : null),
       })),

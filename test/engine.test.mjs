@@ -715,6 +715,22 @@ test('ข้อความที่ส่งให้เพื่อนเล�
   assert.ok(view < 15000 && hand < 15000);
 });
 
+test('cash: นับซื้อใหม่ตอนชิปหมดแยกจากเติมชิป และห้องเก่าประมาณจากยอดที่ซื้อ', () => {
+  const t = Table.create({ mode: 'cash', stack: 1000, sb: 5, turnSec: 30 });
+  for (const k of ['a', 'b']) t.join(k, k, 0);
+  t.start(0);
+  const p = t.byToken('a'), v = () => t.viewFor(p.id, 0).players.find(x => x.id === p.id);
+  t.clearHand();
+  p.stack = 400; assert.ok(t.rebuy(p.id)); assert.deepEqual([p.buys, p.tops, p.bought], [0, 1, 1600]);
+  assert.equal(t.rebuy(p.id), false); // เต็มอยู่แล้ว ไม่นับ
+  for (let i = 1; i < 3; i++) { p.stack = 0; assert.ok(t.rebuy(p.id)); assert.equal(p.buys, i); }
+  assert.deepEqual([v().buys, v().tops, v().bought], [2, 1, 3600]);
+  t.leave(p.id, 0); assert.deepEqual([v().seat, v().buys, v().tops], [null, 2, 1]); // ลุกแล้วยังดูได้
+  t.sit('a', 'a', 0); assert.equal(p.buys, 2);
+  const old = JSON.parse(JSON.stringify(t.s)); for (const x of old.players) { delete x.tops; x.buys = 0; }
+  assert.deepEqual(new Table(old).s.players.map(x => [x.buys, x.tops]), [[2, 0], [0, 0]]);
+});
+
 // สุ่มเล่นมั่วๆ ทั้งคนหลุด ลุก นั่ง เติมชิป: ชิปต้องไม่หาย ไม่งอก และเกมต้องไม่ค้าง
 for (const mode of ['cash', 'tournament']) test(`จำลองสุ่ม ${mode}`, () => {
   let hands = 0, docSize = 0, recapSize = 0;
