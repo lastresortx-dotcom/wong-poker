@@ -10,8 +10,8 @@ export function accountUI({ h, openDialog, closeDialog, onChange }) {
     const input = h('input', { required: true, ...props });
     return { input, el: h('label', { class: 'field' }, label, input) };
   };
-  const name = (value = '') => text('ชื่อ', { maxlength: 16, autocomplete: 'username', placeholder: 'เช่น ต้น', value });
-  const pin = (label = 'PIN 6 หลัก', auto = 'current-password') => text(label, { type: 'password', inputmode: 'numeric', pattern: '[0-9]{6}', maxlength: 6, autocomplete: auto, title: 'ตัวเลข 6 หลัก' });
+  const name = (value = '') => text('ชื่อ', { name: 'username', maxlength: 16, autocomplete: 'username', placeholder: 'เช่น ต้น', value });
+  const pin = (label = 'PIN 6 หลัก', auto = 'current-password') => text(label, { type: 'password', name: auto, inputmode: 'numeric', pattern: '[0-9]{6}', maxlength: 6, autocomplete: auto, title: 'ตัวเลข 6 หลัก' });
 
   // ฟอร์มในหน้าต่าง: กดแล้วปุ่มล็อกจนเสร็จ ถ้าพลาดบอกเหตุผลในที่เดิม
   function form(title, hint, fields, button, run, ...more) {

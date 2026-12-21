@@ -143,6 +143,9 @@ export function play(name, delay = 0) {
 
 export function buzz() { if (prefs.vibrate && navigator.userActivation?.hasBeenActive !== false) navigator.vibrate?.(120); }
 
+// จบมือแล้วรอกี่ ms ก่อนกองกลางวิ่งไปหาคนชนะ: เปิดไพ่ต้องให้ดูไพ่ก่อน ไม่ได้เปิดรอแค่ชิปรอบสุดท้ายเข้ากอง
+export const awardAt = v => v.result?.showdown ? 1000 : 480;
+
 const ACTION = { Fold: 'fold', Check: 'check', Call: 'call', Bet: 'raise', Raise: 'raise', 'All-in': 'allin' };
 
 // เทียบภาพโต๊ะก่อน/หลัง แล้วบอกว่าเกิดอะไรขึ้นบ้าง: [ชื่อเสียง, หน่วงเวลา ms]
@@ -150,7 +153,7 @@ export function soundsFor(a, b) {
   const list = [];
   if (a?.phase === 'playing' && b.phase === 'finished') return [['champ', 0]];
   if (!a || b.phase !== 'playing') return list;
-  if (b.result?.out && b.street === 'end' && a.street !== 'end') list.push(['ko', 1300]);
+  if (b.result?.out && b.street === 'end' && a.street !== 'end') list.push(['ko', awardAt(b) + 1700]);
   if ((b.canRebuy && !a.canRebuy) || (b.canAddon && !a.canAddon) || (b.deal?.mine === null && !a.deal) || (a.rest && !b.rest) || (a.queue?.pos && !b.queue.pos && b.players.some(p => p.id === b.me && p.seat != null))) list.push(['turn', 400]);
   if (b.street && a.handNo !== b.handNo) list.push(['deal', 0], ['blind', 320]);
   else for (const p of b.players) {
@@ -161,7 +164,7 @@ export function soundsFor(a, b) {
   for (let i = 0; i < dealt; i++) list.push(['card', (dealt > 1 ? 420 : 330) + i * 110]); // ตรงกับตอนไพ่พลิกหงาย
   if (b.board2 && b.board2.length > (a.board2 || b.board2).length) list.push(['card', 0]);
   if (b.vote && !a.vote && b.players.some(p => p.id === b.me && p.inHand && !p.folded)) list.push(['turn', 200]);
-  if (b.street === 'end' && a.street !== 'end') list.push([b.result?.bounty ? 'bounty' : b.result?.wins.some(w => w.id === b.me) ? 'win' : 'end', 250]);
+  if (b.street === 'end' && a.street !== 'end') list.push([b.result?.bounty ? 'bounty' : b.result?.wins.some(w => w.id === b.me) ? 'win' : 'end', awardAt(b)]);
 
   if (b.turn && b.turnNo !== a.turnNo) {
     if (b.turn === b.me) list.push(['turn', list.length ? 180 : 0]);

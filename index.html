@@ -4,9 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>The Final Table · Texas Hold'em กับเพื่อน</title>
-<meta name="description" content="เปิดโต๊ะ Texas Hold'em เล่นกับเพื่อนสูงสุด 10 คน แค่ส่งลิงก์ ไม่ต้องสมัคร">
+<meta name="description" content="เปิดโต๊ะ Texas Hold'em เล่นกับเพื่อนสูงสุด 10 คน แค่ส่งลิงก์">
 <meta name="theme-color" content="#151619">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%231f2d5c'/><path d='M16 5C21 11 26 14 26 19a5 5 0 0 1-8 3l2 5h-8l2-5a5 5 0 0 1-8-3c0-5 5-8 10-14z' fill='white'/></svg>">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="apple-mobile-web-app-title" content="Final Table">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bai+Jamjuree:wght@400;600;700&display=swap">
@@ -71,7 +74,7 @@
   <div id="notice" role="status" hidden></div>
   <section id="table" aria-label="โต๊ะไพ่">
     <div id="felt"></div>
-    <div id="center"><div id="pot"></div><div id="board"></div><div id="board2"></div><div id="say" aria-live="polite"></div></div>
+    <div id="center"><div id="pot"><span id="pile"></span><span id="potText"></span></div><div id="board"></div><div id="board2"></div><div id="say" aria-live="polite"></div></div>
     <div id="seats"></div>
     <div id="fly" aria-hidden="true"></div>
     <div id="bubbles" aria-live="polite"></div>

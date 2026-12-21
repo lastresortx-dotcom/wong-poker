@@ -14,7 +14,11 @@ const keep = (k, v) => { try { if (v == null) localStorage.removeItem(k); else l
 
 // { uid, pid, name, login, admin, refresh, token, exp } หรือ null ถ้ายังไม่ได้ login
 export let me = enabled ? load(KEY, null) : null;
-const setMe = v => { me = v; keep(KEY, v); };
+const setMe = v => {
+  if (v && !me && !/Firefox/.test(navigator.userAgent)) navigator.storage?.persist?.().catch(() => {}); // ขอไม่ให้เบราว์เซอร์ลบตอนที่ว่างไม่พอ (Firefox จะเด้งถามจึงข้าม)
+  me = v; keep(KEY, v);
+};
+if (enabled) addEventListener('storage', e => { if (e.key === KEY) me = load(KEY, null); });
 
 const MESSAGE = {
   name: 'ชื่อต้องมี 1-16 ตัว และใช้เครื่องหมาย / ไม่ได้',

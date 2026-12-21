@@ -9,9 +9,13 @@ export const SPEEDS = {
   turbo: { min: 5, bbs: 75, mult: [1, 2, 3, 5, 8, 12, 20, 30, 50, 80, 120, 200, 300, 500, 800, 1200, 2000] },
   normal: { min: 10, bbs: 100, mult: [1, 2, 3, 4, 6, 8, 10, 15, 20, 30, 40, 60, 80, 100, 150, 200, 300, 400, 600, 800, 1000] },
   deep: { min: 15, bbs: 200, mult: [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10, 12, 15, 20, 25, 30, 40, 50, 60, 80, 100, 120, 150, 200, 250, 300, 400, 500] },
+  // ตารางแบบ MTT: ทุกคนจ่าย ante (ant = ante ต่อคนเป็นกี่เท่าของ small blind level 1) เริ่มที่ 50/100
+  mtt: { min: 10, bbs: 200, sb: 50, mult: [1, 2, 3, 4, 6, 8, 10, 12, 16, 20, 30, 40, 60, 80, 100, 120, 160, 200, 300, 400, 600, 800, 1000, 1200, 1600],
+    ant: [0, 0, 1, 1, 1.5, 2, 3, 4, 4, 6, 8, 10, 16, 20, 30, 30, 40, 60, 80, 100, 160, 200, 300, 300, 400] },
 };
 export const MAX_LEVELS = 40;
 export const levelsFor = (speed, sb) => SPEEDS[speed].mult.map(m => Math.round(sb * m));
+export const antesFor = (speed, sb) => (SPEEDS[speed].ant || []).map(m => Math.round(sb * m));
 const MAX_ENTRIES = 30; // คนลงทัวร์รวมทั้งหมด รวมคนที่ตกรอบและคืนที่นั่งไปแล้ว
 const SEAT_MS = 60000; // คนชิปหมดที่ยังซื้อใหม่ได้ กันที่นั่งไว้ได้นานเท่านี้เมื่อมีคนรอ
 const ADDON_MS = 60000, WAIT_MS = 30000; // เวลาตัดสินใจ add-on และเวลารอคนซื้อใหม่เมื่อเหลือคนเดียว
@@ -109,12 +113,14 @@ export function cleanConfig(c = {}) {
 // โครงสร้างทัวร์ เลข level นับจาก 1 (0 = ปิด)
 function cleanTour(c, sb) {
   let prev = sb;
+  const { antes } = c;
   const list = Array.isArray(c.levels) && c.levels.length ? c.levels.slice(0, MAX_LEVELS) : levelsFor('normal', sb);
   return {
     speed: SPEEDS[c.speed] ? c.speed : 'custom',
     levelMin: clamp(c.levelMin, 1, 120, 10),
     levels: list.map((x, i) => prev = i ? clamp(x, prev, 1e9, prev) : sb), // blind ไม่มีวันลดลง
-    anteFrom: clamp(c.anteFrom, 0, MAX_LEVELS, 0),
+    anteFrom: clamp(c.anteFrom, 0, MAX_LEVELS, 0), anteBy: c.anteBy === 'all' ? 'all' : 'bb', // all = ทุกคนจ่าย, bb = big blind จ่ายแทนทั้งโต๊ะ 1 BB
+    antes: list.map((_, i) => clamp(Array.isArray(antes) ? antes[i] : 0, 0, 1e9, 0)), // ยอดต่อคนแบบ all แต่ละ level (0 = คิดให้)
     breakEvery: clamp(c.breakEvery, 0, MAX_LEVELS, 0), breakMin: clamp(c.breakMin, 1, 60, 5),
     lateUntil: clamp(c.lateUntil, 0, MAX_LEVELS, 0),
     earlyPct: clamp(c.earlyPct, 0, 100, 0), // โบนัสชิปของคนที่มาก่อนเริ่ม
@@ -184,7 +190,18 @@ function openEnvelope(fund, left, bounty) {
   return Math.min(fund, Math.max(Math.min(step, Math.floor(fund / left)), Math.floor(fund * w[0] / sum(w, x => x) / step) * step));
 }
 
-const sbAt = (levels, i) => levels[i] ?? levels.at(-1) * 2 ** (i - levels.length + 1);
+export const sbAt = (levels, i) => levels[i] ?? levels.at(-1) * 2 ** (i - levels.length + 1);
+
+// ante ต่อคนราว 1/8 BB ปัดเป็นเลขกลม
+export function roundAnte(bb) {
+  const x = bb / 8, u = 10 ** Math.floor(Math.log10(Math.max(1, x)));
+  return [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10].map(k => Math.round(k * u)).reduce((a, b) => Math.abs(b - x) < Math.abs(a - x) ? b : a);
+}
+// ante ของ level (นับจาก 0): แบบ bb เป็นยอดที่ big blind จ่าย แบบ all เป็นยอดต่อคน ไม่เกิน 1 BB
+export function anteAt(c, i) {
+  const bb = sbAt(c.levels, i) * 2;
+  return !c.anteFrom || i + 1 < c.anteFrom ? 0 : c.anteBy === 'all' ? Math.min(bb, c.antes?.[i] || roundAnte(bb)) : bb;
+}
 
 // เดาเวลาจบ (นาที): ทัวร์มักจบราวๆ ตอนที่ชิปทั้งโต๊ะเหลือ 25 BB
 export function estimateMin(c, n) {
@@ -228,7 +245,7 @@ export class Table {
   constructor(state) {
     // เติมช่องที่ห้องซึ่งเซฟไว้ก่อนอัปเดตยังไม่มี
     this.s = { bomb: false, bombNext: false, board2: null, vote: null, runs: 0, bankOn: false, newRules: null, acts: [], history: [],
-      ante: 0, handLevel: state.level, breakDue: null, breakEnds: null, addonOpen: false, addonOnly: false, waitEnds: null, outNo: 100, queue: [], deal: null, dealAsk: null, dealHand: null, dealt: null, season: { no: 0, rows: {} },
+      ante: 0, each: 0, handLevel: state.level, breakDue: null, breakEnds: null, addonOpen: false, addonOnly: false, waitEnds: null, outNo: 100, queue: [], deal: null, dealAsk: null, dealHand: null, dealt: null, season: { no: 0, rows: {} },
       runAt: null, rec: null, reel: null, recap: null, chat: [], shuffleAt: null, shuffleLv: 0, shuffled: 0, rake: 0, accounts: {}, statsOn: null, ...state }; // rec = สถิติของเกมนี้, reel = จดไว้ทำไฮไลต์, recap = ไฮไลต์ของทัวร์ล่าสุด, accounts = token -> บัญชี
     this.s.cfg = cleanConfig(this.s.cfg);
     for (const p of this.s.players) {
@@ -256,8 +273,8 @@ export class Table {
   blindsAt(level) {
     const { cfg } = this.s;
     if (this.cash) return { sb: cfg.sb, bb: cfg.bb, ante: 0 };
-    const sb = sbAt(cfg.levels, level), bb = sb * 2;
-    return { sb, bb, ante: cfg.anteFrom && level + 1 >= cfg.anteFrom ? bb : 0 };
+    const sb = sbAt(cfg.levels, level);
+    return { sb, bb: sb * 2, ante: anteAt(cfg, level) };
   }
   log(text) { this.s.log.push(text); if (this.s.log.length > 40) this.s.log.shift(); }
 
@@ -782,7 +799,7 @@ export class Table {
     for (const p of this.s.players) Object.assign(p, this.blankHand());
     Object.assign(this.s, {
       street: null, board: [], board2: null, vote: null, runs: 0, bomb: false, acts: [], bankOn: false,
-      turn: null, deadline: null, nextAt: null, curBet: 0, ante: 0, result: null, runAt: null,
+      turn: null, deadline: null, nextAt: null, curBet: 0, ante: 0, each: 0, result: null, runAt: null,
     });
   }
 
@@ -813,9 +830,11 @@ export class Table {
       return true;
     }
     s.sbSeat = sbP.seat; s.bbSeat = bbP.seat;
-    const post = (p, n, name) => { this.put(p, n); p.last = name; this.note(p); };
+    const post = (p, n, name) => { this.put(p, n); p.last = name; this.note(p); }, each = ante > 0 && s.cfg.anteBy === 'all';
+    // ทุกคนจ่าย: จ่าย ante ก่อน blind นับรวมในยอดที่ลง คนชิปไม่พอจึงมีสิทธิ์แค่ส่วนของตัวเอง
+    if (each) { s.each = ante; for (const p of ps) { this.put(p, ante); p.bet = 0; } }
     post(sbP, sb, 'SB'); post(bbP, bb, 'BB');
-    if (ante) {
+    if (ante && !each) {
       // ลง blind ก่อน เหลือเท่าไรค่อยจ่าย ante เข้ากองหลัก (ไม่นับเป็นยอดที่คนอื่นต้องตาม)
       s.ante = Math.min(ante, bbP.stack); bbP.stack -= s.ante;
       if (bbP.stack === 0) bbP.allIn = true;
@@ -1035,7 +1054,7 @@ export class Table {
     if (bounty) this.log(`${this.byId(bounty.id).name} ชนะด้วย 7-2 ได้เพิ่ม ${bounty.total}`);
 
     s.history.push({
-      no: s.handNo, bomb: s.bomb, bb: s.bb, board: [...s.board], board2: s.board2 && [...s.board2], pot, rake, bounty: bounty?.total || 0, acts: s.acts,
+      no: s.handNo, bomb: s.bomb, bb: s.bb, board: [...s.board], board2: s.board2 && [...s.board2], pot, rake, bounty: bounty?.total || 0, each: s.each, acts: s.acts,
       rows: s.players.filter(p => p.inHand).map(p => ({
         id: p.id, name: p.name, cards: p.cards, show: p.show || this.picked(p).every(Boolean), pick: this.picked(p), folded: p.folded, put: p.total + (p.seat === s.bbSeat ? s.ante : 0), net: p.stack - p.startStack, hand: hands[p.id]?.join(' / ') || '',
       })),

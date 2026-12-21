@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Table, bestHand, score5, newDeck, randomInt, cleanConfig, levelsFor, estimateMin, prizeList, dealShares, autoPayout, positions } from '../js/engine.js';
+import { Table, bestHand, score5, newDeck, randomInt, cleanConfig, levelsFor, estimateMin, prizeList, dealShares, autoPayout, positions, anteAt, antesFor, roundAnte } from '../js/engine.js';
 import { fastScore, equity, newGame, recordHand, gameDoc } from '../js/stats.js';
 import { recapOf, nicknames } from '../js/recap.js';
 import { rangeOf, totals, ranked, rivals, AWARDS } from '../js/rank.js';
@@ -180,6 +180,35 @@ test('Ante: BB จ่ายคนเดียวหลังลง blind ไม�
   act(t, 'call'); act(t, 'fold'); finish(t);
   assert.deepEqual(stacks(t), [900, 950, 280]);
   t = T([1000, 1000, 1000], { anteFrom: 2 }); assert.equal(t.s.ante, 0); assert.equal(t.blindsAt(1).ante, 200);
+});
+
+test('Ante ทุกคนจ่าย: เข้ากองก่อน blind ไม่นับเป็นยอดที่ต้องตาม คนชิปไม่พอได้แค่ส่วนของตัวเอง', () => {
+  const o = { anteFrom: 1, anteBy: 'all', antes: [20] };
+  let t = T([1000, 1000, 1000], o);
+  assert.deepEqual([stacks(t), P(t, 2).bet, t.s.ante], [[980, 930, 880], 100, 0]);
+  assert.equal(t.options(P(t, 0)).toCall, 100); assert.deepEqual([t.viewFor('p1', 0).pot, t.viewFor('p1', 0).pots, t.viewFor('p1', 0).ante], [210, [60], 20]); assert.equal(chips(t), 3000);
+  act(t, 'raise', 300); act(t, 'fold'); act(t, 'fold');
+  assert.deepEqual(stacks(t), [1190, 930, 880]);
+  const g = t.historyFor('p1')[0]; assert.equal(g.each, 20); assert.deepEqual(g.rows.map(r => r.put), [120, 70, 120]);
+  // คนแรกมีไม่พอ ante: ชนะได้แค่ 15 จากแต่ละคน ที่เหลือเป็นกองข้าง
+  t = T([15, 1000, 1000], o); assert.equal(P(t, 0).allIn, true); assert.equal(t.s.turn, 'p2');
+  rig(t, ['As Ad', 'Ks Kd', '2c 7d'], 'Qh Jc 8s 4d 3h');
+  act(t, 'call'); act(t, 'check'); while (t.s.street !== 'end') t.s.turn ? act(t, 'check') : t.tick(t.s.nextAt);
+  assert.deepEqual(stacks(t), [45, 1090, 880]);
+  // BB จ่าย ante หมดตัว ไม่เหลือลง blind: อีกคนไม่ต้องตามและได้ส่วนเกินคืน
+  t = T([1000, 20], o); assert.deepEqual([P(t, 1).allIn, P(t, 1).bet, t.s.turn], [true, 0, null]);
+  rig(t, ['As Ad', 'Ks Kd'], 'Qh Jc 8s 4d 3h'); finish(t); assert.deepEqual(stacks(t), [1020, 0]);
+  // ยอดในตาราง: ไม่ใส่คิดให้ ไม่เกิน 1 BB ก่อนถึง level ที่ตั้งไม่จ่าย
+  const c = Table.create({ mode: 'tournament', sb: 50, levels: [50, 100, 150], anteFrom: 2, anteBy: 'all', antes: [9, 0, 999] }).s.cfg;
+  assert.deepEqual([0, 1, 2, 3].map(i => anteAt(c, i)), [0, 25, 300, 80]); assert.deepEqual([2, 20, 100, 200, 1000, 160000].map(roundAnte), [1, 2, 10, 25, 100, 20000]);
+});
+
+test('ตาราง MTT ตรงตามแบบ 50/100 ถึง 80,000/160,000', () => {
+  const lv = levelsFor('mtt', 50), an = antesFor('mtt', 50);
+  assert.deepEqual(lv, [50, 100, 150, 200, 300, 400, 500, 600, 800, 1000, 1500, 2000, 3000, 4000, 5000, 6000, 8000, 10000, 15000, 20000, 30000, 40000, 50000, 60000, 80000]);
+  assert.deepEqual(an, [0, 0, 50, 50, 75, 100, 150, 200, 200, 300, 400, 500, 800, 1000, 1500, 1500, 2000, 3000, 4000, 5000, 8000, 10000, 15000, 15000, 20000]);
+  const c = Table.create({ mode: 'tournament', sb: 50, speed: 'mtt', levels: lv, antes: an, anteBy: 'all', anteFrom: 3 }).s.cfg;
+  assert.equal(c.speed, 'mtt'); assert.deepEqual(lv.map((_, i) => anteAt(c, i)), an);
 });
 
 test('ตาราง blind: ใช้ค่าที่ตั้ง ไม่ลดลง เกินตารางเพิ่มเท่าตัว และแก้กลางเกมได้', () => {
@@ -579,8 +608,8 @@ test('อันดับ: รวมหลายเกม ชื่อล่า�
 
 test('ห้องทัวร์ที่เซฟไว้ก่อนอัปเดตเปิดต่อได้', () => {
   const s = JSON.parse(JSON.stringify(T([1000, 0, 1000]).s));
-  for (const k of ['ante', 'handLevel', 'breakDue', 'breakEnds', 'addonOpen', 'addonOnly', 'waitEnds', 'outNo', 'queue', 'deal', 'dealAsk', 'dealHand', 'dealt', 'season']) delete s[k];
-  for (const k of ['speed', 'levels', 'anteFrom', 'breakEvery', 'breakMin', 'lateUntil', 'rebuyMax', 'rebuyUntil', 'addonAt', 'addonStack', 'buyIn', 'addonCost', 'payout', 'bountyMode', 'bounty', 'bubble']) delete s.cfg[k];
+  for (const k of ['ante', 'each', 'handLevel', 'breakDue', 'breakEnds', 'addonOpen', 'addonOnly', 'waitEnds', 'outNo', 'queue', 'deal', 'dealAsk', 'dealHand', 'dealt', 'season']) delete s[k];
+  for (const k of ['speed', 'levels', 'anteFrom', 'anteBy', 'antes', 'breakEvery', 'breakMin', 'lateUntil', 'rebuyMax', 'rebuyUntil', 'addonAt', 'addonStack', 'buyIn', 'addonCost', 'payout', 'bountyMode', 'bounty', 'bubble']) delete s.cfg[k];
   s.level = 2; for (const p of s.players) for (const k of ['out', 'buys', 'addon', 'noRebuy', 'keepTill', 'head', 'won', 'kos']) delete p[k];
   s.players[1].place = 3;
   const t = new Table(s); t.s.players[2].stack += 0;
@@ -665,7 +694,7 @@ test('ประวัติมือ: ไพ่ที่ไม่ได้เป
 
 test('ข้อความที่ส่งให้เพื่อนเล็กกว่า 16 KB เสมอ', () => {
   const size = x => new TextEncoder().encode(JSON.stringify(x)).length;
-  const top = cleanConfig({ mode: 'tournament', sb: 100000, stack: 1e7, levels: Array(40).fill(1e9) });
+  const top = cleanConfig({ mode: 'tournament', sb: 100000, stack: 1e7, levels: Array(40).fill(1e9), antes: Array(40).fill(1e9), anteBy: 'all' });
   const t = Table.create({ mode: 'cash', sb: 50000, stack: 1e7, sevenTwo: 50, runTwice: true, straddle: true, bombEvery: 2 });
   for (let i = 0; i < 10; i++) t.join('t' + i, 'ก'.repeat(16));
   t.start(0);
@@ -689,12 +718,12 @@ test('ข้อความที่ส่งให้เพื่อนเล�
 // สุ่มเล่นมั่วๆ ทั้งคนหลุด ลุก นั่ง เติมชิป: ชิปต้องไม่หาย ไม่งอก และเกมต้องไม่ค้าง
 for (const mode of ['cash', 'tournament']) test(`จำลองสุ่ม ${mode}`, () => {
   let hands = 0, docSize = 0, recapSize = 0;
-  const seen = { votes: 0, twice: 0, bounty: 0, bomb: 0, ante: 0, rest: 0, rebuy: 0, addon: 0, late: 0, wait: 0, queue: 0, ask: 0, dealt: 0, money: 0, mystery: 0 };
+  const seen = { votes: 0, twice: 0, bounty: 0, bomb: 0, ante: 0, each: 0, rest: 0, rebuy: 0, addon: 0, late: 0, wait: 0, queue: 0, ask: 0, dealt: 0, money: 0, mystery: 0 };
   for (let g = 0; g < (mode === 'cash' ? 40 : 150); g++) {
     const n = 2 + randomInt(9), t = Table.create({
       mode, sb: 5, stack: 400, turnSec: 10, levelMin: 1, sevenTwo: randomInt(4), bankSec: randomInt(3) * 10,
       bombEvery: randomInt(4), bombBB: 1 + randomInt(6), straddle: randomInt(2), runTwice: randomInt(2), rakePct: randomInt(5) * 2.5, rakeCap: randomInt(4),
-      anteFrom: randomInt(4), breakEvery: randomInt(4), breakMin: 1, lateUntil: randomInt(5), rebuyMax: randomInt(3), rebuyUntil: 1 + randomInt(6), addonAt: randomInt(4), addonStack: 300,
+      anteFrom: randomInt(4), anteBy: ['bb', 'all'][randomInt(2)], antes: [randomInt(12), randomInt(12)], breakEvery: randomInt(4), breakMin: 1, lateUntil: randomInt(5), rebuyMax: randomInt(3), rebuyUntil: 1 + randomInt(6), addonAt: randomInt(4), addonStack: 300,
       buyIn: randomInt(5) * 37, addonCost: randomInt(3) * 25, bountyMode: ['off', 'fixed', 'pko', 'mystery'][randomInt(4)], bounty: 1 + randomInt(60), bubble: randomInt(2), feePct: randomInt(4) * 2.5, earlyPct: randomInt(3) * 10, shuffleEvery: randomInt(3), shuffleBy: ['min', 'level'][randomInt(2)], payout: [[], [100], [50, 30, 20], [70, 30]][randomInt(4)],
     });
     for (let i = 0; i < n; i++) assert.ok(t.join('t' + i, 'P' + i));
@@ -729,6 +758,7 @@ for (const mode of ['cash', 'tournament']) test(`จำลองสุ่ม ${m
         if (s.cfg.buyIn) balance(t);
         if (s.addonOpen && r > 50 && t.takeAddon(p.id, r > 60)) seen.addon++;
         if (s.ante) seen.ante++;
+        if (s.each) seen.each++;
         if (s.breakEnds != null) seen.rest++;
         if (s.waitEnds != null) seen.wait++;
       }
@@ -766,6 +796,6 @@ for (const mode of ['cash', 'tournament']) test(`จำลองสุ่ม ${m
     }
   }
   if (mode === 'cash') assert.ok(seen.votes && seen.twice && seen.bounty && seen.bomb, JSON.stringify(seen));
-  else assert.ok(seen.ante && seen.rest && seen.rebuy && seen.addon && seen.late && seen.wait && seen.queue && seen.ask && seen.dealt && seen.mystery, JSON.stringify(seen));
+  else assert.ok(seen.ante && seen.each && seen.rest && seen.rebuy && seen.addon && seen.late && seen.wait && seen.queue && seen.ask && seen.dealt && seen.mystery, JSON.stringify(seen));
   assert.ok(docSize > 0 && docSize < 200000); assert.ok(recapSize < 12000, `ไฮไลต์ ${recapSize}`); console.log(`${mode}: สรุปเกมใหญ่สุด ${docSize} ตัวอักษร, ${hands} มือ ${JSON.stringify(seen)}`);
 });
