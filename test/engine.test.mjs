@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Table, bestHand, score5, newDeck, randomInt, cleanConfig, levelsFor, estimateMin, prizeList, dealShares, autoPayout, positions, anteAt, antesFor, roundAnte } from '../js/engine.js';
 import { fastScore, equity, newGame, recordHand, gameDoc } from '../js/stats.js';
+import { GHOSTS } from '../js/ghosts.js';
 import { recapOf, nicknames } from '../js/recap.js';
 import { rangeOf, totals, ranked, rivals, AWARDS } from '../js/rank.js';
 
@@ -113,6 +114,10 @@ test('ทัวร์: ตกรอบพร้อมกัน คนชิป�
   rig(t, ['As Ad', '2c 7d', 'Ks Kd'], 'Qh Jc 8s 4d 3h');
   act(t, 'raise', 1000); act(t, 'call'); act(t, 'call'); finish(t);
   assert.deepEqual(t.s.players.map(p => p.place), [1, 3, 2]);
+  { // ชื่อผี: ได้ตอนตกรอบ ไม่ซ้ำกัน ทุกเครื่องเห็นชื่อเดียวกัน
+    const [, b, c] = t.s.players, seen = t.viewFor(null, 0).players;
+    assert.ok(GHOSTS[b.boo] && GHOSTS[c.boo] && b.boo !== c.boo); assert.deepEqual([seen[0].boo, seen[1].boo, seen[2].boo], [undefined, b.boo, c.boo]);
+  }
   t.tick(t.s.nextAt); assert.equal(t.s.phase, 'finished');
 });
 
@@ -265,7 +270,8 @@ test('อันดับเลื่อนเมื่อคนตกรอบ�
   const t = T([1000, 300, 600, 1000], { rebuyMax: 1, rebuyUntil: 3, bb: 3 });
   t.s.players.slice(1, 3).forEach((p, i) => { p.stack = 0; p.out = 101 + i; }); t.rank();
   assert.deepEqual(t.s.players.map(p => p.place), [null, 4, 3, null]);
-  t.rebuy('p3'); assert.deepEqual(t.s.players.map(p => p.place), [null, 4, null, null]);
+  P(t, 2).boo = 7;
+  t.rebuy('p3'); assert.deepEqual(t.s.players.map(p => p.place), [null, 4, null, null]); assert.equal(P(t, 2).boo, null);
 });
 
 test('Add-on: เปิดหลัง level ที่ตั้ง คนละครั้ง ตอบครบแล้วเล่นต่อทันที', () => {
@@ -548,6 +554,11 @@ test('Rake: หักตาม % มีเพดาน จบก่อน flop �
   assert.deepEqual([undefined, -3, 'x', 2.6, 99].map(pct), [0, 0, 0, 2.5, 20]);
 });
 
+test('ชื่อผีคำผวนพอสำหรับทุกคนและไม่ซ้ำ', () => {
+  assert.ok(new Set(GHOSTS.map(g => g[0])).size === GHOSTS.length && GHOSTS.length >= 30);
+  assert.ok(GHOSTS.every(([a, b]) => a.startsWith('ผี') && /ี[่้]?$/.test(b)));
+});
+
 test('ชื่อตำแหน่งตามจำนวนคน', () => {
   const names = n => { const ps = Array.from({ length: n }, (_, i) => ({ id: i, seat: i, inHand: true })), r = positions([...ps, { id: 'x', seat: 9.5, inHand: false }], 0); return ps.map(p => r[p.id]).join(' '); };
   assert.equal(names(2), 'BTN BB'); assert.equal(names(3), 'BTN SB BB'); assert.equal(names(4), 'BTN SB BB CO'); assert.equal(names(5), 'BTN SB BB UTG CO');
@@ -565,7 +576,7 @@ test('ไฮไลต์: มือเด่น คนไม่ login ก็น�
   const accounts = Object.fromEntries(t.s.players.map(p => [p.token, { pid: p.id, name: p.name }]));
   const doc = gameDoc(g, t, { done: true, now: 1, accounts }), r = recapOf(doc), [a, b] = t.s.players;
   assert.deepEqual([r.top.best.pid, r.top.pot.pid, r.top.beat.pid, r.top.draw], [b.id, b.id, a.id, null]);
-  assert.equal(Object.keys(doc.players).length, 3); assert.equal(r.top.beat.rows.length, 2);
+  assert.equal(Object.keys(doc.players).length, 3); assert.equal(r.top.beat.rows.length, 2); assert.equal(r.at, 1);
   assert.ok(!JSON.stringify(r).includes('7c 2d')); assert.ok(!JSON.stringify(r).includes(a.token + '"'));
 });
 

@@ -1,5 +1,6 @@
 // กติกา Texas Hold'em (No-Limit) ล้วนๆ ไม่ยุ่งกับหน้าจอหรือเน็ตเวิร์ก
 // state ทั้งหมดเป็น JSON ธรรมดา จึงเซฟ/โหลดได้ทันที
+import { GHOSTS } from './ghosts.js';
 
 export const MAX_SEATS = 10;
 const SUITS = 'shdc';
@@ -316,7 +317,7 @@ export class Table {
     const { cfg } = this.s;
     return {
       stack: cfg.stack, bought: cfg.stack, sitOut: false, leaving: false, timeouts: 0, bank: cfg.bankSec * 1000,
-      place: null, out: null, keepTill: null, head: cfg.bounty || 0, won: 0, kos: 0, buys: 0, tops: 0, addon: null, noRebuy: false, ...this.blankHand(), // out = ลำดับที่ตกรอบ, buys = ซื้อใหม่ตอนชิปหมดกี่ครั้ง, tops = เติมชิปกี่ครั้ง (cash)
+      place: null, out: null, keepTill: null, head: cfg.bounty || 0, won: 0, kos: 0, buys: 0, tops: 0, addon: null, noRebuy: false, boo: null, ...this.blankHand(), // out = ลำดับที่ตกรอบ, boo = ชื่อผีลำดับที่, buys = ซื้อใหม่ตอนชิปหมดกี่ครั้ง, tops = เติมชิปกี่ครั้ง (cash)
     };
   }
 
@@ -488,7 +489,7 @@ export class Table {
   reenter(p) {
     if (!this.canReenter(p)) return false;
     const { stack } = this.s.cfg;
-    Object.assign(p, { stack, out: null, head: this.s.cfg.bounty, noRebuy: false, sitOut: false, timeouts: 0, allIn: false });
+    Object.assign(p, { stack, out: null, head: this.s.cfg.bounty, noRebuy: false, boo: null, sitOut: false, timeouts: 0, allIn: false });
     p.bought += stack; p.buys++;
     this.log(`${p.name} ซื้อใหม่ ${stack} (ครั้งที่ ${p.buys})`);
     this.rank();
@@ -1071,6 +1072,8 @@ export class Table {
         const k = this.payKnockout(p, last[p.id] || []);
         if (k) kos.push(k);
         p.out = ++s.outNo; p.noRebuy = false; p.keepTill = now + SEAT_MS;
+        const free = GHOSTS.map((_, i) => i).filter(i => !s.players.some(x => x.boo === i));
+        p.boo = free.length ? free[randomInt(free.length)] : randomInt(GHOSTS.length);
       }
       if (kos.length) s.result.kos = kos;
       if (out.length) s.result.out = out.map(p => ({ id: p.id, by: (last[p.id] || []).map(w => w.id), again: this.canReenter(p) }));
@@ -1139,11 +1142,11 @@ export class Table {
       bombNext: s.bombNext, bombIn: !this.cash ? null : s.bombNext ? 1 : s.cfg.bombEvery ? s.cfg.bombEvery - s.handNo % s.cfg.bombEvery : null,
       rake: s.rake, result: s.result, recap: !!s.recap, shuffled: s.handNo > 0 && s.shuffled === s.handNo, log: s.log.slice(-15), opts: me && s.turn === me.id ? this.options(me) : null,
       players: s.players.map(p => p.seat == null ? { // ไม่ได้นั่งอยู่: ส่งเท่าที่ใช้ในหน้าสรุป
-        id: p.id, name: p.name, seat: null, conn: p.conn, stack: p.stack, total: 0, bought: p.bought, place: p.place, buys: p.buys, ...(this.cash && { tops: p.tops }), addon: p.addon, noRebuy: p.noRebuy, cards: [], ...bonus(p),
+        id: p.id, name: p.name, seat: null, conn: p.conn, stack: p.stack, total: 0, bought: p.bought, place: p.place, buys: p.buys, ...(this.cash && { tops: p.tops }), addon: p.addon, noRebuy: p.noRebuy, boo: p.boo, cards: [], ...bonus(p),
       } : ({
         id: p.id, name: p.name, seat: p.seat, conn: p.conn, stack: p.stack, bought: p.bought, sitOut: p.sitOut,
         place: p.place, inHand: p.inHand, folded: p.folded, allIn: p.allIn, bet: p.bet, total: p.total, last: p.last, show: p.show,
-        acted: p.acted, bank: p.bank, straddle: p.straddle, buys: p.buys, ...(this.cash && { tops: p.tops }), addon: p.addon, noRebuy: p.noRebuy, ...bonus(p),
+        acted: p.acted, bank: p.bank, straddle: p.straddle, buys: p.buys, ...(this.cash && { tops: p.tops }), addon: p.addon, noRebuy: p.noRebuy, ...(p.out != null && { boo: p.boo }), ...bonus(p),
         ...(p === me && { pick: this.picked(p) }), // คนอื่นไม่รู้ว่าเลือกอะไรไว้จนกว่าจะจบมือ
         cards: p === me || p.show ? p.cards : p.cards.map((c, i) => s.street === 'end' && this.picked(p)[i] ? c : null),
       })),

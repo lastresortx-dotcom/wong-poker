@@ -272,6 +272,7 @@ details > summary { cursor: pointer; font-weight: 600; padding: 6px 0; }
 .gone td { opacity: .5; }
 .rest td { text-align: center !important; font-size: .88rem; font-weight: 600; }
 
+#stat .left { padding: 0 8px; border-radius: 6px; background: var(--gold); color: #231a12; }
 #stat { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 0 14px; font-size: calc(.82rem * var(--zt)); line-height: 1.35; font-variant-numeric: tabular-nums; }
 .mine td { background: color-mix(in srgb, var(--call) 45%, transparent); }
 
@@ -338,6 +339,7 @@ details > summary { cursor: pointer; font-weight: 600; padding: 6px 0; }
 .nicks li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 10px; padding: 6px 4px; border-bottom: 1px solid var(--line); }
 .nicks li span { text-align: right; overflow-wrap: anywhere; }
 .nicks li small { grid-column: 1 / -1; }
+.shot { display: block; width: 100%; height: auto; border-radius: 10px; }
 
 /* มือย้อนหลัง */
 .past { border-bottom: 1px solid var(--line); }
@@ -366,13 +368,37 @@ details > summary { cursor: pointer; font-weight: 600; padding: 6px 0; }
 .emoji { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
 .emoji .btn { padding: 0; font-size: 1.5rem; }
 .phrases { display: flex; flex-wrap: wrap; gap: 6px; }
-.bubble { --bx: -50%; --by: calc(-100% - 10px); position: absolute; z-index: 3; left: var(--px); top: var(--py); transform: translate(var(--bx), var(--by)); width: max-content; max-width: 170px; padding: 4px 12px; border-radius: 14px; background: #fff; color: #1d1712; font-weight: 600; font-size: .9rem; line-height: 1.35; text-align: center; overflow-wrap: anywhere; box-shadow: 0 2px 10px #0007; pointer-events: none; animation: pop .18s ease-out; }
-.bubble.big { font-size: 2.1rem; padding: 2px 8px; line-height: 1.25; }
-.bubble.left { --bx: -38px; }
-.bubble.right { --bx: calc(-100% + 38px); }
-.bubble.mine { --by: calc(-100% - 64px); }
+/* ข้างป้าย: อีโมจิหรือ 💬 เกาะมุมล่างด้านนอก ไม่ทับไพ่ */
+.bubble { --bx: calc(var(--sw) / -2 + 14px); --by: 30px; position: absolute; z-index: 3; left: var(--px); top: var(--py); translate: calc(var(--bx) - 50%) calc(var(--by) - 50%); font-size: 1.9rem; line-height: 1; filter: drop-shadow(0 1px 3px #000a); pointer-events: none; animation: pop .25s cubic-bezier(.2, 1.6, .4, 1); }
+.bubble.dots { --bx: calc(var(--sw) / -2 + 7px); font-size: 1.35rem; }
+.bubble.right { --bx: calc(var(--sw) / 2 - 14px); }
+.bubble.right.dots { --bx: calc(var(--sw) / 2 - 7px); }
+.bubble.mine { --bx: calc(var(--sw) / 2 + 24px); --by: -14px; }
+.bubble.boo { --bx: 26px; --by: -16px; }
+.bubble.boo.right { --bx: -26px; }
+.bubble.boo.mine { --bx: 38px; --by: -20px; }
+/* ข้อความ: มุมบนซ้ายขวาของโต๊ะ ข้างที่นั่งบนสุด */
+.says { position: absolute; z-index: 3; top: -4px; width: max-content; max-width: calc(50% - var(--sw) / 2 - 12px); padding: 3px 9px 4px; border-radius: 11px; background: #fff; color: #1d1712; font-size: .84rem; line-height: 1.3; font-weight: 600; overflow-wrap: anywhere; box-shadow: 0 2px 10px #0007; pointer-events: none; animation: pop .18s ease-out; }
+.says { --ln: 4; }
+.says span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: var(--ln); max-height: calc(var(--ln) * 1.3em); overflow: hidden; }
+.says b { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; color: #a81c4b; font-weight: 700; }
+.says.left { left: 6px; }
+.says.right { right: 6px; }
+
+/* คนตกรอบ: ผีลอยอยู่นอกขอบโต๊ะ */
+.ghost { --gs: 34px; --gh: calc(var(--gs) * 1.15 + 40px); --halo: var(--mat); position: absolute; left: clamp(29px, var(--px), 100% - 29px); top: clamp(var(--gh) / 2, var(--py), 100% - var(--gh) / 2); translate: -50% -50%; width: 54px; height: var(--gh); display: grid; grid-auto-rows: max-content; justify-items: center; text-shadow: 0 0 2px var(--halo), 0 0 3px var(--halo), 0 0 5px var(--halo); line-height: 1.15; text-align: center; transition: left 1.2s ease-in-out, top 1.2s ease-in-out; animation: rise .9s ease-out backwards; }
+.ghost.me { --gs: 46px; width: 90px; }
+.ghost span { width: var(--gs); animation: float 7s ease-in-out infinite; }
+.ghost svg { display: block; width: 100%; opacity: .88; filter: drop-shadow(0 2px 5px #0006); overflow: visible; }
+.ghost b { margin-top: 3px; font-size: .68rem; font-weight: 700; overflow-wrap: anywhere; text-wrap: balance; }
+.ghost small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .62rem; opacity: .8; }
+.ghost.me { --halo: var(--felt); color: var(--onfelt); }
+.ghost.me b { font-size: .86rem; }
+.ghost.me small { font-size: .74rem; }
+@keyframes float { 0%, to { transform: translate(0, 1px) rotate(-5deg); } 25% { transform: translate(4px, -4px) rotate(3deg); } 50% { transform: translate(0, -7px) rotate(6deg); } 75% { transform: translate(-4px, -3px) rotate(-3deg); } }
+@keyframes rise { from { opacity: 0; scale: .3; } }
 @keyframes pop { from { opacity: 0; scale: .7; } }
-.no-anim .bubble { animation: none; }
+.no-anim :is(.bubble, .says, .ghost, .ghost span) { animation: none; transition: none; }
 
 /* ตั้งค่า */
 .swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 10px; }
@@ -397,6 +423,10 @@ details > summary { cursor: pointer; font-weight: 600; padding: 6px 0; }
 :where(.wide) #table { max-width: min(1120px, 190dvh); --cw: clamp(38px, 8dvh, 66px); --sw: 116px; --c: 20px; }
 :where(.wide) #felt { inset: 13% 7%; border-radius: 400px; border-width: 12px; }
 :where(.wide) #seats > *, :where(.wide) .bubble { left: var(--lx); top: var(--ly); }
+:where(.wide) .ghost { --gs: 42px; width: 64px; }
+.wide .ghost { left: clamp(33px, var(--lx), 100% - 33px); top: clamp(var(--gh) / 2, var(--ly), 100% - var(--gh) / 2); }
+:where(.wide) .ghost.me { --gs: 58px; width: 110px; }
+.wide .says { max-width: min(260px, 26% - var(--sw) / 2 - 12px); }
 :where(.wide) .twice #center { --cw: clamp(34px, 6.6dvh, 54px); }
 :where(.wide) #center { top: 48%; }
 .wide #pile { position: static; transform: none; height: 0; display: flex; align-items: flex-end; align-self: flex-end; margin-bottom: 5px; }
@@ -412,7 +442,7 @@ details > summary { cursor: pointer; font-weight: 600; padding: 6px 0; }
   #bar { min-height: 180px; padding-top: 6px; gap: 5px; }
   .acts .btn { min-height: 48px; }
 }
-@media (prefers-reduced-motion: reduce) { .card.new, #center .card.new, #center .card.new::after, .bubble, .card-in { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .card.new, #center .card.new, #center .card.new::after, .bubble, .says, .ghost, .ghost span, .card-in { animation: none; } }
 
 /* มือถือแนวนอน: ย้ายปุ่มไปด้านขวา */
 @media (max-height: 500px) and (min-width: 560px) {
@@ -448,6 +478,9 @@ details > summary { cursor: pointer; font-weight: 600; padding: 6px 0; }
   .muck { font-size: .68rem; line-height: 1.35; margin-bottom: 2px; padding: 0 5px; }
   #bank { font-size: .72rem; }
   .seat { --d: 25px; --f: 27px; }
+  .ghost { --gs: 28px; }
+  .ghost.me { --gs: 38px; }
+  .says { font-size: .72rem; padding: 2px 7px 3px; }
   .medal { width: 14px; height: 14px; font-size: .62rem; margin-right: 2px; }
   .dealer { font-size: .9rem; }
   .mine-info { top: -1px; gap: 2px; }
@@ -458,7 +491,6 @@ details > summary { cursor: pointer; font-weight: 600; padding: 6px 0; }
   .twice #center { --cw: 27px; line-height: 1.15; translate: 0 1px; }
   .twice #pot { display: none; }
   .twice #say { font-size: .78rem; max-width: 300px; }
-  .bubble.mine { --by: calc(-100% - 40px); }
 }
 
 /* มือถือจอเตี้ยแนวตั้ง: ย่อที่นั่งให้ 10 คนไม่บังกัน */
@@ -491,5 +523,7 @@ details > summary { cursor: pointer; font-weight: 600; padding: 6px 0; }
 }
 th { white-space: nowrap; }
 #bankNote { display: inline-block; white-space: pre; }
+@media (max-height: 700px) { :where(:root:not(.wide)) .says { --ln: 3; font-size: .78rem; } }
+@media (max-height: 600px) and (orientation: portrait) { .ghost:not(.me) { --gs: 26px; --gh: 32px; } .ghost:not(.me) :is(b, small) { display: none; } }
 @media (max-height: 600px) and (orientation: portrait) { .seat.me:not(.win) .under { display: none; } } /* จอเล็กมาก ป้ายเราจะล้นลงแถบล่าง */
 @media (max-width: 340px) { :root:not(.wide) #potText span { display: block; font-size: .8rem; line-height: 1.1; } }

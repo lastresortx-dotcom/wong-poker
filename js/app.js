@@ -5,6 +5,7 @@ import * as cloud from './cloud.js';
 import { accountUI } from './account.js';
 import { rankUI } from './rank.js';
 import { recapUI } from './recap.js';
+import { GHOSTS } from './ghosts.js';
 import { prefs, setPref, applyPrefs, canTall, THEMES, DIGITS, GROUPS, play, buzz, soundsFor, awardAt } from './prefs.js';
 
 const $ = id => document.getElementById(id);
@@ -374,7 +375,7 @@ function enter(code, name, host) {
   $('home').hidden = true; $('room').hidden = false;
   closeScene(); onChat([]); faces.clear();
   view = null; barKey = null; plan = null; autoTurn = 0; seen = { hand: 0, board: 0, board2: 0 };
-  for (const id of ['seats', 'board', 'board2', 'potText', 'say', 'bar', 'bubbles', 'fly']) $(id).replaceChildren();
+  for (const id of ['seats', 'ghosts', 'board', 'board2', 'potText', 'say', 'bar', 'bubbles', 'fly']) $(id).replaceChildren();
   clearPot(); setPile(0);
   $('info').textContent = `ห้อง ${code}`;
   const opts = { code, token, name, onView, onStatus, onSay, onHistory, onSeason, onRecap, onChat, onFace, face: myFace() };
@@ -416,6 +417,7 @@ function onStatus(s) {
 // ตำแหน่ง % ของช่อง 0-5 (0 = เรา) ช่อง 6-9 สะท้อนซ้ายขวา: [แนวตั้ง x,y, แนวนอน x,y]
 const SEAT = [[50, 89, 50, 86], [13, 81, 26, 86], [12, 61.5, 8, 65], [12, 42, 8, 34], [13, 22.5, 26, 14], [50, 12, 50, 13]];
 const BET = [[56, 70, 53, 66], [30, 78, 30, 67], [31, 62, 20, 60], [31, 38, 20, 38], [31, 27, 30, 33], [56, 24.5, 53, 28.5]];
+const GHOST = [[50, 90, 50, 89], [7, 81, 26, 96], [7, 63, 3.5, 66], [7, 43, 3.5, 35], [7, 24, 26, 4], [50, 4, 50, 4]]; // นอกขอบโต๊ะ
 const up = slot => slot > 5 ? 10 - slot : slot; // 0 = ล่างสุด 5 = บนสุด
 function pos(list, slot) {
   const m = slot > 5, [a, b, c, d] = list[up(slot)];
@@ -600,7 +602,7 @@ function render() {
   drawInfo();
 
   // ที่นั่ง
-  const nodes = [], bets = [], winners = new Map((v.street === 'end' && v.result?.wins || []).map(w => [w.id, w]));
+  const nodes = [], bets = [], gone = [], winners = new Map((v.street === 'end' && v.result?.wins || []).map(w => [w.id, w]));
   const runs = v.street === 'end' && v.result ? v.result.runs || [v.result.wins] : [], bounty = v.street === 'end' ? v.result?.bounty : null;
   const marker = ws => { const hits = new Set(ws.flatMap(w => w.cards)); return c => hits.size && c ? (hits.has(c) ? 'hit' : 'dim') : ''; };
   const mark = marker(runs.flat());
@@ -608,7 +610,9 @@ function render() {
   const canSit = v.canSeat && my?.seat == null && (v.cfg.mode === 'cash' || v.phase === 'lobby' || !my);
   for (let seat = 0; seat < MAX_SEATS; seat++) {
     const slot = (seat - offset + MAX_SEATS) % MAX_SEATS, p = v.players.find(x => x.seat === seat);
+    if (p && haunts(v, p)) { gone.push({ p, slot }); continue; }
     if (!p) {
+      if (!canSit && v.cfg.mode !== 'cash' && v.phase !== 'lobby') continue; // ทัวร์ปิดรับแล้ว ไม่ต้องมีวงที่ว่างให้รก
       nodes.push(h('button', {
         class: 'seat empty', style: pos(SEAT, slot), disabled: !canSit, 'aria-label': canSit ? 'นั่งเล่น ระบบสุ่มที่ให้' : 'ที่ว่าง',
         onclick: () => net.do({ t: 'sit' }),
@@ -641,6 +645,7 @@ function render() {
         buys > 1 && !win && h('span', { class: 'buys', title: `ซื้อไป ${buys} ครั้ง รวม ${fmt(p.bought)} ชิป` }, `ซื้อ ${buys}`))));
     if (p.bet) bets[up(slot) * 2 + (slot > 5)] = h('div', { 'data-bet': p.id, class: 'bet' + (slot % 5 ? '' : ' side') + (p === my ? ' own' : '') + (placed.has(p.id) ? ' new' : ''), style: pos(BET, slot) }, pile(chipsIn(p.bet, BET_CHIPS), BET_HIGH), amt(p.bet));
   }
+  drawGhosts(gone);
   $('seats').replaceChildren(...nodes, ...bets.filter(Boolean)); // แถวบนทับกองชิปของแถวล่าง ยอดจึงอ่านออกเสมอ
 
   // กลางโต๊ะ
@@ -661,6 +666,38 @@ function render() {
 
   drawBar();
   tickClock();
+}
+
+// ---------- คนตกรอบกลายเป็นผี ----------
+
+// ตกรอบทัวร์แล้วและไม่มีไพ่ในมือที่กำลังดูผลอยู่
+const haunts = (v, p) => p.place > 1 && (!v.street || !p.inHand || (v.street === 'end' && !!(v.rest || v.deal || v.waitLeft != null)));
+const ghostName = p => GHOSTS[p.boo ?? p.place % GHOSTS.length]; // [ชื่อผี, ผวนกลับ]
+const EYES = '<ellipse cx="14.5" cy="18" rx="2.5" ry="3.3"/><ellipse cx="25.5" cy="18" rx="2.5" ry="3.3"/><g fill="#fff"><circle cx="15.4" cy="16.7" r=".95"/><circle cx="26.4" cy="16.7" r=".95"/></g>';
+const MOODS = [
+  EYES + '<path d="M17 24q3 3.2 6 0" fill="none" stroke="#2b3040" stroke-width="1.6" stroke-linecap="round"/>',
+  EYES + '<ellipse cx="20" cy="25.4" rx="2.3" ry="2.9"/><path d="M18.4 26.4q1.6-1.5 3.2 0a2 2 0 0 1-3.2 0" fill="#ff8fa3"/>',
+  '<g fill="none" stroke="#2b3040" stroke-width="1.8" stroke-linecap="round"><path d="M12 18.6q2.5-3.4 5 0M23 18.6q2.5-3.4 5 0M17 23.6q3 3.6 6 0"/></g>',
+].map(face => `<svg viewBox="0 0 40 46" aria-hidden="true"><path d="M6 27c-3-.6-4.6 1.5-3.6 4 .8 1.8 2.6 1.6 3.6.6M34 27c3-.6 4.6 1.5 3.6 4-.8 1.8-2.6 1.6-3.6.6" fill="#fff" stroke="#98a2b8"/><path d="M6 42V19a14 14 0 0 1 28 0v23q-2.3 3-4.7 0t-4.7 0-4.6 0-4.7 0-4.6 0-4.7 0z" fill="#fff" stroke="#98a2b8"/><g fill="#ffb3c1"><ellipse cx="10.6" cy="23.4" rx="2.3" ry="1.5"/><ellipse cx="29.4" cy="23.4" rx="2.3" ry="1.5"/></g><g fill="#2b3040">${face}</g></svg>`);
+// ใช้ element เดิมจนกว่าจะซื้อใหม่หรือเริ่มรอบใหม่ จะได้ลอยต่อเนื่องไม่กระตุกทุกครั้งที่วาดโต๊ะ
+function drawGhosts(list) {
+  const box = $('ghosts'), old = new Map([...box.children].map(e => [e.dataset.id, e]));
+  for (const { p, slot } of list) {
+    let el = old.get(String(p.id));
+    old.delete(String(p.id));
+    if (!el) {
+      const n = [...String(p.id)].reduce((a, c) => a + c.charCodeAt(), 0), body = h('span', { style: { 'animation-delay': -(n % 7) * .9 + 's' } });
+      body.innerHTML = MOODS[n % MOODS.length]; // ข้อความคงที่ในไฟล์นี้ ไม่มีอะไรจากผู้เล่น
+      box.append(el = h('div', { 'data-id': p.id }, body, h('b'), h('small')));
+    }
+    el.className = 'ghost' + (p.id === view.me ? ' me' : '');
+    for (const [k, x] of Object.entries(pos(GHOST, slot))) el.style.setProperty(k, x);
+    const [boo, back] = ghostName(p);
+    el.children[1].textContent = boo;
+    el.children[2].textContent = p.name;
+    el.title = `${boo} (${back}) · ${p.name} ${view.rebuyOpen ? 'ชิปหมด' : `จบอันดับ ${p.place}`}`;
+  }
+  for (const el of old.values()) el.remove();
 }
 
 // เหรียญ 1-3 ของคนชิปมากสุด เสมอกันได้เลขเดียวกัน คนที่ชิปน้อยสุดไม่ได้ (ตอนเริ่มเท่ากันหมดจึงยังไม่มีใครได้)
@@ -754,11 +791,11 @@ function drawStat() {
   const avg = Math.round((v.players.reduce((a, p) => a + chips(p), 0) + (v.street && v.street !== 'end' ? v.pot - v.players.reduce((a, p) => a + p.total, 0) : 0)) / live.length);
   const paid = v.money?.prizes.length, left = live.length - paid;
   $('stat').replaceChildren(...[
-    mine > 0 && ['อันดับชิป', `${1 + live.filter(p => chips(p) > mine).length}/${live.length}`],
     ['เหลือ', `${live.length}/${v.players.length} คน`],
+    mine > 0 && ['อันดับชิป', `${1 + live.filter(p => chips(p) > mine).length}/${live.length}`],
     ['เฉลี่ย', prefs.showBB ? amt(avg) : `${fmt(avg)} (${Math.round(avg / v.bb)} BB)`],
     paid && (!v.money.closed ? ['กองรางวัล', fmt(v.money.pool)] : left > 0 ? ['ถึงเงินอีก', `${left} คน`] : ['ติดเงินแล้ว', `ต่ำสุด ${fmt(v.money.prizes[live.length - 1])}`]),
-  ].filter(Boolean).map(([k, x]) => h('span', {}, k + ' ', h('b', {}, x))));
+  ].filter(Boolean).map(([k, x], i) => h('span', { class: i ? '' : 'left' }, k + ' ', h('b', {}, x))));
 }
 
 // ---------- ฉากตกรอบและแชมป์ ----------
@@ -786,7 +823,7 @@ function scenes(prev, v) {
       const p = v.players.find(x => x.id === o.id), k = kos?.find(x => x.id === o.id);
       const won = k && (v.cfg.bountyMode === 'mystery' ? `เปิดซองได้ ${fmt(k.total)}` : `ค่าหัว ${fmt(k.by.reduce((a, b) => a + b.cash, 0))}`);
       return h('p', {}, h('b', {}, o.by.map(name).join(' และ ')), ' น็อก ', h('b', {}, p.name),
-        h('small', {}, [o.again ? 'ยังซื้อใหม่ได้' : `จบอันดับ ${p.place}`, p.prize > 0 && `ได้รางวัล ${fmt(p.prize)}`, won].filter(Boolean).join(' · ')));
+        h('small', {}, [o.again ? 'ยังซื้อใหม่ได้' : `จบอันดับ ${p.place}`, p.prize > 0 && `ได้รางวัล ${fmt(p.prize)}`, won].filter(Boolean).join(' · ')), !o.again && h('small', {}, `กลายเป็น${ghostName(p)[0]}`));
     }));
   }, awardAt(v) + 1700);
 }
@@ -1129,12 +1166,18 @@ function onSay(id, text) {
     if (id !== view.me) unread++;
     drawChat();
   }
-  if (!prefs.emotes || p?.seat == null) return;
-  const slot = (p.seat - (me()?.seat ?? 0) + MAX_SEATS) % MAX_SEATS, big = /^\p{Extended_Pictographic}/u.test(text) && [...text].length < 4;
-  const el = h('div', { class: ['bubble', big && 'big', slot === 0 ? 'mine' : slot === 5 ? '' : slot < 5 ? 'left' : 'right'].filter(Boolean).join(' '), style: pos(SEAT, slot), 'data-id': id }, text);
-  $('bubbles').querySelector(`[data-id="${id}"]`)?.remove();
-  $('bubbles').append(el);
-  setTimeout(() => el.remove(), big ? 4500 : 8000);
+  if (!prefs.emotes || !p) return;
+  const slot = p.seat == null ? -1 : (p.seat - (me()?.seat ?? 0) + MAX_SEATS) % MAX_SEATS, ghost = haunts(view, p), big = /^\p{Extended_Pictographic}/u.test(text) && [...text].length < 4;
+  const box = $('bubbles'), put = el => { box.append(el); setTimeout(() => el.remove(), big ? 4500 : 8000); };
+  for (const el of box.querySelectorAll(`.bubble[data-id="${id}"]`)) el.remove();
+  // ข้างป้ายมีแค่อีโมจิหรือ 💬 ตัวข้อความไปอยู่มุมบนซ้ายขวาที่ไม่มีไพ่ใคร
+  if (slot >= 0) put(h('div', { class: ['bubble', !big && 'dots', ghost && 'boo', slot === 0 ? 'mine' : slot > 5 && 'right'].filter(Boolean).join(' '), style: pos(ghost ? GHOST : SEAT, slot), 'data-id': id, 'aria-hidden': !big && 'true' }, big ? text : '💬'));
+  if (!big || slot < 0) {
+    const at = side => box.querySelector('.says.' + side), near = slot > 5 ? ['right', 'left'] : ['left', 'right'];
+    const side = near.find(s => at(s)?.dataset.id === String(id)) || near.find(s => !at(s)) || near.sort((a, b) => at(a).dataset.at - at(b).dataset.at)[0]; // เต็มทั้งสองมุมก็แทนอันเก่ากว่า
+    at(side)?.remove();
+    put(h('div', { class: 'says ' + side, 'data-id': id, 'data-at': performance.now() }, h('span', {}, h('b', {}, (p.place > 1 ? '👻 ' : '') + p.name), ' ', text)));
+  }
   play('say');
 }
 

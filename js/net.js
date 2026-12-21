@@ -166,7 +166,7 @@ export class Host {
     if (!g) return;
     s.reel = null;
     const accounts = Object.fromEntries(s.players.map(p => [p.token, { pid: p.id, name: p.name }]));
-    try { s.recap = recapOf(gameDoc(g, this.table, { room: '', host: '', done: true, now: 0, accounts })); } catch (e) { s.recap = null; console.error(e); }
+    try { s.recap = recapOf(gameDoc(g, this.table, { room: '', host: '', done: true, now: Date.now(), accounts })); } catch (e) { s.recap = null; console.error(e); }
   }
 
   upload(done) {

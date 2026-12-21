@@ -1,5 +1,6 @@
 // ไฮไลต์หลังจบทัวร์: มือเด่นอย่างละหนึ่งมือ และฉายาของแต่ละคน คิดบนเครื่องเจ้าห้อง แล้วส่งให้ดูทั้งโต๊ะ
 import { bb, num } from './rank.js';
+import { pictureDialog } from './picture.js';
 
 // ---------- คิดตัวเลข (ไม่ยุ่งกับหน้าจอ) ----------
 
@@ -33,7 +34,8 @@ export function nicknames(doc) {
 
 // doc = ผลจาก gameDoc
 export const recapOf = doc => ({
-  entries: doc.entries, hands: doc.hands, nicks: nicknames(doc),
+  at: doc.end, entries: doc.entries, hands: doc.hands, nicks: nicknames(doc),
+  podium: Object.values(doc.players).filter(p => p.place <= 3).sort((a, b) => a.place - b.place).map(p => ({ name: p.name, place: p.place, ...(doc.prizes && { get: p.prize + p.won }) })),
   top: Object.fromEntries(Object.entries(doc.top).map(([k, l]) => [k, l[0] || null])),
 });
 
@@ -56,9 +58,30 @@ export function recapUI({ h, tiny, signed, openDialog, myId }) {
       h('span', {}, r.name, r.hand && h('small', {}, r.hand)), h('span', {}, cards(r.cards)), signed(Math.round(r.net / 100))))),
     h('small', {}, `มือ #${x.no} · ได้เสียเป็น BB${key === 'pot' ? '' : ` · pot ${bb(x.pot)}`}`));
 
+  // ข้อมูลชุดเดียวกับหน้าจอ จัดให้พอดีรูป (มือละไม่เกิน 3 คน เจ้าของเรื่องต้องอยู่ด้วย)
+  const forPicture = r => ({
+    sub: [r.at && new Date(r.at).toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: 'numeric' }), `${num(r.entries)} คน`, `เล่นไป ${num(r.hands)} มือ`].filter(Boolean).join(' · '),
+    podium: (r.podium || []).map(p => ({ ...p, get: p.get > 0 ? num(p.get) : '' })),
+    moments: KINDS.filter(([k]) => r.top[k]).map(([key, title, big, more]) => {
+      const x = r.top[key], rows = [...x.rows].sort((a, b) => b.net - a.net), three = rows.slice(0, 3), star = rows.find(p => p.pid === x.pid);
+      if (star && !three.includes(star)) three[2] = star;
+      return { title, big: big(x), name: x.name, more: more?.(x) || '', board: x.board ? x.board.split(' ').filter(Boolean) : [], foot: `มือ #${x.no} · ได้เสียเป็น BB${key === 'pot' ? '' : ` · pot ${bb(x.pot)}`}`,
+        rows: three.map(p => ({ name: p.name, hand: p.hand || '', cards: p.cards.split(' ').filter(Boolean), net: Math.round(p.net / 100), star: p.pid === x.pid && key !== 'pot' })) };
+    }),
+    nicks: r.nicks, foot: location.host + location.pathname.replace(/\/$/, ''),
+  });
+  const saveBtn = r => {
+    const b = h('button', { class: 'btn primary wide', onclick: async () => {
+      b.disabled = true; b.textContent = 'กำลังทำรูป…';
+      try { await pictureDialog({ h, openDialog }, forPicture(r), `final-table-${new Date(r.at || Date.now()).toLocaleDateString('sv')}.png`); }
+      catch (e) { console.error(e); b.disabled = false; b.textContent = 'ทำรูปไม่ได้ ลองอีกครั้ง'; }
+    } }, 'บันทึกเป็นรูป');
+    return b;
+  };
+
   return r => {
     const got = KINDS.filter(([k]) => r.top[k]), none = KINDS.filter(([k]) => !r.top[k]).map(k => k[1]);
-    openDialog(h('h2', {}, 'ไฮไลต์ของทัวร์'), h('p', { class: 'hint' }, `${num(r.entries)} คน เล่นไป ${num(r.hands)} มือ`),
+    openDialog(h('h2', {}, 'ไฮไลต์ของทัวร์'), h('p', { class: 'hint' }, `${num(r.entries)} คน เล่นไป ${num(r.hands)} มือ`), saveBtn(r),
       ...got.map(k => hand(k, r.top[k[0]])),
       none.length > 0 && h('p', { class: 'hint' }, `ทัวร์นี้ไม่มี: ${none.join(', ')}`),
       r.nicks.length > 0 && h('section', { class: 'nicks' }, h('h3', {}, 'ฉายาประจำทัวร์'),
