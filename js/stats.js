@@ -46,10 +46,16 @@ export function fastScore(cards) {
 
 const rest = used => { const u = new Set(used), d = []; for (let c = 0; c < 52; c++) if (!u.has(c)) d.push(c); return d; };
 
-// ส่วนแบ่งที่แต่ละมือควรได้ เหลือไพ่ไม่เกิน 2 ใบนับครบทุกแบบ ก่อน flop สุ่มเอา
-export function equity(holes, board, dead = []) {
+// ส่วนแบ่งที่แต่ละมือควรได้ เหลือไพ่ไม่เกิน 2 ใบนับครบทุกแบบ ก่อน flop สุ่มเอา (ลำดับสุ่มตายตัว ทุกเครื่องจึงได้เลขเดียวกัน)
+export function equity(holes, board, dead = [], tries = 4000) {
   const share = holes.map(() => 0), deck = rest([...holes.flat(), ...board, ...dead]), need = 5 - board.length;
-  let n = 0;
+  let n = 0, seed = 1;
+  const random = () => { // mulberry32
+    seed = seed + 0x6d2b79f5 | 0;
+    let x = Math.imul(seed ^ seed >>> 15, 1 | seed);
+    x = x + Math.imul(x ^ x >>> 7, 61 | x) ^ x;
+    return ((x ^ x >>> 14) >>> 0) / 2 ** 32;
+  };
   const count = add => {
     const full = [...board, ...add], v = holes.map(x => fastScore([...x, ...full])), m = Math.max(...v), k = v.filter(x => x === m).length;
     v.forEach((x, i) => { if (x === m) share[i] += 1 / k; });
@@ -58,11 +64,22 @@ export function equity(holes, board, dead = []) {
   if (need <= 0) count([]);
   else if (need === 1) for (const a of deck) count([a]);
   else if (need === 2) { for (let i = 0; i < deck.length; i++) for (let j = i + 1; j < deck.length; j++) count([deck[i], deck[j]]); }
-  else for (let t = 0; t < 4000; t++) {
-    for (let i = 0; i < need; i++) { const j = i + Math.floor(Math.random() * (deck.length - i)); [deck[i], deck[j]] = [deck[j], deck[i]]; }
+  else for (let t = 0; t < tries; t++) {
+    for (let i = 0; i < need; i++) { const j = i + Math.floor(random() * (deck.length - i)); [deck[i], deck[j]] = [deck[j], deck[i]]; }
     count(deck.slice(0, need));
   }
   return share.map(x => x / n);
+}
+
+// โอกาสชนะที่โชว์บนโต๊ะ มีเมื่อทุกคนที่ยังลุ้นเปิดไพ่แล้ว คิดจากไพ่ที่ทุกจอเห็นเท่านั้น (ไม่รู้ไพ่ของคนที่ fold)
+// ได้ { id: [ส่วนแบ่ง] } ถ้าเปิดสองรอบและสองกระดานต่างกันแล้วจะมีสองค่า
+export function tableOdds({ street, players, board, board2 }) {
+  const live = players.filter(p => p.inHand && !p.folded);
+  if (!street || live.length < 2 || !live.every(p => p.show && p.cards.length === 2 && p.cards.every(Boolean))) return null;
+  const holes = live.map(p => p.cards.map(toInt)), a = board.map(toInt), b = (board2 || []).map(toInt);
+  const runs = [equity(holes, a, b.filter(c => !a.includes(c)), 12000)];
+  if (board2 && b.join() !== a.join()) runs.push(equity(holes, b, a.filter(c => !b.includes(c)), 12000));
+  return Object.fromEntries(live.map((p, i) => [p.id, runs.map(r => r[i])]));
 }
 
 // จำนวนไพ่ใบถัดไปที่ทำให้มือที่ i ขึ้นนำคนเดียว

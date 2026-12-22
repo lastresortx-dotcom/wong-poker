@@ -5,6 +5,7 @@ import * as cloud from './cloud.js';
 import { accountUI } from './account.js';
 import { rankUI } from './rank.js';
 import { recapUI } from './recap.js';
+import { tableOdds } from './stats.js';
 import { GHOSTS } from './ghosts.js';
 import { prefs, setPref, applyPrefs, canTall, THEMES, DIGITS, GROUPS, play, buzz, soundsFor, awardAt } from './prefs.js';
 
@@ -630,6 +631,25 @@ function pickRow(my) {
     my.cards.map((c, i) => h('button', { class: 'btn small' + (my.pick[i] ? ' on' : ''), 'aria-pressed': String(my.pick[i]), 'aria-label': pickLabel(my, i), disabled: end && my.pick[i], onclick: () => pick(i) }, tiny(c), my.pick[i] && ' ' + EYE)));
 }
 
+// โอกาสชนะของแต่ละคน ตัวเลขเปลี่ยนหลังไพ่กลางพลิกเสร็จ ไม่งั้นรู้ผลก่อนเห็นไพ่
+let odds = {};
+function oddsFor(v) {
+  const n = v.board.length + (v.board2?.length || 0), key = `${v.handNo}/${[...v.board, ...(v.board2 || [])]}`;
+  if (key !== odds.key || !odds.list) {
+    const list = prefs.odds ? tableOdds(v) : null;
+    if (!list) return (odds = {}).list;
+    if (prefs.anim && odds.list && odds.hand === v.handNo && n > odds.n) {
+      odds.at ??= Date.now() + (n - odds.n > 1 ? 700 : 480);
+      const left = odds.at - Date.now();
+      if (left > 0) { clearTimeout(odds.timer); odds.timer = setTimeout(() => view && render(), left + 10); return odds.list; }
+    }
+    odds = { key, list, n, hand: v.handNo };
+  }
+  return prefs.odds ? odds.list : null;
+}
+const sum = list => list.reduce((a, x) => a + x, 0);
+const pct = list => list.map(x => x > 0 && x < .005 ? '<1' : x < 1 && x >= .995 ? '>99' : Math.round(x * 100)).join(' / ') + '%';
+
 function render() {
   const v = view, my = me(), offset = my?.seat ?? 0;
   const dealt = v.handNo !== seen.hand && v.street;
@@ -644,6 +664,7 @@ function render() {
   const marker = ws => { const hits = new Set(ws.flatMap(w => w.cards)); return c => hits.size && c ? (hits.has(c) ? 'hit' : 'dim') : ''; };
   const mark = marker(runs.flat());
   const ended = v.street === 'end', medals = chipRanks(v), spot = v.street ? positions(v.players, v.btn)[v.me] : null;
+  const chance = oddsFor(v), best = chance && Math.max(...Object.values(chance).map(c => sum(c)));
   const canSit = v.canSeat && my?.seat == null && (v.cfg.mode === 'cash' || v.phase === 'lobby' || !my);
   for (let seat = 0; seat < MAX_SEATS; seat++) {
     const slot = (seat - offset + MAX_SEATS) % MAX_SEATS, p = v.players.find(x => x.seat === seat);
@@ -654,6 +675,7 @@ function render() {
         class: 'seat empty', style: pos(SEAT, slot), disabled: !canSit, 'aria-label': canSit ? 'นั่งเล่น ระบบสุ่มที่ให้' : 'ที่ว่าง',
         onclick: () => net.do({ t: 'sit' }),
       }, canSit ? 'นั่ง' : ''));
+      nodes.at(-1).up = -1;
       continue;
     }
     const win = winners.get(p.id), face = faces.get(p.id), medal = medals[p.id];
@@ -664,7 +686,7 @@ function render() {
       : bounty?.paid[p.id] ? '−' + amt(bounty.paid[p.id])
       : p.place ? (p.place > 1 && v.rebuyOpen ? 'ชิปหมด' : `อันดับ ${p.place}`)
       : !p.conn ? 'หลุด' : p.sitOut ? 'พัก'
-      : p.allIn && p.inHand ? 'All-in' : v.street && !p.inHand ? (p.stack ? 'รอแจก' : 'ชิปหมด') : muck ? '' : p.last;
+      : chance?.[p.id] ? '' : p.allIn && p.inHand ? 'All-in' : v.street && !p.inHand ? (p.stack ? 'รอแจก' : 'ชิปหมด') : muck ? '' : p.last;
     nodes.push(h('div', { class: cls, style: pos(SEAT, slot), 'data-id': p.id },
       h('div', { class: 'hole' }, muck ? h('span', { class: 'muck' }, 'FOLD') : p.cards.map((c, i) => {
         const el = card(c, (dealt ? 'new ' : '') + mark(c));
@@ -678,11 +700,14 @@ function render() {
         v.btn === seat && h('span', { class: 'dealer', title: 'ปุ่มเจ้ามือ' }, 'D'),
         p === my && h('span', { class: 'mine-info' }, spot && h('span', { class: 'spot', title: 'ตำแหน่งของคุณ' }, spot),
           v.phase === 'playing' && v.cfg.bankSec > 0 && p.place == null && h('span', { id: 'bank', title: 'เวลาสำรองของคุณ (วินาที)' }))),
-      (tag || buys > 1) && h('div', { class: 'under' }, tag && h('span', { class: 'tag' + (win ? ' good' : '') }, tag),
+      (tag || buys > 1 || chance?.[p.id]) && h('div', { class: 'under' },
+        chance?.[p.id] && !tag && h('span', { class: 'odds' + (sum(chance[p.id]) > best - 1e-9 ? ' lead' : ''), title: 'โอกาสชนะ' }, pct(chance[p.id])), tag && h('span', { class: 'tag' + (win ? ' good' : '') }, tag),
         buys > 1 && !win && h('span', { class: 'buys', title: `ซื้อไป ${buys} ครั้ง รวม ${fmt(p.bought)} ชิป` }, `ซื้อ ${buys}`))));
+    nodes.at(-1).up = up(slot);
     if (p.bet) bets[up(slot) * 2 + (slot > 5)] = h('div', { 'data-bet': p.id, class: 'bet' + (slot % 5 ? '' : ' side') + (p === my ? ' own' : '') + (placed.has(p.id) ? ' new' : ''), style: pos(BET, slot) }, pile(chipsIn(p.bet, BET_CHIPS), BET_HIGH), amt(p.bet));
   }
   drawGhosts(gone);
+  nodes.sort((a, b) => a.up - b.up); // ที่นั่งแถวบนทับแถวล่าง ป้ายใต้ชื่อจึงไม่โดนไพ่ของคนถัดไปบัง
   $('seats').replaceChildren(...nodes, ...bets.filter(Boolean)); // แถวบนทับกองชิปของแถวล่าง ยอดจึงอ่านออกเสมอ
 
   // กลางโต๊ะ

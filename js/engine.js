@@ -242,6 +242,7 @@ export const is72o = ([a, b]) => a[1] !== b[1] && [a[0], b[0]].sort().join('') =
 const cleanName = n => String(n ?? '').replace(/\s+/g, ' ').trim().slice(0, 16) || 'ไม่มีชื่อ';
 const sum = (arr, f) => arr.reduce((t, x) => t + f(x), 0);
 
+const RUNOUT_MS = 2400; // all-in แล้วเว้นก่อนเปิดไพ่ใบถัดไป ให้ทันอ่านโอกาสชนะ
 const START_MAX = 30 * 86400000; // ตั้งเวลาเริ่มล่วงหน้าได้ไม่เกิน 30 วัน
 
 export class Table {
@@ -925,7 +926,7 @@ export class Table {
       s.vote = []; s.nextAt = now + 12000; // ไม่ตอบครบในเวลานี้ = เปิดรอบเดียว
       return;
     }
-    s.nextAt = now + (runout ? 1600 : 700);
+    s.nextAt = now + (runout ? RUNOUT_MS : 700);
   }
 
   act(id, type, amt, now) {
@@ -995,7 +996,7 @@ export class Table {
     if (s.street === 'river') {
       if (!s.board2 || s.board2.length === 5) return this.settle(now);
       this.deal(s.board2);
-      s.nextAt = now + 1600;
+      s.nextAt = now + RUNOUT_MS;
       return;
     }
     s.street = STREETS[STREETS.indexOf(s.street) + 1];

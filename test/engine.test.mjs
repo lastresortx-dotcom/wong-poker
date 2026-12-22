@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Table, bestHand, score5, newDeck, randomInt, cleanConfig, levelsFor, estimateMin, prizeList, dealShares, autoPayout, positions, anteAt, antesFor, roundAnte } from '../js/engine.js';
-import { fastScore, equity, newGame, recordHand, gameDoc } from '../js/stats.js';
+import { fastScore, equity, tableOdds, newGame, recordHand, gameDoc } from '../js/stats.js';
 import { GHOSTS } from '../js/ghosts.js';
 import { recapOf, nicknames } from '../js/recap.js';
 import { rangeOf, totals, ranked, rivals, AWARDS } from '../js/rank.js';
@@ -464,6 +464,30 @@ test('สถิติ: โอกาสชนะ', () => {
   near(equity([ints('As Ks'), ints('Qh Qd')], ints('2s 7s Jd'))[0], .5485, .03);
   near(equity([ints('As Ah'), ints('Ks Kh')], ints('2c 7d 9s Jd'))[1], 2 / 44, 1e-9);
   assert.deepEqual(equity([ints('As Kd'), ints('Ac Kh')], ints('Qs Jd Th 2c 3c')), [.5, .5]);
+});
+
+test('โอกาสชนะบนโต๊ะ: เปลี่ยนตามไพ่กลาง จบที่ 100/0 เสมอแบ่งเท่ากัน และไม่โชว์ถ้ายังมีไพ่คว่ำ', () => {
+  const near = (x, y, d) => assert.ok(Math.abs(x - y) < d, `${x} ควรใกล้ ${y}`), odds = t => tableOdds(t.viewFor(null, 0)), next = t => t.tick(t.s.nextAt);
+  let t = table([5000, 5000, 5000]); // ตัวอย่างจากถ่ายทอดสด: Q8 ดอกจิก กับ AJ บนกระดาน K 5 4
+  rig(t, ['Qc 8c', 'Ac Jd', '7s 2h'], 'Kh 5h 4s 8d 9s');
+  act(t, 'call'); act(t, 'call'); act(t, 'check'); next(t); assert.equal(odds(t), null); // ยังไม่มีใครเปิดไพ่
+  act(t, 'raise', 4900); assert.equal(odds(t), null); act(t, 'fold'); act(t, 'call');
+  let o = odds(t); assert.deepEqual(Object.keys(o), [P(t, 0).id, P(t, 1).id]); near(o[P(t, 0).id][0], .25, .03); near(o[P(t, 0).id][0] + o[P(t, 1).id][0], 1, 1e-9);
+  assert.deepEqual(o, odds(t)); next(t); // ได้คู่ 8 ที่ turn เหลือ A กับ J ที่กลับมาชนะ
+  o = odds(t); near(o[P(t, 1).id][0], 6 / 44, 1e-9); next(t); assert.equal(t.s.street, 'river'); assert.deepEqual(Object.values(odds(t)), [[1], [0]]);
+  next(t); assert.equal(t.s.street, 'end'); assert.deepEqual(Object.values(odds(t)), [[1], [0]]); next(t); assert.equal(odds(t), null);
+
+  t = table([5000, 5000, 5000]); rig(t, ['As Kd', 'Ac Kh', '7s 2h'], 'Qs Jd Th 2c 3c'); // ก่อน flop สองคนไพ่เดียวกัน จบแล้วเสมอ
+  act(t, 'raise', 5000); act(t, 'call'); act(t, 'fold'); near(odds(t)[P(t, 0).id][0], .5, .02); assert.deepEqual(odds(t), odds(t));
+  finish(t); assert.deepEqual(Object.values(odds(t)), [[.5], [.5]]);
+
+  t = table([5000, 5000, 5000], { runTwice: true }); rig(t, ['As Ah', 'Kd Kh', 'Ks 7c'], '2c 5d 9s Jd 3h'); // เปิดสองรอบ แยกเลขของแต่ละกระดาน
+  t.s.deck.unshift('Kc', 'x', '4d', 'x', 'Tc', '8h', '6c', 'x');
+  act(t, 'raise', 5000); act(t, 'call'); act(t, 'call'); o = odds(t); assert.equal(Object.keys(o).length, 3); near(Object.values(o).reduce((a, x) => a + x[0], 0), 1, 1e-9);
+  for (const p of t.s.players) t.voteTwice(p.id, true, 0);
+  assert.equal(Object.values(odds(t))[0].length, 1); while (t.s.board.length < 5) next(t); // สองกระดานเริ่มเหมือนกัน แล้วแยกกันตอนไพ่ใบใหม่มา
+  assert.ok(Object.values(odds(t)).every(x => x.length === 2)); assert.equal(odds(t)[P(t, 0).id][0], 1);
+  finish(t); assert.deepEqual(Object.values(odds(t)), [[1, 0], [0, 1], [0, 0]]);
 });
 
 test('สถิติ: นับมือ ลงเงินเอง raise all-in ดวง และ bad beat', () => {
