@@ -28,6 +28,7 @@ export const GROUPS = [
     ['odds', 'บอกโอกาสชนะ (%) ตอน all-in เปิดไพ่'],
     ['preAct', 'ปุ่มเลือกล่วงหน้าก่อนถึงตา'],
     ['emotes', 'อีโมจิและข้อความบนโต๊ะ'],
+    ['ghosts', 'ผีลอยข้างโต๊ะของคนที่ตกรอบ'],
     ['anim', 'ไพ่และชิปเคลื่อนไหว'],
   ]],
 ];
@@ -36,7 +37,7 @@ export const DIGITS = [['ปกติ', 1], ['ใหญ่', 1.2], ['ใหญ�
 
 const DEFAULTS = {
   look: 2, digits: 0, theme: 'dark', volume: 70, sound: true, sTurn: true, sSoon: true, sClock: true, sTime: true, sAction: true, sCards: true, sWin: true, sSay: true,
-  vibrate: true, tall: false, showBB: false, fourColor: true, handName: true, odds: true, preAct: true, emotes: true, anim: true,
+  vibrate: true, tall: false, showBB: false, fourColor: true, handName: true, odds: true, preAct: true, emotes: true, ghosts: true, anim: true,
 };
 
 function load() {

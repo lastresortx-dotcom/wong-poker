@@ -17,7 +17,7 @@ export const SPEEDS = {
 export const MAX_LEVELS = 40;
 export const levelsFor = (speed, sb) => SPEEDS[speed].mult.map(m => Math.round(sb * m));
 export const antesFor = (speed, sb) => (SPEEDS[speed].ant || []).map(m => Math.round(sb * m));
-const MAX_ENTRIES = 30; // คนลงทัวร์รวมทั้งหมด รวมคนที่ตกรอบและคืนที่นั่งไปแล้ว
+export const MAX_ENTRIES = 30; // คนลงทัวร์รวมทั้งหมด รวมคนที่ตกรอบและคืนที่นั่งไปแล้ว
 const SEAT_MS = 60000; // คนชิปหมดที่ยังซื้อใหม่ได้ กันที่นั่งไว้ได้นานเท่านี้เมื่อมีคนรอ
 const ADDON_MS = 60000, WAIT_MS = 30000; // เวลาตัดสินใจ add-on และเวลารอคนซื้อใหม่เมื่อเหลือคนเดียว
 const STREETS = ['pre', 'flop', 'turn', 'river'];
@@ -140,18 +140,28 @@ function cleanMoney(c) {
   const payout = (Array.isArray(c.payout) ? c.payout : []).slice(0, 10).map(x => clamp(x, 1, 100, 1));
   return {
     buyIn, addonCost: buyIn && clamp(c.addonCost, 0, 10000000, buyIn),
-    payout: payout.reduce((a, b) => a + b, 0) === 100 ? payout.sort((a, b) => b - a) : [], // ว่าง = เลือกตามจำนวนคน
+    payout: payout.reduce((a, b) => a + b, 0) === 100 ? payout.sort((a, b) => b - a) : [], payTable: cleanPay(c.payTable), // payout ว่าง = ดูจาก payTable ตามจำนวนคน
     bountyMode: bounty && BOUNTY.includes(c.bountyMode) ? c.bountyMode : 'off', bounty, // ค่าหัวหักจากค่าเข้า
     bubble: !!buyIn && !!c.bubble,
     feePct: buyIn ? cleanPct(c.feePct) : 0, // rake ของทัวร์ หักจากกองรางวัลก่อนแบ่ง ไม่แตะค่าหัว
   };
 }
 
-export const autoPayout = n => n < 4 ? [100] : n < 7 ? [65, 35] : n < 13 ? [50, 30, 20] : [40, 27, 20, 13];
+// แบ่งรางวัลตามจำนวนคน: [[ตั้งแต่กี่คน, [% ของที่ 1, 2, …]], …] คนน้อยกว่าแถวแรกใช้แถวแรก
+export const PAY_TABLE = [[2, [100]], [5, [70, 30]], [6, [60, 30, 10]], [9, [50, 30, 20]], [13, [40, 27, 20, 13]]];
+const OLD_PAY = [[2, [100]], [4, [65, 35]], [7, [50, 30, 20]], [13, [40, 27, 20, 13]]]; // ห้องที่เซฟไว้ก่อนมีตาราง ใช้แบบเดิมต่อ
+export const PAY_ROWS = 12;
+export const pctOk = a => Array.isArray(a) && a.length > 0 && a.length <= 10 && a.every(x => Number.isInteger(x) && x > 0) && sum(a, x => x) === 100;
+export function cleanPay(t) {
+  const rows = new Map();
+  for (const r of Array.isArray(t) ? t.slice(0, PAY_ROWS) : []) if (Array.isArray(r) && pctOk(r[1])) rows.set(clamp(r[0], 2, MAX_ENTRIES, 2), [...r[1]].sort((a, b) => b - a));
+  return rows.size ? [...rows].sort((a, b) => a[0] - b[0]) : PAY_TABLE;
+}
+export const payoutFor = (c, n) => c.payout.length ? c.payout : (c.payTable.filter(r => n >= r[0]).at(-1) || c.payTable[0])[1];
 
 // เงินรางวัลของอันดับ 1, 2, 3, … คนตกรอบก่อนติดรางวัลได้ค่าเข้าคืนจากกอง (ถ้าเปิดไว้)
 export function prizeList(c, players, pool) {
-  const pct = (c.payout.length ? c.payout : autoPayout(players)).slice(0, Math.max(1, players)), all = sum(pct, x => x);
+  const pct = payoutFor(c, players).slice(0, Math.max(1, players)), all = sum(pct, x => x);
   const low = pct.at(-1);
   // ไม่เกินรางวัลต่ำสุด และถ้าเหลือแค่คนเดียวที่ไม่ติดรางวัล ไม่ต้องคืน (ไม่งั้นทุกคนได้หมด)
   const back = c.bubble && players > pct.length + 1 ? Math.min(c.buyIn, Math.floor(pool * low / (all + low))) : 0, rest = pool - back;
@@ -204,12 +214,21 @@ export function anteAt(c, i) {
   return !c.anteFrom || i + 1 < c.anteFrom ? 0 : c.anteBy === 'all' ? Math.min(bb, c.antes?.[i] || roundAnte(bb)) : bb;
 }
 
-// เดาเวลาจบ (นาที): ทัวร์มักจบราวๆ ตอนที่ชิปทั้งโต๊ะเหลือ 25 BB
-export function estimateMin(c, n) {
-  const total = n * (c.stack * ((c.rebuyMax ? 1.3 : 1) + (c.earlyPct || 0) / 100) + (c.addonAt ? c.addonStack * .7 : 0));
-  let levels = 1;
-  while (sbAt(c.levels, levels - 1) * 50 < total) levels++;
-  return levels * c.levelMin + (c.breakEvery ? Math.floor((levels - 1) / c.breakEvery) * c.breakMin : 0);
+// เดาว่าอีกกี่นาทีจบและจบที่ level ไหน (นับจาก 1): ยิ่ง BB ใหญ่เทียบกับชิปทั้งโต๊ะ คนยิ่งตกรอบเร็ว
+// ตัวเลขในสูตรได้จากให้บอทเล่นทัวร์จนจบราว 4,500 ครั้ง โครงสร้าง 18 แบบ 3-10 คน (คลาดเฉลี่ย 12%)
+export function estimateLeft(c, n, chips, level, leftMs) {
+  let need = .266 * n ** .15, min = 0, left = leftMs / 60000;
+  for (let i = level; ; i++, left = c.levelMin) {
+    const rate = (sbAt(c.levels, i) * 2 / chips) ** 1.15;
+    if (rate * left >= need) return { min: min + need / rate, level: i + 1 };
+    need -= rate * left; min += left;
+    if (c.breakEvery && (i + 1) % c.breakEvery === 0) min += c.breakMin;
+  }
+}
+// ก่อนเริ่ม: เผื่อชิปที่จะเพิ่มจากการซื้อใหม่ add-on และโบนัสคนมาก่อน
+export function estimate(c, n) {
+  const chips = n * (c.stack * (1 + .3 * Math.min(3, c.rebuyMax || 0) + (c.earlyPct || 0) / 100) + (c.addonAt ? c.addonStack * .7 : 0));
+  return estimateLeft(c, n, chips, 0, c.levelMin * 60000);
 }
 
 // กติกาเสริม เปลี่ยนระหว่างเล่นได้ (0/false = ปิด)
@@ -244,14 +263,15 @@ const sum = (arr, f) => arr.reduce((t, x) => t + f(x), 0);
 
 const RUNOUT_MS = 2400; // all-in แล้วเว้นก่อนเปิดไพ่ใบถัดไป ให้ทันอ่านโอกาสชนะ
 const START_MAX = 30 * 86400000; // ตั้งเวลาเริ่มล่วงหน้าได้ไม่เกิน 30 วัน
+const GO_MS = 30000; // คนครบแล้วนับถอยหลังเท่านี้ก่อนเริ่มเอง ให้ทันตั้งตัว
 
 export class Table {
   constructor(state) {
     // เติมช่องที่ห้องซึ่งเซฟไว้ก่อนอัปเดตยังไม่มี
     this.s = { bomb: false, bombNext: false, board2: null, vote: null, runs: 0, bankOn: false, newRules: null, acts: [], history: [],
       ante: 0, each: 0, handLevel: state.level, breakDue: null, breakEnds: null, addonOpen: false, addonOnly: false, waitEnds: null, outNo: 100, queue: [], deal: null, dealAsk: null, dealHand: null, dealt: null, season: { no: 0, rows: {} },
-      runAt: null, rec: null, reel: null, recap: null, chat: [], shuffleAt: null, shuffleLv: 0, shuffled: 0, rake: 0, accounts: {}, statsOn: null, desk: false, startAt: null, startLate: false, ...state }; // rec = สถิติของเกมนี้, reel = จดไว้ทำไฮไลต์, recap = ไฮไลต์ของทัวร์ล่าสุด, accounts = token -> บัญชี
-    this.s.cfg = cleanConfig(this.s.cfg);
+      runAt: null, rec: null, reel: null, recap: null, chat: [], shuffleAt: null, shuffleLv: 0, shuffled: 0, rake: 0, accounts: {}, statsOn: null, desk: false, startAt: null, startLate: false, startMin: null, startGo: null, ...state }; // rec = สถิติของเกมนี้, reel = จดไว้ทำไฮไลต์, recap = ไฮไลต์ของทัวร์ล่าสุด, accounts = token -> บัญชี
+    this.s.cfg = cleanConfig({ payTable: OLD_PAY, ...this.s.cfg });
     for (const p of this.s.players) {
       p.bank ??= this.s.cfg.bankSec * 1000; p.straddle ??= false;
       p.head ??= 0; p.won ??= 0; p.kos ??= 0; p.buys ??= 0; p.keepTill ??= null; p.addon ??= null; p.noRebuy ??= false;
@@ -262,7 +282,7 @@ export class Table {
 
   static create(cfg) {
     return new Table({
-      cfg, phase: 'lobby', pausedAt: null, players: [], nextId: 1,
+      cfg: cleanConfig(cfg), phase: 'lobby', pausedAt: null, players: [], nextId: 1,
       handNo: 0, street: null, board: [], deck: [], btn: null, sbSeat: null, bbSeat: null,
       sb: 0, bb: 0, curBet: 0, minRaise: 0, turn: null, turnNo: 0, deadline: null, turnMs: 0,
       nextAt: null, level: 0, levelEnds: null, result: null, log: [],
@@ -550,9 +570,10 @@ export class Table {
   money() {
     const s = this.s, c = s.cfg;
     if (this.cash || !c.buyIn) return null;
-    const entries = sum(s.players, p => 1 + p.buys), perEntry = c.buyIn - (c.bountyMode === 'off' ? 0 : c.bounty);
+    const ps = s.phase === 'lobby' ? s.players.filter(p => p.conn) : s.players; // ก่อนเริ่ม นับเฉพาะคนที่อยู่ในห้องตอนนี้
+    const entries = sum(ps, p => 1 + p.buys), perEntry = c.buyIn - (c.bountyMode === 'off' ? 0 : c.bounty);
     const gross = entries * perEntry + s.players.filter(p => p.addon).length * c.addonCost, fee = Math.floor(gross * c.feePct / 100), pool = gross - fee;
-    const prizes = prizeList(c, s.players.length, pool), prize = {};
+    const prizes = prizeList(c, ps.length, pool), prize = {};
     if (this.closed) for (const p of s.players) if (p.place) prize[p.id] = s.dealt?.shares[p.id] ?? prizes[p.place - 1] ?? 0;
     return { entries, pool, fee, prizes, prize };
   }
@@ -709,7 +730,7 @@ export class Table {
       for (const q of s.queue) q.early = q.conn; // มาทันแต่โต๊ะเต็ม ได้โบนัสตอนได้นั่ง
       if (s.cfg.earlyPct) this.log(`Early bird: ทุกคนที่มาทันได้ชิปเพิ่ม ${s.cfg.earlyPct}%`);
     }
-    s.phase = 'playing'; s.startAt = null; s.startLate = false;
+    s.phase = 'playing'; Object.assign(s, { startAt: null, startLate: false, startMin: null, startGo: null });
     if (!this.cash) {
       s.level = 0; s.levelEnds = now + s.cfg.levelMin * 60000;
     }
@@ -719,21 +740,27 @@ export class Table {
     return true;
   }
 
-  // ตั้งเวลาเริ่มเอง (at = เวลาจริง ไม่เลื่อนตาม shift) null = ยกเลิก
-  setStart(at, now) {
+  // ให้เกมเริ่มเอง: at = เวลาจริง (ไม่เลื่อนตาม shift) min = ต้องครบกี่คน ตั้งทั้งคู่ต้องได้ทั้งสองอย่าง null ทั้งคู่ = ยกเลิก
+  setStart(at, now, min = this.s.startMin) {
     const s = this.s;
     if (s.phase !== 'lobby' || (at != null && !(Number.isInteger(at) && at > now && at < now + START_MAX))) return false;
-    s.startAt = at ?? null; s.startLate = false;
+    if (min != null && !(Number.isInteger(min) && min >= 2 && min <= MAX_SEATS)) return false;
+    Object.assign(s, { startAt: at ?? null, startMin: min ?? null, startLate: false, startGo: null });
     return true;
   }
 
-  // ถึงเวลาแล้วคนยังไม่พอ รอจนครบ 2 คนแล้วให้เวลาตั้งตัวอีก 1 นาที
+  // คนครบตั้งแต่ก่อนเวลาที่นัดก็เริ่มตรงเวลา นอกนั้นพอครบแล้วนับถอยหลังก่อน มีคนหลุดจนไม่ครบก็เลิกนับ
   startDue(now) {
-    const s = this.s;
-    if (s.startAt == null || now < s.startAt) return false;
-    if (this.seated().filter(p => p.conn).length < 2) { const first = !s.startLate; s.startLate = true; return first; }
-    if (s.startLate) { s.startLate = false; s.startAt = now + 60000; return true; }
-    return this.start(now);
+    const s = this.s, timed = s.startAt != null;
+    if ((!timed && !s.startMin) || (timed && now < s.startAt)) return false;
+    if (this.seated().filter(p => p.conn).length < (s.startMin || 2)) {
+      const changed = s.startGo != null || s.startLate !== timed;
+      s.startGo = null; s.startLate = timed;
+      return changed;
+    }
+    if (timed && !s.startLate) return this.start(now);
+    if (s.startGo == null) { s.startGo = now + GO_MS; return true; }
+    return now >= s.startGo && this.start(now);
   }
 
   pause(on, now) {
@@ -761,7 +788,7 @@ export class Table {
   setRules(rules) {
     const s = this.s, c = { ...s.cfg, ...s.newRules, ...rules };
     // เงินและค่าหัวแก้ได้ก่อนเริ่มเท่านั้น (bubble protection แก้ได้จนกว่าจะปิดรับ)
-    if (!this.cash && s.phase !== 'lobby') for (const k of ['buyIn', 'addonCost', 'payout', 'bountyMode', 'bounty', 'feePct', 'earlyPct', ...(this.closed ? ['bubble'] : [])]) c[k] = s.cfg[k];
+    if (!this.cash && s.phase !== 'lobby') for (const k of ['buyIn', 'addonCost', 'payout', 'payTable', 'bountyMode', 'bounty', 'feePct', 'earlyPct', ...(this.closed ? ['bubble'] : [])]) c[k] = s.cfg[k];
     const r = { ...cleanRules(c, this.cash), ...(!this.cash && cleanTour(c, s.cfg.sb)) };
     if (this.midHand) s.newRules = r; else this.applyRules(r); // กลางมือให้มีผลมือถัดไป
     this.log('เจ้าห้องเปลี่ยนกติกา' + (this.midHand ? ' มีผลมือถัดไป' : ''));
@@ -1153,7 +1180,7 @@ export class Table {
     const line = this.waiting(), pos = token ? line.findIndex(q => q.token === token) + 1 : 0;
     const next = this.blindsAt(s.level + 1), cur = this.blindsAt(this.midHand ? s.handLevel : s.level);
     return {
-      me: me ? me.id : null, cfg: s.cfg, phase: s.phase, desk: s.desk, startAt: s.startAt, startLeft: left(s.startAt), startLate: s.startLate, paused: s.pausedAt != null,
+      me: me ? me.id : null, cfg: s.cfg, phase: s.phase, desk: s.desk, startAt: s.startAt, startLeft: left(s.startAt), startLate: s.startLate, startMin: s.startMin, goLeft: left(s.startGo), paused: s.pausedAt != null,
       handNo: s.handNo, street: s.street, board: s.board, btn: s.street ? s.btn : null,
       sb: this.midHand ? s.sb : cur.sb, bb: this.midHand ? s.bb : cur.bb,
       curBet: s.curBet, turn: s.turn, turnNo: s.turnNo, turnLeft: left(s.deadline), turnMs: s.turnMs,

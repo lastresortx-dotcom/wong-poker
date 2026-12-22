@@ -1,6 +1,6 @@
 // สถิติผู้เล่น คิดจากมือที่จบแล้วบนเครื่องเจ้าห้อง ไม่ยุ่งกับหน้าจอหรือเน็ตเวิร์ก
 // ยอดที่เป็น BB เก็บเป็น BB x 100 (จำนวนเต็ม) และไม่เก็บไพ่ที่ไม่ได้เปิดให้เห็นบนโต๊ะ
-import { autoPayout } from './engine.js';
+import { payoutFor } from './engine.js';
 
 const RANKS = '23456789TJQKA', SUITS = 'shdc';
 const toInt = c => RANKS.indexOf(c[0]) * 4 + SUITS.indexOf(c[1]);
@@ -196,7 +196,7 @@ export function gameDoc(g, t, { room, host, done, now, accounts = t.s.accounts }
     if (!a) continue;
     const x = { ...blank(), ...g.players[a.pid], name: a.name };
     if (over) {
-      const n = s.players.length, places = Math.min(n, (c.payout.length ? c.payout : autoPayout(n)).length);
+      const n = s.players.length, places = Math.min(n, payoutFor(c, n).length);
       Object.assign(x, { place: p.place, buys: p.buys, addon: !!p.addon, kos: p.kos, pts: n - p.place + 1 + Math.max(0, 4 - p.place) });
       if (m) {
         const prize = t.prizeOf(p), won = c.bountyMode === 'off' ? 0 : p.won, paid = (1 + p.buys) * c.buyIn + (p.addon ? c.addonCost : 0);

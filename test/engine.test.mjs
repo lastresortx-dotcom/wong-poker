@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Table, bestHand, score5, newDeck, randomInt, cleanConfig, levelsFor, estimateMin, prizeList, dealShares, autoPayout, positions, anteAt, antesFor, roundAnte } from '../js/engine.js';
+import { Table, bestHand, score5, newDeck, randomInt, cleanConfig, levelsFor, SPEEDS, estimate, estimateLeft, prizeList, dealShares, payoutFor, cleanPay, PAY_TABLE, positions, anteAt, antesFor, roundAnte } from '../js/engine.js';
 import { fastScore, equity, tableOdds, newGame, recordHand, gameDoc } from '../js/stats.js';
 import { GHOSTS } from '../js/ghosts.js';
 import { recapOf, nicknames } from '../js/recap.js';
@@ -223,9 +223,21 @@ test('ตาราง blind: ใช้ค่าที่ตั้ง ไม่�
   t.setRules({ levels: [50, 80], levelMin: 3 }); act(t, 'fold'); t.tick(t.s.nextAt);
   assert.deepEqual(t.s.cfg.levels, [50, 80]); assert.equal(t.s.cfg.levelMin, 3);
   for (const k of ['turbo', 'normal', 'deep']) for (const sb of [1, 10, 25]) { const l = levelsFor(k, sb); assert.ok(l.every((x, i) => Number.isInteger(x) && (!i || x >= l[i - 1])), k + sb); }
-  const est = k => estimateMin(cleanConfig({ mode: 'tournament', sb: 10, stack: { turbo: 1500, normal: 2000, deep: 4000 }[k], levelMin: { turbo: 5, normal: 10, deep: 15 }[k], levels: levelsFor(k, 10) }), 6);
-  console.log('เวลาโดยประมาณ 6 คน', est('turbo'), est('normal'), est('deep'));
-  assert.ok(est('turbo') < est('normal') && est('normal') < est('deep'));
+});
+
+test('เวลาจบโดยประมาณ: ใกล้ผลจำลอง ชิปมาก คนมาก เบรกมาก ยิ่งนาน และนับถอยหลังตามเวลาจริง', () => {
+  const c = (k, o) => cleanConfig({ mode: 'tournament', sb: 10, stack: SPEEDS[k].bbs * 20, levelMin: SPEEDS[k].min, levels: levelsFor(k, 10), ...o }), min = (k, n, o) => estimate(c(k, o), n).min;
+  // นาทีจากให้บอทเล่นจนจบแบบละ 60 ครั้ง (ค่ากลาง)
+  for (const [k, n, real] of [['turbo', 6, 29], ['turbo', 10, 36], ['normal', 4, 59], ['normal', 6, 74], ['normal', 10, 91], ['deep', 6, 187], ['deep', 10, 223]]) assert.ok(Math.abs(min(k, n) / real - 1) < .25, `${k} ${n} คน ได้ ${min(k, n)}`);
+  // โต๊ะ 9 คนชิป 75 BB ขึ้นทุก 10 นาทีของเว็บใหญ่ใช้ราว 70 นาที
+  assert.ok(Math.abs(estimate(cleanConfig({ mode: 'tournament', sb: 10, stack: 1500, levelMin: 10, levels: [10, 15, 25, 50, 75, 100, 200, 300, 400, 600] }), 9).min - 70) < 5);
+  for (let n = 2; n < 10; n++) assert.ok(min('normal', n) < min('normal', n + 1));
+  for (const o of [{ stack: 4000 }, { levelMin: 15 }, { rebuyMax: 2 }, { addonAt: 3, addonStack: 2000 }, { earlyPct: 50 }, { breakEvery: 2, breakMin: 10 }]) assert.ok(min('normal', 6, o) > min('normal', 6), JSON.stringify(o));
+  assert.equal(Math.round(min('normal', 6, { breakEvery: 4, breakMin: 10 }) - min('normal', 6)), 10); // จบ level 8 ผ่านเบรกหลัง level 4 ครั้งเดียว
+  const x = c('normal'), all = estimate(x, 6), later = estimateLeft(x, 6, 12000, 2, 4 * 60000);
+  assert.ok(all.min - later.min > 20 && all.min - later.min <= 26); // ผ่านไป 26 นาทีแต่คนยังครบ เวลาที่เหลือจึงลดไม่ถึง 26
+  assert.ok(estimateLeft(x, 2, 12000, 7, 60000).min < estimateLeft(x, 5, 12000, 7, 60000).min); // เหลือน้อยคนใกล้จบกว่า
+  const flat = cleanConfig({ mode: 'tournament', sb: 1, stack: 10000000, levelMin: 120, levels: [1] }); assert.ok(Number.isFinite(estimate(flat, 10).min)); // blind ไม่ขึ้นในตารางก็ต้องคิดจบ
 });
 
 test('พักเบรก: รอจบมือ นาฬิกา level หยุด ครบเวลาหรือเจ้าห้องสั่งก็เล่นต่อ', () => {
@@ -274,7 +286,7 @@ test('อันดับเลื่อนเมื่อคนตกรอบ�
   t.rebuy('p3'); assert.deepEqual(t.s.players.map(p => p.place), [null, 4, null, null]); assert.equal(P(t, 2).boo, null);
 });
 
-test('ตั้งเวลาเริ่ม: ถึงเวลาเริ่มเอง คนไม่พอรอแล้วให้เวลาอีก 1 นาที แก้และยกเลิกได้', () => {
+test('ตั้งเวลาเริ่ม: ถึงเวลาเริ่มเอง คนไม่พอรอแล้วนับถอยหลัง แก้และยกเลิกได้', () => {
   const lobby = n => { const t = Table.create({ mode: 'tournament', stack: 1000, sb: 10, turnSec: 30 }); for (let i = 1; i <= n; i++) t.join('t' + i, 'P' + i, 0); return t; };
   let t = lobby(3);
   assert.equal(t.setStart(500, 1000), false); assert.equal(t.setStart(1e12, 0), false); assert.equal(t.setStart('9', 0), false);
@@ -285,10 +297,29 @@ test('ตั้งเวลาเริ่ม: ถึงเวลาเริ่
   assert.equal(t.setStart(90000, 61000), false); // เริ่มแล้วตั้งไม่ได้
   t = lobby(1); t.setStart(60000, 0);
   assert.ok(t.tick(60000)); assert.ok(t.s.startLate); assert.equal(t.tick(60250), false);
-  t.join('t2', 'P2', 70000); assert.ok(t.tick(70000)); assert.equal(t.s.startAt, 130000); assert.equal(t.s.startLate, false);
-  t.tick(129999); assert.equal(t.s.phase, 'lobby'); t.tick(130000); assert.equal(t.s.phase, 'playing');
+  t.join('t2', 'P2', 70000); assert.ok(t.tick(70000)); assert.equal(t.viewFor('p1', 80000).goLeft, 20000);
+  assert.equal(t.tick(99999), false); assert.equal(t.s.phase, 'lobby'); t.tick(100000); assert.equal(t.s.phase, 'playing'); assert.equal(t.s.startGo, null);
   t = lobby(2); t.setStart(60000, 0); assert.ok(t.setStart(null, 1000)); t.tick(1e6); assert.equal(t.s.phase, 'lobby');
   t.setStart(2e6, 1e6); assert.ok(t.start(1e6 + 1)); assert.equal(t.s.startAt, null);
+});
+
+test('เริ่มเองเมื่อคนครบ: นับถอยหลัง หลุดแล้วเลิกนับ ใช้คู่กับเวลาได้', () => {
+  const lobby = (n, mode = 'tournament') => { const t = Table.create({ mode, stack: 1000, sb: 10, turnSec: 30 }); for (let i = 1; i <= n; i++) t.join('t' + i, 'P' + i, 0); return t; };
+  let t = lobby(3);
+  for (const bad of [1, 11, 2.5, '4']) assert.equal(t.setStart(null, 0, bad), false);
+  assert.ok(t.setStart(null, 0, 4)); assert.equal(t.viewFor('p1', 0).startMin, 4); assert.equal(t.tick(1e6), false); // ยังไม่ครบ ไม่เริ่ม
+  t.join('t4', 'P4', 1e6); assert.ok(t.tick(1e6)); assert.equal(t.viewFor('p1', 1e6 + 10000).goLeft, 20000); assert.equal(t.s.phase, 'lobby');
+  t.offline('t4'); assert.ok(t.tick(1e6 + 15000)); assert.equal(t.s.startGo, null); assert.equal(t.tick(1e6 + 40000), false); assert.equal(t.s.phase, 'lobby');
+  t.join('t4', 'P4', 2e6); t.tick(2e6); t.join('t5', 'P5', 2e6 + 5000); t.tick(2e6 + 30000);
+  assert.equal(t.s.phase, 'playing'); assert.equal(t.seated().length, 5); assert.equal(t.s.startMin, null);
+  // กดหยุดนับ และเครื่องที่ยังไม่อัปเดตส่งมาแต่เวลา ต้องไม่ลบจำนวนคน
+  t = lobby(4); t.setStart(null, 0, 4); t.tick(0); assert.ok(t.setStart(null, 5000, null)); t.tick(1e6); assert.equal(t.s.phase, 'lobby');
+  t.setStart(null, 0, 3); t.setStart(5000, 0); assert.equal(t.s.startMin, 3);
+  // ตั้งทั้งคู่: ครบก่อนเวลาเริ่มตรงเวลา ถึงเวลาแล้วยังไม่ครบรอจนครบแล้วนับ
+  t = lobby(4); t.setStart(60000, 0, 4); assert.equal(t.tick(59999), false); assert.ok(t.tick(60000)); assert.equal(t.s.phase, 'playing');
+  t = lobby(2); t.setStart(60000, 0, 4); assert.ok(t.tick(60000)); assert.ok(t.s.startLate); t.join('t3', 'P3', 61000); t.tick(61000); assert.equal(t.s.startGo, null);
+  t.join('t4', 'P4', 62000); t.tick(62000); assert.equal(t.s.startGo, 92000); t.tick(92000); assert.equal(t.s.phase, 'playing');
+  t = lobby(2, 'cash'); t.setStart(null, 0, 2); t.tick(0); t.tick(30000); assert.equal(t.s.phase, 'playing'); // cash ก็ใช้ได้
 });
 
 test('คอมคุมโต๊ะ: ย้ายที่นั่งไปอีกเครื่อง ไพ่ ชิป และคะแนนตามไป และเล่นอีกรอบยังคุมโต๊ะอยู่', () => {
@@ -365,7 +396,7 @@ const balance = t => {
 
 test('กองรางวัล: แบ่งตามสัดส่วน ตามจำนวนคน และ bubble protection', () => {
   const c = o => cleanConfig({ mode: 'tournament', sb: 10, buyIn: 100, ...o });
-  assert.deepEqual(prizeList(c(), 6, 600), [390, 210]);
+  assert.deepEqual([4, 5, 6].map(n => prizeList(c(), n, n * 100)), [[400], [350, 150], [360, 180, 60]]);
   assert.deepEqual(prizeList(c({ payout: [20, 50, 30] }), 10, 1001), [501, 300, 200]);
   assert.deepEqual(prizeList(c({ payout: [50, 30, 20], bubble: true }), 10, 1000), [450, 270, 180, 100]);
   assert.deepEqual(prizeList(c({ payout: [50, 30, 20], bubble: true }), 4, 400), [200, 120, 80]);
@@ -374,6 +405,23 @@ test('กองรางวัล: แบ่งตามสัดส่วน �
   assert.equal(c({ bountyMode: 'pko', bounty: 500 }).bounty, 100);
   for (let n = 2; n <= 30; n++) for (const bubble of [false, true]) { const l = prizeList(c({ bubble }), n, n * 100); assert.equal(l.reduce((a, b) => a + b, 0), n * 100); assert.ok(l.every((x, i) => !i || x <= l[i - 1])); }
   assert.equal(T([1, 1], { buyIn: 0 }).money(), null);
+});
+
+test('ตารางแบ่งรางวัลตามจำนวนคน: ตั้งเองได้ กันค่าผิด เปลี่ยนตามคนในห้องรอ และล็อกหลังเริ่ม', () => {
+  const pay = t => [2, 3, 4, 5, 6, 8, 9, 13, 30].map(n => payoutFor({ payout: [], payTable: t }, n).join('/'));
+  assert.deepEqual(pay(PAY_TABLE), ['100', '100', '100', '70/30', '60/30/10', '60/30/10', '50/30/20', '40/27/20/13', '40/27/20/13']);
+  assert.deepEqual(cleanPay([[6, [10, 30, 60]], [99, [100]], [4, [70, 20]], ['x', [100]], [3, [80, 20]], null, [3, [75, 25]]]), [[2, [100]], [3, [75, 25]], [6, [60, 30, 10]], [30, [100]]]);
+  for (const bad of [undefined, null, 'x', [], [[5, [50, 20]]], [[5, [150, -50]]], [[5, [33.5, 66.5]]]]) assert.deepEqual(cleanPay(bad), PAY_TABLE);
+  assert.ok(cleanPay(Array.from({ length: 50 }, (_, i) => [i + 2, [100]])).length <= 12); // ส่งไปกับทุกจอ ต้องไม่ยาว
+  assert.equal(payoutFor({ payout: [], payTable: [[4, [65, 35]]] }, 2).join('/'), '65/35'); // คนน้อยกว่าแถวแรก ใช้แถวแรก
+  const t = Table.create({ mode: 'tournament', stack: 1000, sb: 10, buyIn: 100 }), prizes = () => t.viewFor('p1', 0).money.prizes;
+  for (let i = 1; i <= 4; i++) t.join('t' + i, 'P' + i, 0);
+  assert.deepEqual(prizes(), [400]); t.join('t5', 'P5', 0); assert.deepEqual(prizes(), [350, 150]); t.join('t6', 'P6', 0); assert.deepEqual(prizes(), [360, 180, 60]);
+  t.offline('t6'); assert.deepEqual(prizes(), [350, 150]); // คนที่หลุดก่อนเริ่มไม่ได้ลงแข่ง ไม่นับ
+  t.setRules({ payTable: [[2, [100]], [5, [80, 20]]] }); assert.deepEqual(prizes(), [400, 100]);
+  t.start(0); assert.deepEqual(prizes(), [400, 100]);
+  t.setRules({ payTable: [[2, [100]]] }); t.s.newRules && t.applyRules(t.s.newRules); assert.deepEqual(prizes(), [400, 100]); // เริ่มแล้วแก้ไม่ได้
+  assert.equal(t.s.cfg.payTable.length, 2); assert.equal(Table.create({ mode: 'cash' }).s.cfg.payTable, undefined);
 });
 
 test('ICM และแบ่งตามชิป', () => {
@@ -678,6 +726,9 @@ test('ห้องทัวร์ที่เซฟไว้ก่อนอั�
   assert.equal(t.blindsAt(2).sb, 150); assert.equal(t.canSeatNew(), false);
   t.rank(); assert.deepEqual(t.s.players.map(p => p.place), [null, 3, null]);
   act(t, 'fold'); t.tick(t.s.nextAt); assert.equal(t.s.handNo, 2);
+  // เริ่มไปแล้วด้วยการแบ่งแบบเดิม (ยังไม่มีตาราง) เงินรางวัลต้องไม่เปลี่ยนกลางเกม แม้ปิดเปิดห้องอีกรอบ
+  const old = JSON.parse(JSON.stringify(T(Array(5).fill(1000), { buyIn: 100 }).s)); delete old.cfg.payTable;
+  const o = new Table(JSON.parse(JSON.stringify(new Table(old).s))); assert.deepEqual(o.money().prizes, [325, 175]);
 });
 
 test('Bomb pot: ลงเท่ากัน เปิด flop เลย และคิว blind ไม่ขยับ', () => {
@@ -802,7 +853,7 @@ for (const mode of ['cash', 'tournament']) test(`จำลองสุ่ม ${m
       mode, sb: 5, stack: 400, turnSec: 10, levelMin: 1, sevenTwo: randomInt(4), bankSec: randomInt(3) * 10,
       bombEvery: randomInt(4), bombBB: 1 + randomInt(6), straddle: randomInt(2), runTwice: randomInt(2), rakePct: randomInt(5) * 2.5, rakeCap: randomInt(4),
       anteFrom: randomInt(4), anteBy: ['bb', 'all'][randomInt(2)], antes: [randomInt(12), randomInt(12)], breakEvery: randomInt(4), breakMin: 1, lateUntil: randomInt(5), rebuyMax: randomInt(3), rebuyUntil: 1 + randomInt(6), addonAt: randomInt(4), addonStack: 300,
-      buyIn: randomInt(5) * 37, addonCost: randomInt(3) * 25, bountyMode: ['off', 'fixed', 'pko', 'mystery'][randomInt(4)], bounty: 1 + randomInt(60), bubble: randomInt(2), feePct: randomInt(4) * 2.5, earlyPct: randomInt(3) * 10, shuffleEvery: randomInt(3), shuffleBy: ['min', 'level'][randomInt(2)], payout: [[], [100], [50, 30, 20], [70, 30]][randomInt(4)],
+      buyIn: randomInt(5) * 37, addonCost: randomInt(3) * 25, bountyMode: ['off', 'fixed', 'pko', 'mystery'][randomInt(4)], bounty: 1 + randomInt(60), bubble: randomInt(2), feePct: randomInt(4) * 2.5, earlyPct: randomInt(3) * 10, shuffleEvery: randomInt(3), shuffleBy: ['min', 'level'][randomInt(2)], payout: [[], [100], [50, 30, 20], [70, 30]][randomInt(4)], payTable: [undefined, [[3, [60, 40]], [7, [40, 30, 20, 10]]]][randomInt(2)],
     });
     for (let i = 0; i < n; i++) assert.ok(t.join('t' + i, 'P' + i));
     if (n === 10) assert.equal(t.join('x', 'เกิน'), null);

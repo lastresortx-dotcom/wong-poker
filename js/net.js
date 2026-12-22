@@ -38,7 +38,7 @@ export function savedRoom() {
 }
 
 export class Host {
-  constructor({ code, cfg, saved, desk, startAt, token, name, face = '', onView, onStatus, onSay, onHistory, onSeason, onRecap, onChat, onFace }) {
+  constructor({ code, cfg, saved, desk, startAt, startMin, token, name, face = '', onView, onStatus, onSay, onHistory, onSeason, onRecap, onChat, onFace }) {
     Object.assign(this, { code, token, name, onView, onStatus, onSay, onHistory, onSeason, onRecap, onChat, onFace, isHost: true });
     this.said = new Map(); // token -> เวลาที่ส่งข้อความล่าสุด
     this.faces = new Map([[token, face]]); this.shownFaces = new Map(); // รูปโปรไฟล์ตาม token เก็บแค่ในแท็บนี้ ต่อกลับมาแล้วเครื่องเพื่อนส่งให้ใหม่
@@ -56,7 +56,7 @@ export class Host {
       // desk = เครื่องนี้คุมโต๊ะอย่างเดียว ไม่นั่ง เจ้าของบัญชีเข้ามาเล่นและสั่งเกมจากอีกเครื่อง
       this.table.s.desk = !!desk && !!cloud.me;
       if (!this.table.s.desk) this.table.join(token, name, now);
-      if (startAt) this.table.setStart(startAt, now);
+      this.table.setStart(startAt, now, startMin);
     }
     const st = this.table.s;
     st.statsOn = cloud.enabled ? !!cloud.me : null;
@@ -239,7 +239,7 @@ export class Host {
     if (m.t === 'sit') ok = t.sit(token, name, now);
     else if (m.t === 'queue') ok = m.on ? t.enqueue(token, name, now) : t.unqueue(token);
     else if (host && m.t === 'start') ok = t.start(now);
-    else if (host && m.t === 'startat') ok = t.setStart(m.at, now);
+    else if (host && m.t === 'startat') ok = t.setStart(m.at, now, m.min);
     else if (here && m.t === 'desk') ok = this.setDesk(!!m.on);
     else if (host && m.t === 'pause') ok = t.pause(!!m.on, now);
     else if (host && m.t === 'reset') { t.reset(); ok = true; }
