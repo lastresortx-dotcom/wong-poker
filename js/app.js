@@ -531,9 +531,9 @@ function onStatus(s) {
 // ---------- วาดโต๊ะ ----------
 
 // ตำแหน่ง % ของช่อง 0-5 (0 = เรา) ช่อง 6-9 สะท้อนซ้ายขวา: [แนวตั้ง x,y, แนวนอน x,y]
-const SEAT = [[50, 89, 50, 86], [13, 81, 26, 86], [12, 61.5, 8, 65], [12, 42, 8, 34], [13, 22.5, 26, 14], [50, 12, 50, 13]];
-const BET = [[56, 70, 53, 66], [30, 78, 30, 67], [31, 62, 20, 60], [31, 38, 20, 38], [31, 27, 30, 33], [56, 24.5, 53, 28.5]];
-const GHOST = [[50, 90, 50, 89], [7, 81, 26, 96], [7, 63, 3.5, 66], [7, 43, 3.5, 35], [7, 24, 26, 4], [50, 4, 50, 4]]; // นอกขอบโต๊ะ
+const SEAT = [[50, 90, 50, 87], [11.5, 75.5, 26, 87], [11, 57.5, 8, 65], [11, 39.5, 8, 35], [12.5, 21.5, 26, 13], [50, 10.5, 50, 12]];
+const BET = [[57, 74, 53, 69], [32, 76, 30, 69], [32, 60.5, 20, 62], [31, 34.5, 20, 40], [34, 26.5, 30, 31], [55, 20.5, 53, 28.5]];
+const GHOST = [[50, 90, 50, 89], [7, 76, 26, 96], [7, 58, 3.5, 66], [7, 40, 3.5, 35], [7, 22, 26, 4], [50, 4, 50, 4]]; // นอกขอบโต๊ะ
 const up = slot => slot > 5 ? 10 - slot : slot; // 0 = ล่างสุด 5 = บนสุด
 function pos(list, slot) {
   const m = slot > 5, [a, b, c, d] = list[up(slot)];
@@ -757,8 +757,8 @@ function render() {
       nodes.at(-1).up = -1;
       continue;
     }
-    const win = winners.get(p.id), face = faces.get(p.id), medal = medals[p.id];
-    const cls = ['seat', slot > 5 && 'flip', p === my && 'me', p.folded && 'folded', (p.show || (ended && (p === my ? p.pick?.some(Boolean) : p.cards.some(Boolean)))) && 'shown', v.turn === p.id && 'turn', win && 'win', p.cards.some(Boolean) && 'open', face && 'faced',
+    const win = winners.get(p.id), medal = medals[p.id];
+    const cls = ['seat', slot > 5 && 'flip', up(slot) === 1 && 'low', slot === 5 && 'top', p === my && 'me', p.folded && 'folded', (p.show || (ended && (p === my ? p.pick?.some(Boolean) : p.cards.some(Boolean)))) && 'shown', v.turn === p.id && 'turn', win && 'win', p.cards.some(Boolean) && 'open',
       (p.place > 1 || (v.street ? !p.inHand : !p.conn || p.sitOut)) && 'away'].filter(Boolean).join(' '); // folded, away = ไม่ได้ลุ้นมือนี้ ป้ายจาง
     const muck = p.folded && p !== my && !p.show && !p.cards.some(Boolean), buys = 1 + (p.buys || 0); // muck = ไม่มีไพ่ให้เห็น มีตรา FOLD แทน
     const tag = win ? '+' + amt(win.amount + (bounty?.id === p.id ? bounty.total : 0))
@@ -772,9 +772,8 @@ function render() {
         if (p === my) pickable(el, my, i);
         return el;
       })),
-      h('div', { class: 'pw' }, face, h('div', { class: 'plate' },
-        h('span', { class: 'nm' }, medal && h('b', { class: 'medal m' + medal, title: `ชิปมากเป็นที่ ${medal}` }, String(medal)), p.name), h('span', { class: 'st', style: { '--len': amt(p.stack).length } }, amt(p.stack)),
-        v.turn === p.id && h('span', { class: 'timer' + (v.bankOn ? ' bank' : '') }, h('i', { id: 'timer' }))),
+      h('div', { class: 'pw' }, v.turn === p.id && h('i', { id: 'timer', class: 'ring' + (v.bankOn ? ' bank' : '') }), faceOf(p), h('div', { class: 'plate' },
+        h('span', { class: 'nm' }, medal && h('b', { class: 'medal m' + medal, title: `ชิปมากเป็นที่ ${medal}` }, String(medal)), p.name), h('span', { class: 'st', style: { '--len': amt(p.stack).length } }, amt(p.stack))),
         v.money && ['fixed', 'pko'].includes(v.cfg.bountyMode) && p.head > 0 && h('span', { class: 'head', title: 'ค่าหัว' }, fmt(p.head)),
         v.btn === seat && h('span', { class: 'dealer', title: 'ปุ่มเจ้ามือ' }, 'D'),
         p === my && h('span', { class: 'mine-info' }, spot && h('span', { class: 'spot', title: 'ตำแหน่งของคุณ' }, spot),
@@ -803,7 +802,11 @@ function render() {
   const total = v.street === 'end' ? v.result?.pot : v.pot;
   const more = [v.pots.length > 1 && `(${v.pots.map(amt).join(' + ')})`, v.street === 'end' && v.result?.rake && `· rake ${amt(v.result.rake)}`].filter(Boolean).join(' ');
   $('potText').replaceChildren(...(total ? [`Pot ${amt(total)} `, more && h('span', { class: prefs.digits || (amt(total) + more).length > 20 ? 'low' : '' }, more)] : []).filter(Boolean));
+  const named = prefs.handName && my?.cards[0] && v.board.length >= 3 && !v.board2 && v.street !== 'end';
+  $('made').hidden = !named;
+  $('made').textContent = named ? bestHand([...my.cards, ...v.board]).name : '';
   $('say').textContent = centerText();
+  $('inviteBtn').classList.toggle('late', v.phase !== 'lobby');
 
   drawBar();
   tickClock();
@@ -856,6 +859,9 @@ function chipRanks(v) {
 
 // เก็บเป็น element เดิมไว้ใช้ซ้ำ วาดโต๊ะใหม่กี่ครั้งรูปก็ไม่กะพริบ
 const faces = new Map(), FACE_KEY = 'poker-face' + profile;
+// ไม่ได้ใส่รูป: วงสีกับตัวแรกของชื่อ สีตามลำดับที่เข้าห้องจึงไม่ซ้ำกันบนโต๊ะเดียว
+const HUE = [208, 14, 150, 268, 34, 186, 330, 96, 232, 300];
+const faceOf = p => faces.get(p.id) || h('span', { class: 'face ini', 'aria-hidden': 'true', style: { '--hue': HUE[(parseInt(p.id.slice(1)) - 1) % HUE.length] } }, ([...p.name.replace(/^[เแโใไ\s]+/, '')][0] || '?').toUpperCase());
 function myFace() { const x = store.get(FACE_KEY) || ''; return okFace(x) ? x : ''; }
 function onFace(id, img) {
   if (img) faces.set(id, h('img', { class: 'face', src: img, alt: '' })); else faces.delete(id);
@@ -928,6 +934,8 @@ function drawStat() {
   const v = view, on = v.cfg.mode === 'tournament' && v.phase === 'playing';
   $('stat').hidden = !on;
   if (!on) return;
+  const home = document.documentElement.classList.contains('wide') ? document.querySelector('#room > header') : $('table'); // จอตั้งอยู่บนผ้าโต๊ะ จอกว้างอยู่หัวจอ
+  if ($('stat').parentNode !== home) home.append($('stat'));
   const chips = p => p.stack + p.total, live = v.players.filter(p => chips(p) > 0), my = me(), mine = my ? chips(my) : 0;
   const avg = Math.round((v.players.reduce((a, p) => a + chips(p), 0) + (v.street && v.street !== 'end' ? v.pot - v.players.reduce((a, p) => a + p.total, 0) : 0)) / live.length);
   const paid = v.money?.prizes.length, left = live.length - paid;
@@ -1023,6 +1031,7 @@ function drawBar() {
   const key = v.opts && !v.paused && autoTurn !== v.turnNo ? `turn${v.turnNo}-${JSON.stringify(v.opts)}` : null;
   if (key && key === barKey) return;
   barKey = key;
+  $('room').classList.remove('raising');
   if (key) return bar.replaceChildren(...turnControls(v.opts));
 
   const btn = (text, msg, cls = 'primary') => h('button', { class: 'btn ' + cls, onclick: () => net.do(msg) }, text);
@@ -1071,20 +1080,18 @@ function drawBar() {
   } else if (my.sitOut) {
     out.push(note(v.cfg.mode === 'cash' ? 'คุณพักอยู่ มือต่อไปจะไม่ได้ไพ่' : 'คุณไม่อยู่ ระบบเล่น check/fold ให้'), btn('กลับมาเล่น', { t: 'sitout', on: false }));
   } else {
-    if (prefs.handName && my.cards[0] && v.board.length >= 3) out.push(note(`มือคุณ: ${bestHand([...my.cards, ...v.board]).name}`));
+    // ระหว่างมือมีแถวเดียว ใครกำลังคิดดูจากวงเวลารอบรูป ส่วนไพ่ที่จะโชว์แตะบนโต๊ะได้ตลอด
     if (v.vote && my.inHand && !my.folded) {
       if (v.vote.yes.includes(my.id)) out.push(note('ตอบแล้ว รอคนอื่นตกลง'));
       else out.push(note('All-in แล้ว เปิดไพ่ที่เหลือกี่รอบดี'), h('div', { class: 'acts vote' }, btn('รอบเดียว', { t: 'vote', yes: false }, ''), btn('สองรอบ', { t: 'vote', yes: true })));
     } else if (v.vote) out.push(note('รอตกลงว่าจะเปิดไพ่กี่รอบ'));
-    if (v.street === 'end' && my.show) out.push(note('เพื่อนเห็นไพ่คุณแล้ว'));
-    if (v.street === 'end' && my.inHand) { /* ปุ่มเลือกโชว์อยู่ท้ายแถบ */ }
-    else if (v.turn === my.id) out.push(note('เล่นให้ตามที่เลือกไว้'));
-    else if (v.turn) {
-      out.push(note(`รอ ${player(v.turn).name}`));
-      if (prefs.preAct && my.inHand && !my.folded && !my.allIn && (!my.acted || owed(v, my))) out.push(planButtons(v, my));
-    }
+    else if (v.street === 'end' && my.show) out.push(note('เพื่อนเห็นไพ่คุณแล้ว'));
+    else if (v.turn && v.turn === my.id) out.push(note('เล่นให้ตามที่เลือกไว้'));
+    else if (v.turn && prefs.preAct && my.inHand && !my.folded && !my.allIn && (!my.acted || owed(v, my))) out.push(planButtons(v, my));
+    else if (canPick(my) && (v.street === 'end' || my.folded || my.allIn)) out.push(pickRow(my)); // ยังมีตาเล่นอยู่ไม่ขึ้นแถวนี้ กันกดโดนตอนปุ่มสลับ
+    else if (v.turn) out.push(note(`รอ ${player(v.turn).name}`));
     else if (v.street && !my.inHand) out.push(note('รอมือถัดไป'));
-    if (canPick(my)) out.push(pickRow(my));
+    else if (my.allIn && v.street !== 'end') out.push(note('รอเปิดไพ่กลาง'));
   }
   if (v.rest && isBoss() && !v.paused && (!my || my.place > 1 || v.canRebuy)) out.push(btn('เล่นต่อเลย', { t: 'endbreak' }, ''));
   bar.replaceChildren(h('div', { class: 'idle' }, out));
@@ -1094,8 +1101,7 @@ function drawBar() {
 function turnControls(o) {
   const v = view, my = me(), turnNo = v.turnNo;
   const act = (a, amt) => net.do({ t: 'act', a, amt, turnNo });
-  const rows = [h('p', { class: 'hand' }, prefs.handName && v.board.length >= 3 ? `มือคุณ: ${bestHand([...my.cards, ...v.board]).name}` : 'ตาคุณแล้ว', h('span', { id: 'bankNote' }))];
-  const main = h('div', { class: 'acts' });
+  const rows = [], main = h('div', { class: 'acts' });
 
   if (o.toCall) {
     main.append(h('button', { class: 'btn fold', onclick: () => act('fold') }, 'Fold'),
@@ -1104,7 +1110,7 @@ function turnControls(o) {
 
   if (o.canRaise) {
     const word = h('span'), label = h('small');
-    const go = h('button', { class: 'btn primary', onclick: () => act('raise', raiseTo) }, word, label);
+    const go = h('button', { class: 'btn primary go', onclick: () => act('raise', raiseTo) }, word, label);
     const range = h('input', { type: 'range', min: 0, max: 1000, 'aria-label': 'เลื่อนจำนวนที่ลง' });
     const num = h('input', { type: 'number', inputmode: 'decimal', step: 'any', min: 0, 'aria-label': prefs.showBB ? 'พิมพ์จำนวน BB ที่ลง' : 'พิมพ์จำนวนที่ลง' });
     const span = o.maxTo - o.minTo, quick = [];
@@ -1113,6 +1119,7 @@ function turnControls(o) {
       word.textContent = raiseTo === o.maxTo ? 'All-in' : v.curBet ? 'Raise เป็น' : 'Bet';
       label.textContent = amt(raiseTo);
       if (from !== range) range.value = span ? Math.sqrt((raiseTo - o.minTo) / span) * 1000 : 1000;
+      range.style.setProperty('--v', range.value / 10 + '%');
       for (const b of quick) b.classList.toggle('on', b.to === raiseTo);
       if (from !== num) num.value = prefs.showBB ? inBB(raiseTo) : raiseTo;
     };
@@ -1129,10 +1136,15 @@ function turnControls(o) {
     // มีคนลงก่อนแล้ว (รวม blind) เลือกเป็นเท่าของยอดนั้น ยังไม่มีใครลงเลือกตามกอง ยอดที่ลงไม่ได้ไม่ต้องโชว์
     const sizes = v.curBet ? [2, 3, 4, 5, 6].map(x => [x + 'x', v.curBet * x]) : [['ต่ำสุด', o.minTo], ['⅓', pot(1 / 3)], ['½', pot(.5)], ['¾', pot(.75)]];
     if (span) quick.push(...[...sizes, ['Pot', pot(1)]].filter(([t, n]) => t === 'ต่ำสุด' || (n >= o.minTo && n < o.maxTo)).map(([t, n]) => preset(t, n)), preset('All-in', o.maxTo));
-    if (span) rows.push(
-      h('div', { class: 'presets' }, quick),
-      h('div', { class: 'slide' }, range, num));
     set(o.minTo);
+    // แถบบาง: กด Raise ก่อนแล้วแถวเลือกยอดค่อยขึ้น ลงได้ยอดเดียว (all-in) ไม่มีอะไรให้เลือก กดแล้วลงเลย
+    if (span) {
+      const open = (on, to) => { $('room').classList.toggle('raising', on); to.focus({ preventScroll: true }); };
+      const more = h('button', { class: 'btn primary more', onclick: () => open(true, range) }, v.curBet ? 'Raise' : 'Bet');
+      main.prepend(h('button', { class: 'btn back', 'aria-label': 'ไม่ raise แล้ว', onclick: () => open(false, more) }, '✕'));
+      main.append(more);
+      rows.push(h('div', { class: 'presets' }, quick), h('div', { class: 'slide' }, range, num));
+    }
     main.append(go);
   }
   rows.push(main);
@@ -1147,9 +1159,9 @@ let startBeep = 0;
 function tickClock() {
   if (!view || !net) return;
   const t = performance.now(), bar = $('timer'), lv = $('level');
-  if (bar && (!view.paused || !bar.style.width)) {
+  if (bar && (!view.paused || !bar.style.cssText)) {
     const f = Math.max(0, Math.min(1, (view.paused ? view.turnLeft : turnEnd - t) / view.turnMs));
-    bar.style.width = f * 100 + '%';
+    bar.style.setProperty('--t', f);
     bar.classList.toggle('low', f < .3);
   }
   // นาฬิกาเดินเบาๆ ทุกวินาที เตือนตอนเหลือ 10 วิ (ถ้าเวลาต่อตายาวพอ) แล้วนับดังใน 5 วิสุดท้าย
@@ -1162,10 +1174,9 @@ function tickClock() {
     }
   }
   // เวลาสำรองของเรา: อยู่ข้างป้ายชื่อตลอด และบอกเป็นคำตอนถึงตา
-  const my = me(), using = view.bankOn && view.turn === view.me, bank = $('bank'), bankNote = $('bankNote');
+  const my = me(), using = view.bankOn && view.turn === view.me, bank = $('bank');
   const sec = Math.max(0, Math.ceil((!using ? my?.bank ?? 0 : view.paused ? view.turnLeft : turnEnd - t) / 1000));
   if (bank) { bank.textContent = `⏱\uFE0E ${sec}`; bank.classList.toggle('on', using); }
-  if (bankNote) bankNote.textContent = !view.cfg.bankSec ? '' : using ? ` · กำลังใช้เวลาสำรอง ${sec} วิ` : sec ? ` · เวลาสำรอง ${sec} วิ` : ' · เวลาสำรองหมดแล้ว';
   if (lv && view.levelLeft != null) {
     const s = Math.max(0, Math.ceil((view.paused ? view.levelLeft : levelEnd - t) / 1000));
     const { cfg, level, next } = view;
@@ -1405,6 +1416,7 @@ $('menuBtn').addEventListener('click', () => {
   }
   if (v?.canDeal) add('ขอตกลงแบ่งรางวัล', dealDialog);
   if (v && isBoss() && v.phase === 'playing' && v.cfg.mode === 'cash') add(v.bombNext ? 'ยกเลิก Bomb pot มือหน้า' : `มือหน้าเป็น Bomb pot (ลงคนละ ${v.cfg.bombBB} BB)`, () => net.do({ t: 'bomb', on: !v.bombNext }));
+  if (v && v.phase !== 'lobby') add('ชวนเพื่อน', invite);
   if (v) add('มือย้อนหลัง', () => net.do({ t: 'history' }));
   if (v?.recap) add('ไฮไลต์ทัวร์ล่าสุด', () => net.do({ t: 'recap' }));
   if (v?.cfg.mode === 'tournament') add('คะแนนสะสมของห้องนี้', () => askSeason());
