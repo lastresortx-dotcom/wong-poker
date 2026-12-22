@@ -38,7 +38,7 @@ export function savedRoom() {
 }
 
 export class Host {
-  constructor({ code, cfg, saved, token, name, face = '', onView, onStatus, onSay, onHistory, onSeason, onRecap, onChat, onFace }) {
+  constructor({ code, cfg, saved, desk, startAt, token, name, face = '', onView, onStatus, onSay, onHistory, onSeason, onRecap, onChat, onFace }) {
     Object.assign(this, { code, token, name, onView, onStatus, onSay, onHistory, onSeason, onRecap, onChat, onFace, isHost: true });
     this.said = new Map(); // token -> เวลาที่ส่งข้อความล่าสุด
     this.faces = new Map([[token, face]]); this.shownFaces = new Map(); // รูปโปรไฟล์ตาม token เก็บแค่ในแท็บนี้ ต่อกลับมาแล้วเครื่องเพื่อนส่งให้ใหม่
@@ -53,11 +53,14 @@ export class Host {
       if (st.turn) { st.bankOn = false; st.turnMs = st.cfg.turnSec * 1000 + 15000; st.deadline = (st.pausedAt ?? now) + st.turnMs; }
     } else {
       this.table = Table.create(cfg);
-      this.table.join(token, name, now);
+      // desk = เครื่องนี้คุมโต๊ะอย่างเดียว ไม่นั่ง เจ้าของบัญชีเข้ามาเล่นและสั่งเกมจากอีกเครื่อง
+      this.table.s.desk = !!desk && !!cloud.me;
+      if (!this.table.s.desk) this.table.join(token, name, now);
+      if (startAt) this.table.setStart(startAt, now);
     }
     const st = this.table.s;
     st.statsOn = cloud.enabled ? !!cloud.me : null;
-    if (cloud.me) st.accounts[token] = { pid: cloud.me.pid, name: cloud.me.name }; else delete st.accounts[token];
+    if (cloud.me && !st.desk) st.accounts[token] = { pid: cloud.me.pid, name: cloud.me.name }; else delete st.accounts[token];
     this.table.onHand = hand => { try { this.record(hand); } catch (e) { console.error(e); } }; // สถิติพังต้องไม่ทำให้เกมหยุด
     this.openPeer(0);
     this.stopLoop = steadyInterval(() => this.loop(), 250);
@@ -122,8 +125,11 @@ export class Host {
     const t = this.table, { accounts } = t.s;
     let { token } = m;
     if (acc) {
+      if (accounts[this.token]?.pid === acc.pid) { // เจ้าห้องเข้าจากอีกเครื่อง: ย้ายที่นั่งมาเมื่อเจ้าตัวกดยืนยันแล้วเท่านั้น
+        if (!m.take) return this.drop(conn, 'sameuser');
+        this.setDesk(true);
+      }
       for (const k of Object.keys(accounts)) if (accounts[k].pid === acc.pid && k !== token) {
-        if (k === this.token) return this.drop(conn, 'sameuser');
         if (t.byToken(k) || t.s.queue.some(q => q.token === k)) token = k; else delete accounts[k];
       }
       accounts[token] = acc;
@@ -137,6 +143,34 @@ export class Host {
     t.join(token, info.name, Date.now());
     this.publish();
     this.send(conn, { t: 'chat', list: this.chatLog() });
+  }
+
+  // คนที่สั่งเกมได้: เครื่องที่เปิดห้อง และบัญชีเดียวกันที่เข้ามาจากอีกเครื่อง
+  isBoss(token) {
+    const { desk, accounts } = this.table.s;
+    return token === this.token || (desk && !!cloud.me && accounts[token]?.pid === cloud.me.pid);
+  }
+
+  // เปิด: ฝากที่นั่งไว้ให้เครื่องอื่นของบัญชีนี้มารับ ปิด: เอาที่นั่งกลับมาเล่นที่เครื่องนี้
+  setDesk(on) {
+    const t = this.table, { accounts, queue } = t.s;
+    if (!cloud.me || on === t.s.desk) return false;
+    if (on) {
+      const spare = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
+      t.retoken(this.token, spare); t.offline(spare);
+      accounts[spare] = accounts[this.token]; delete accounts[this.token];
+      this.faces.set(spare, this.faces.get(this.token) || '');
+    } else {
+      const mine = Object.keys(accounts).filter(k => accounts[k].pid === cloud.me.pid);
+      for (const [c, i] of [...this.conns]) if (mine.includes(i.token)) { i.token = null; this.drop(c, 'replaced'); }
+      const seat = mine.find(k => t.byToken(k) || queue.some(q => q.token === k));
+      if (seat) t.retoken(seat, this.token);
+      for (const k of mine) delete accounts[k];
+      accounts[this.token] = { pid: cloud.me.pid, name: cloud.me.name };
+      t.join(this.token, this.name, Date.now());
+    }
+    t.s.desk = on;
+    return true;
   }
 
   // ส่งรูปเฉพาะของคนที่อยู่ในโต๊ะ และเฉพาะที่ปลายทางยังไม่มี
@@ -193,16 +227,20 @@ export class Host {
 
   // คำสั่งจากผู้เล่น (รวมเจ้าห้องเอง) engine เป็นคนตรวจว่าทำได้ไหม
   command(token, m, name = this.name) {
-    const t = this.table, now = Date.now(), p = t.byToken(token), id = p?.id, host = token === this.token;
+    const t = this.table, now = Date.now(), p = t.byToken(token), id = p?.id, host = this.isBoss(token), here = token === this.token;
     let ok = false;
     if (m.t === 'history') return this.sendHistory(token, t.historyFor(id));
     if (host && m.t === 'clearseason') t.clearSeason();
     if (m.t === 'season' || (host && m.t === 'clearseason')) return this.sendSeason(token);
     if (m.t === 'recap') return this.sendRecap(token);
     if (m.t === 'face') { if (okFace(m.img)) { this.faces.set(token, m.img); this.publish(); } return; }
+    if (here && t.s.desk && (m.t === 'sit' || m.t === 'queue')) return;
+    if (host && !here && m.t === 'close') return this.onStatus('ended');
     if (m.t === 'sit') ok = t.sit(token, name, now);
     else if (m.t === 'queue') ok = m.on ? t.enqueue(token, name, now) : t.unqueue(token);
     else if (host && m.t === 'start') ok = t.start(now);
+    else if (host && m.t === 'startat') ok = t.setStart(m.at, now);
+    else if (here && m.t === 'desk') ok = this.setDesk(!!m.on);
     else if (host && m.t === 'pause') ok = t.pause(!!m.on, now);
     else if (host && m.t === 'reset') { t.reset(); ok = true; }
     else if (host && m.t === 'kick') ok = this.kick(m.id, now);
@@ -277,15 +315,20 @@ export class Host {
     if (this.table.tick(now) || seated) this.publish();
   }
 
+  viewOf(token, now) {
+    const t = this.table, v = t.viewFor(t.byToken(token)?.id, now, token);
+    return { ...v, boss: this.isBoss(token), ...(t.s.desk && token === this.token && { canSeat: false, canQueue: false }) };
+  }
+
   publish() {
     if (this.closed) return;
     const now = Date.now(), t = this.table;
     if (t.s.phase === 'finished') { this.wrapUp(); this.upload(true); }
-    for (const [c, i] of this.conns) if (i.token) this.send(c, { t: 'view', v: t.viewFor(t.byToken(i.token)?.id, now, i.token) });
+    for (const [c, i] of this.conns) if (i.token) this.send(c, { t: 'view', v: this.viewOf(i.token, now) });
     for (const [c, i] of this.conns) if (i.token) this.syncFaces(i.faces, (id, img) => this.send(c, { t: 'face', id, img }));
     this.syncFaces(this.shownFaces, (id, img) => this.onFace(id, img));
     this.save();
-    this.onView(t.viewFor(t.byToken(this.token)?.id, now));
+    this.onView(this.viewOf(this.token, now));
   }
 
   save() {
@@ -308,8 +351,8 @@ export class Host {
 }
 
 export class Client {
-  constructor({ code, token, name, face = '', onView, onStatus, onSay, onHistory, onSeason, onRecap, onChat, onFace }) {
-    Object.assign(this, { code, token, name, face, onView, onStatus, onSay, onHistory, onSeason, onRecap, onChat, onFace, isHost: false });
+  constructor({ code, token, name, take = false, face = '', onView, onStatus, onSay, onHistory, onSeason, onRecap, onChat, onFace }) {
+    Object.assign(this, { code, token, name, take, face, onView, onStatus, onSay, onHistory, onSeason, onRecap, onChat, onFace, isHost: false });
     this.connect();
     this.timer = setInterval(() => this.loop(), 4000);
     this.wake = () => { if (document.visibilityState === 'visible') this.loop(); };
@@ -358,7 +401,7 @@ export class Client {
       this.last = Date.now();
       clearTimeout(round.timer); clearTimeout(round.giveUp);
       if (relay) round.peer?.destroy(); else round.relay?.close();
-      const hello = ticket => { if (conn === this.conn && conn.open) conn.send({ t: 'hello', token: this.token, name: this.name, face: this.face, ticket, anon: !cloud.me }); };
+      const hello = ticket => { if (conn === this.conn && conn.open) conn.send({ t: 'hello', token: this.token, name: this.name, face: this.face, ticket, take: this.take, anon: !cloud.me }); };
       if (!cloud.me) return hello(null);
       this.ticket ??= cloud.ticket(this.code).catch(() => { this.ticket = null; return null; }); // พลาดแล้วลองใหม่ตอนต่อรอบหน้า
       within(5000, this.ticket).then(hello);
@@ -366,7 +409,7 @@ export class Client {
     conn.on('data', m => {
       if (conn !== this.conn || this.closed) return;
       this.last = Date.now();
-      if (m?.t === 'view') { this.missing = this.failed = false; this.onStatus('ok'); this.onView(m.v); }
+      if (m?.t === 'view') { this.missing = this.failed = this.take = false; this.onStatus('ok'); this.onView(m.v); }
       else if (m?.t === 'say') this.onSay(m.id, m.text);
       else if (m?.t === 'face') { if (okFace(m.img)) this.onFace(m.id, m.img); }
       else if (m?.t === 'chat') this.onChat(m.list);

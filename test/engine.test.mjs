@@ -274,6 +274,33 @@ test('อันดับเลื่อนเมื่อคนตกรอบ�
   t.rebuy('p3'); assert.deepEqual(t.s.players.map(p => p.place), [null, 4, null, null]); assert.equal(P(t, 2).boo, null);
 });
 
+test('ตั้งเวลาเริ่ม: ถึงเวลาเริ่มเอง คนไม่พอรอแล้วให้เวลาอีก 1 นาที แก้และยกเลิกได้', () => {
+  const lobby = n => { const t = Table.create({ mode: 'tournament', stack: 1000, sb: 10, turnSec: 30 }); for (let i = 1; i <= n; i++) t.join('t' + i, 'P' + i, 0); return t; };
+  let t = lobby(3);
+  assert.equal(t.setStart(500, 1000), false); assert.equal(t.setStart(1e12, 0), false); assert.equal(t.setStart('9', 0), false);
+  assert.ok(t.setStart(60000, 0)); assert.equal(t.viewFor('p1', 20000).startLeft, 40000);
+  t.shift(5000); assert.equal(t.s.startAt, 60000); // เวลาจริง ปิดหน้าไปแล้วกลับมาก็ยังเวลาเดิม
+  assert.equal(t.tick(59999), false); assert.equal(t.s.phase, 'lobby');
+  assert.ok(t.tick(60000)); assert.equal(t.s.phase, 'playing'); assert.equal(t.s.startAt, null);
+  assert.equal(t.setStart(90000, 61000), false); // เริ่มแล้วตั้งไม่ได้
+  t = lobby(1); t.setStart(60000, 0);
+  assert.ok(t.tick(60000)); assert.ok(t.s.startLate); assert.equal(t.tick(60250), false);
+  t.join('t2', 'P2', 70000); assert.ok(t.tick(70000)); assert.equal(t.s.startAt, 130000); assert.equal(t.s.startLate, false);
+  t.tick(129999); assert.equal(t.s.phase, 'lobby'); t.tick(130000); assert.equal(t.s.phase, 'playing');
+  t = lobby(2); t.setStart(60000, 0); assert.ok(t.setStart(null, 1000)); t.tick(1e6); assert.equal(t.s.phase, 'lobby');
+  t.setStart(2e6, 1e6); assert.ok(t.start(1e6 + 1)); assert.equal(t.s.startAt, null);
+});
+
+test('คอมคุมโต๊ะ: ย้ายที่นั่งไปอีกเครื่อง ไพ่ ชิป และคะแนนตามไป และเล่นอีกรอบยังคุมโต๊ะอยู่', () => {
+  const t = T([1000, 700]), p = P(t, 0), cards = [...p.cards];
+  t.s.season.rows[p.token] = { name: 'x', pts: 5 }; t.s.desk = true;
+  const old = p.token; t.retoken(old, 'phone');
+  assert.equal(t.byToken(old), undefined); assert.equal(t.byToken('phone'), p); assert.deepEqual(p.cards, cards); assert.equal(p.stack + p.total, 1000);
+  assert.equal(t.s.season.rows.phone.pts, 5); assert.equal(t.s.season.rows[old], undefined);
+  assert.ok(t.viewFor(undefined, 0, old).players.every(x => x.cards.every(c => c === null))); // เครื่องที่คุมโต๊ะไม่เห็นไพ่ใคร
+  t.reset(); assert.equal(t.s.desk, true);
+});
+
 test('Add-on: เปิดหลัง level ที่ตั้ง คนละครั้ง ตอบครบแล้วเล่นต่อทันที', () => {
   const t = T([1000, 1000], { addonAt: 1, addonStack: 500, turnSec: 180 });
   assert.equal(t.takeAddon('p1', true), false);

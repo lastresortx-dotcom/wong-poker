@@ -40,7 +40,7 @@ if (!token) {
   store.set(tokenKey, token);
 }
 
-let net = null, view = null, turnEnd = 0, levelEnd = 0, restEnd = 0, keepEnd = 0, dealEnd = 0;
+let net = null, view = null, turnEnd = 0, levelEnd = 0, restEnd = 0, keepEnd = 0, dealEnd = 0, startEnd = 0;
 let warned = Infinity; // วินาทีล่าสุดที่เตือนไปแล้วในตานี้
 let barKey = null, raiseTo = 0;
 let seen = { hand: 0, board: 0, board2: 0 };
@@ -106,18 +106,39 @@ const BOUNTY_HINT = {
   fixed: 'น็อกแล้วได้ค่าหัวเต็ม', pko: 'ได้ครึ่งหนึ่งทันที อีกครึ่งไปเพิ่มค่าหัวของคนน็อก', mystery: 'น็อกแล้วเปิดซองสุ่มรางวัล ซองสุดท้ายเป็นของแชมป์',
 };
 
+// สวิตช์เปิดปิดพร้อมช่องย่อยที่โผล่เมื่อเปิด
+function ruleRow(title, hint, on, fields = [], only = null) {
+  const box = h('input', { type: 'checkbox', role: 'switch', checked: !!on });
+  const more = h('fieldset', { class: 'opts' }, fields);
+  const sync = () => { more.hidden = more.disabled = !box.checked || !fields.length; }; // disabled: ช่องที่ซ่อนอยู่ต้องไม่กันการส่งฟอร์ม
+  box.addEventListener('change', sync); sync();
+  const el = h('fieldset', { class: 'rule' }, h('label', { class: 'switch' }, h('span', {}, h('b', {}, title), h('small', {}, hint)), box), more);
+  return { el, only, box, get on() { return box.checked; } };
+}
+
+// ช่องเลือกวันเวลาเริ่ม ตามเวลาของเครื่องนี้
+function whenInput(at) {
+  if (!at) { const d = new Date(Date.now() + 30 * 60000); d.setHours(d.getHours() + 1, 0, 0, 0); at = +d; }
+  const local = t => new Date(t - new Date(t).getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+  const el = h('input', { type: 'datetime-local', class: 'when', required: true, value: local(at), 'aria-label': 'วันและเวลาที่เริ่ม' });
+  const read = () => +new Date(el.value);
+  const check = () => { const t = read() - Date.now(); el.setCustomValidity(!el.value || (t > 0 && t < 30 * 86400000) ? '' : 'เลือกเวลาที่ยังมาไม่ถึง ล่วงหน้าได้ไม่เกิน 30 วัน'); return el.reportValidity(); };
+  el.addEventListener('input', () => el.setCustomValidity(''));
+  return { el, read, check };
+}
+function whenText(at) {
+  const d = new Date(at), day = new Date(), time = d.toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' });
+  const same = x => d.toDateString() === x.toDateString();
+  if (same(day)) return `${time} น.`;
+  day.setDate(day.getDate() + 1);
+  return (same(day) ? 'พรุ่งนี้' : d.toLocaleDateString('th-TH', { weekday: 'short', day: 'numeric', month: 'short' })) + ` ${time} น.`;
+}
+
 // ชุดตัวเลือกกติกา ใช้ทั้งหน้าเปิดห้องและเมนูของเจ้าห้อง
 function rulesForm(cfg, cash, { locked = false, closed = false } = {}) { // locked = เริ่มแล้ว แก้เรื่องเงินไม่ได้
   const num = (value, min, max) => h('input', { type: 'number', inputmode: 'numeric', value, min, max, required: true });
   const val = i => Math.min(+i.max, Math.max(+i.min, Math.round(+i.value) || 0));
-  const row = (title, hint, on, fields = [], only = null) => {
-    const box = h('input', { type: 'checkbox', role: 'switch', checked: !!on });
-    const more = h('fieldset', { class: 'opts' }, fields);
-    const sync = () => { more.hidden = more.disabled = !box.checked || !fields.length; }; // disabled: ช่องที่ซ่อนอยู่ต้องไม่กันการส่งฟอร์ม
-    box.addEventListener('change', sync); sync();
-    const el = h('fieldset', { class: 'rule' }, h('label', { class: 'switch' }, h('span', {}, h('b', {}, title), h('small', {}, hint)), box), more);
-    return { el, only, box, get on() { return box.checked; } };
-  };
+  const row = ruleRow;
   const inline = (a, input, b) => h('label', {}, a, input, b);
   const seven = num(cfg.sevenTwo || 3, 1, 50), every = num(cfg.bombEvery || 10, 1, 100), bombBB = num(cfg.bombBB || 5, 1, 50), bank = num(cfg.bankSec || 30, 5, 300);
   const lv = n => num(n, 1, MAX_LEVELS);
@@ -196,6 +217,12 @@ function rulesForm(cfg, cash, { locked = false, closed = false } = {}) { // lock
     }),
   };
 }
+// ตัวเลือกของเครื่องที่เปิดห้อง
+const createWhen = whenInput(), createHost = {
+  desk: ruleRow('ให้เครื่องนี้คุมโต๊ะอย่างเดียว', 'ไม่กินที่นั่ง คุณเข้าเล่นและสั่งเกมจากมือถือด้วยบัญชีเดิม ต้องเปิดเครื่องนี้ค้างไว้และตั้งไม่ให้ sleep', false),
+  start: ruleRow('ตั้งเวลาเริ่ม', 'เพื่อนเข้ามารอได้ก่อน พอถึงเวลาเกมเริ่มเองถ้ามีอย่างน้อย 2 คน', false, [createWhen.el]),
+};
+$('hostBox').append(h('div', { class: 'rules' }, cloud.enabled && createHost.desk.el, createHost.start.el));
 const createRules = rulesForm({ bankSec: 30, anteFrom: 3, breakEvery: 6, lateUntil: 4, buyIn: 100 }, true);
 
 // ตาราง blind ที่แก้ได้ แถวที่ fixed ลงไปแก้ไม่ได้แล้ว anteOf() = กติกา ante ตอนนี้ ถ้าทุกคนจ่ายจะแก้ยอดแต่ละ level ได้
@@ -347,10 +374,11 @@ $('createForm').addEventListener('submit', e => {
   e.preventDefault();
   const name = getName();
   if (!name) return;
+  if (createHost.start.on && !createWhen.check()) return;
   const old = savedRoom();
   if (old && !confirm(`ห้อง ${old.code} ที่เปิดค้างไว้จะหายไป เปิดห้องใหม่เลยไหม`)) return;
   const v = id => +$(id).value;
-  enter(newCode(), name, { cfg: { mode: e.target.elements.mode.value, stack: v('stack'), sb: v('sb'), turnSec: v('turnSec'), ...createTour.read(), ...createRules.read() } });
+  enter(newCode(), name, { desk: createHost.desk.on, startAt: createHost.start.on ? createWhen.read() : null, cfg: { mode: e.target.elements.mode.value, stack: v('stack'), sb: v('sb'), turnSec: v('turnSec'), ...createTour.read(), ...createRules.read() } });
 });
 $('joinForm').addEventListener('submit', e => {
   e.preventDefault();
@@ -369,7 +397,7 @@ function resume() {
   enter(saved.code, cloud.me?.name || mine?.name || nameInput.value.trim() || 'เจ้าห้อง', { saved });
 }
 
-function enter(code, name, host) {
+function enter(code, name, host, take = false) { // take = ย้ายที่นั่งจากเครื่องที่เปิดห้องมาเครื่องนี้
   if (typeof Peer === 'undefined') { showHome(); return openDialog(h('p', {}, 'โหลดระบบเชื่อมต่อไม่สำเร็จ เช็กอินเทอร์เน็ตแล้วรีเฟรชหน้านี้')); }
   history.replaceState(null, '', location.pathname + location.search + '#' + code);
   $('home').hidden = true; $('room').hidden = false;
@@ -380,7 +408,7 @@ function enter(code, name, host) {
   $('info').textContent = `ห้อง ${code}`;
   const opts = { code, token, name, onView, onStatus, onSay, onHistory, onSeason, onRecap, onChat, onFace, face: myFace() };
   onStatus('connecting');
-  net = host ? new Host({ ...opts, ...host }) : new Client(opts);
+  net = host ? new Host({ ...opts, ...host }) : new Client({ ...opts, take });
   keepAwake();
 }
 
@@ -401,12 +429,20 @@ const BYE = {
   needlogin: 'ห้องนี้ต้องเข้าสู่ระบบก่อน แล้วกดเข้าห้องอีกครั้ง',
   verify: 'ตรวจบัญชีไม่สำเร็จ ลองเข้าห้องอีกครั้ง ถ้ายังไม่ได้ให้ออกจากระบบแล้วเข้าใหม่',
   closed: 'เจ้าห้องปิดห้องแล้ว',
-  sameuser: 'บัญชีนี้เป็นเจ้าห้องอยู่ในอีกเครื่องหนึ่ง เข้าจากเครื่องนี้ด้วยบัญชีเดียวกันไม่ได้',
   kicked: 'เจ้าห้องเชิญคุณออกจากห้อง',
   replaced: 'คุณเปิดห้องนี้ในอีกแท็บหรืออีกเครื่องแล้ว หน้านี้จึงหยุดทำงาน',
   same: 'แท็บนี้ใช้ตัวตนเดียวกับเจ้าห้อง ถ้าอยากเล่นอีกคนในเครื่องเดียวกัน ให้เติม ?p=2 ก่อนเครื่องหมาย # ในลิงก์',
 };
+// เจ้าห้องเปิดลิงก์จากอีกเครื่อง
+function askTake(code) {
+  history.replaceState(null, '', location.pathname + location.search);
+  showHome();
+  openDialog(h('h2', {}, 'ย้ายมาเล่นที่เครื่องนี้ไหม'), h('p', {}, 'บัญชีนี้เปิดห้องอยู่ที่อีกเครื่องหนึ่ง ถ้าย้ายมา ที่นั่ง ชิป และไพ่จะมาอยู่ที่นี่ ส่วนเครื่องนั้นจะคุมโต๊ะอย่างเดียว ต้องเปิดหน้าเว็บค้างไว้เหมือนเดิม'),
+    h('button', { class: 'btn primary wide', onclick: () => { dlg.close(); enter(code, cloud.me?.name || getName(), null, true); } }, 'ย้ายมาเล่นที่นี่'));
+}
 function onStatus(s) {
+  if (s === 'sameuser') return askTake(net.code);
+  if (s === 'ended') { exit(); return openDialog(h('p', {}, 'คุณสั่งปิดห้องจากอีกเครื่องแล้ว')); }
   if (BYE[s]) { history.replaceState(null, '', location.pathname + location.search); return showHome(BYE[s]); }
   $('notice').hidden = !NOTICE[s];
   $('notice').textContent = NOTICE[s] || '';
@@ -438,6 +474,7 @@ function onView(v) {
   view = v;
   turnEnd = t + (v.turnLeft ?? 0);
   levelEnd = t + (v.levelLeft ?? 0);
+  startEnd = t + (v.startLeft ?? 0);
   dealEnd = t + (v.deal?.left ?? 0);
   keepEnd = t + (v.keepLeft ?? 0);
   restEnd = t + (v.rest?.left ?? v.waitLeft ?? 0);
@@ -847,9 +884,10 @@ function onSeason({ no, rows }) {
     no > 0 && h('div', { class: 'scroll' }, h('table', {}, h('thead', {}, h('tr', {}, head.map(x => h('th', {}, x)))),
       h('tbody', {}, rows.map((r, i) => h('tr', { class: r.me ? 'mine' : '' }, [`${i + 1}. ${r.name}`, h('b', {}, fmt(r.pts)), r.wins, r.played, r.kos, ...(net ? [signed(r.net)] : [])].map(x => h('td', {}, typeof x === 'number' ? String(x) : x))))))),
     h('p', { class: 'hint' }, 'ได้แต้มเท่าจำนวนคนที่จบอันดับไม่ดีกว่าเรา นับตัวเองด้วย ที่ 1 บวกอีก 3 ที่ 2 บวก 2 ที่ 3 บวก 1 ปิดห้องแล้วคะแนนหาย'),
-    no > 0 && isHost() && h('button', { class: 'btn wide', onclick: () => { if (confirm('ล้างคะแนนสะสมทั้งหมดไหม')) askSeason('clearseason'); } }, 'ล้างคะแนน'));
+    no > 0 && isBoss() && h('button', { class: 'btn wide', onclick: () => { if (confirm('ล้างคะแนนสะสมทั้งหมดไหม')) askSeason('clearseason'); } }, 'ล้างคะแนน'));
 }
-const isHost = () => !!net?.isHost;
+const isBoss = () => !!(net?.isHost || view?.boss); // สั่งเกมได้: เครื่องที่เปิดห้อง หรือบัญชีเดียวกันจากอีกเครื่อง
+const isDesk = () => !!(net?.isHost && view?.desk); // เครื่องนี้คุมโต๊ะอย่างเดียว
 const askSeason = (t = 'season') => net.do({ t });
 
 function drawInfo() {
@@ -866,6 +904,7 @@ const ended = my => `คุณจบอันดับ ${my.place}${my.prize > 0
 
 // คนที่ไม่ได้นั่ง: อยู่ในคิว ต่อคิว แตะที่ว่าง หรือแค่ดู
 function watching(v, my, note, btn) {
+  if (isDesk()) return [note('เครื่องนี้คุมโต๊ะอยู่ ห้ามปิดหน้านี้ และอย่าให้เครื่อง sleep')];
   const { pos, n } = v.queue, full = n > 0 || v.players.filter(p => p.seat != null).length >= MAX_SEATS;
   if (pos) return [note(`คุณอยู่คิวที่ ${pos} จาก ${n} พอมีที่ว่างจะได้นั่งเลย`), btn('ออกจากคิว', { t: 'queue', on: false }, '')];
   if (v.canRebuy) return [note(full ? 'คืนที่นั่งไปแล้ว ถ้าซื้อใหม่จะได้ต่อคิวรอที่' : 'ยังซื้อใหม่ได้'), btn(`ซื้อใหม่ ${fmt(v.cfg.stack)}`, { t: 'rebuy' })];
@@ -888,18 +927,21 @@ function drawBar() {
   const between = my && !(my.inHand && v.street && v.street !== 'end');
   if (v.phase === 'lobby') {
     const n = v.players.filter(p => p.conn).length;
-    if (net.isHost) out.push(note(n < 2 ? 'ส่งลิงก์ชวนเพื่อนก่อน ต้องมีอย่างน้อย 2 คน' : `พร้อมแล้ว ${n} คน`),
-      n < 2 ? h('button', { class: 'btn primary', onclick: invite }, 'ชวนเพื่อน') : btn('เริ่มเกม', { t: 'start' }));
-    else if (my) out.push(note(`มากันแล้ว ${n} คน รอเจ้าห้องกดเริ่ม`));
+    if (v.startAt) out.push(h('p', { id: 'startNote' }));
+    if (isDesk()) out.push(note(`เครื่องนี้คุมโต๊ะอย่างเดียว ห้ามปิดหน้านี้ และอย่าให้เครื่อง sleep ถ้าจะเล่น ให้เข้าห้อง ${net.code} จากมือถือด้วยบัญชี ${cloud.me?.name}`));
+    if (isBoss()) out.push(note(n < 2 ? 'ส่งลิงก์ชวนเพื่อนก่อน ต้องมีอย่างน้อย 2 คน' : `พร้อมแล้ว ${n} คน`),
+      h('div', { class: 'acts vote' }, h('button', { class: 'btn', onclick: startDialog }, v.startAt ? 'แก้เวลาเริ่ม' : 'ตั้งเวลาเริ่ม'),
+        n < 2 ? h('button', { class: 'btn primary', onclick: invite }, 'ชวนเพื่อน') : btn(v.startAt ? 'เริ่มเลย' : 'เริ่มเกม', { t: 'start' })));
+    else if (my) out.push(note(`มากันแล้ว ${n} คน${v.startAt ? ' เปิดหน้านี้รอไว้ได้เลย' : ' รอเจ้าห้องกดเริ่ม'}`));
     else out.push(...watching(v, my, note, btn));
-    if (v.stats) out.push(h('p', { class: 'hint' }, !v.stats.on ? 'เจ้าห้องยังไม่ได้ login ห้องนี้จะไม่เก็บสถิติ' : `เก็บสถิติให้ ${v.stats.n} คนที่ login${v.stats.n < 2 ? ' (ต้องมีอย่างน้อย 2 คน)' : ''}${v.stats.mine ? '' : ' ไม่รวมคุณ'}`));
+    if (v.stats) out.push(h('p', { class: 'hint' }, !v.stats.on ? 'เจ้าห้องยังไม่ได้ login ห้องนี้จะไม่เก็บสถิติ' : `เก็บสถิติให้ ${v.stats.n} คนที่ login${v.stats.n < 2 ? ' (ต้องมีอย่างน้อย 2 คน)' : ''}${v.stats.mine || isDesk() ? '' : ' ไม่รวมคุณ'}`));
     if (v.queue.n && my) out.push(note(`รอคิว: ${v.queue.names.join(', ')}`));
   } else if (v.phase === 'finished') {
     out.push(h('div', { class: 'acts' }, h('button', { class: 'btn', onclick: scores }, 'ดูอันดับ'), v.recap && h('button', { class: 'btn', onclick: () => net.do({ t: 'recap' }) }, 'ไฮไลต์'), h('button', { class: 'btn', onclick: () => askSeason() }, 'คะแนนสะสม')));
-    out.push(net.isHost ? btn('เล่นอีกรอบ', { t: 'reset' }) : note('รอเจ้าห้องเริ่มรอบใหม่'));
+    out.push(isBoss() ? btn('เล่นอีกรอบ', { t: 'reset' }) : note('รอเจ้าห้องเริ่มรอบใหม่'));
   } else if (v.paused) {
     out.push(note('เจ้าห้องพักเกมไว้'));
-    if (net.isHost) out.push(btn('เล่นต่อ', { t: 'pause', on: false }));
+    if (isBoss()) out.push(btn('เล่นต่อ', { t: 'pause', on: false }));
   } else if (v.deal) {
     const { shares, yes, mine } = v.deal;
     out.push(note(`${player(v.deal.by).name} ขอแบ่งรางวัล${DEAL_NAME[v.deal.method]}`), h('p', { class: 'shares' }, Object.entries(shares).map(([id, n]) => h('span', {}, `${yes.includes(id) ? '✓ ' : ''}${player(id).name} `, h('b', {}, fmt(n))))),
@@ -918,7 +960,7 @@ function drawBar() {
       h('div', { class: 'acts vote' }, btn('ไม่เอา', { t: 'addon', yes: false }, ''), btn('ซื้อ add-on', { t: 'addon', yes: true })));
     else if (my.addon != null && v.rest?.addonOnly) out.push(note(my.addon ? 'ซื้อ add-on แล้ว' : 'ไม่ซื้อ add-on'));
     if (my.sitOut) out.push(btn('กลับมาเล่น', { t: 'sitout', on: false }));
-    if (net.isHost && v.rest) out.push(btn('เล่นต่อเลย', { t: 'endbreak' }, ''));
+    if (isBoss() && v.rest) out.push(btn('เล่นต่อเลย', { t: 'endbreak' }, ''));
   }
   else if (v.cfg.mode === 'cash' && my.stack === 0 && between) {
     out.push(note('ชิปหมดแล้ว'), btn(`ซื้อชิป ${fmt(v.cfg.stack)}`, { t: 'rebuy' }));
@@ -940,7 +982,7 @@ function drawBar() {
     else if (v.street && !my.inHand) out.push(note('รอมือถัดไป'));
     if (canPick(my)) out.push(pickRow(my));
   }
-  if (v.rest && net.isHost && !v.paused && (!my || my.place > 1 || v.canRebuy)) out.push(btn('เล่นต่อเลย', { t: 'endbreak' }, ''));
+  if (v.rest && isBoss() && !v.paused && (!my || my.place > 1 || v.canRebuy)) out.push(btn('เล่นต่อเลย', { t: 'endbreak' }, ''));
   bar.replaceChildren(h('div', { class: 'idle' }, out));
   tickClock();
 }
@@ -997,6 +1039,7 @@ function turnControls(o) {
 
 const clock = s => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 
+let startBeep = 0;
 function tickClock() {
   if (!view || !net) return;
   const t = performance.now(), bar = $('timer'), lv = $('level');
@@ -1025,6 +1068,14 @@ function tickClock() {
     const then = cfg.breakEvery && (level + 1) % cfg.breakEvery === 0 ? 'พักเบรก' : cfg.addonAt === level + 1 ? 'ช่วง add-on' : `→ ${fmt(next.sb)}/${fmt(next.bb)}` + (next.ante && !view.ante ? ' เริ่มมี ante' : '');
     lv.textContent = `Lv ${level + 1} อีก ${clock(s)} ${then}`;
   }
+  const startNote = $('startNote');
+  if (startNote && view.startAt) {
+    const s = Math.max(0, Math.ceil((startEnd - t) / 1000)), days = Math.floor(s / 86400), hours = Math.floor(s / 3600) % 24;
+    startNote.textContent = view.startLate ? 'ถึงเวลาเริ่มแล้ว พอครบ 2 คนจะเริ่มให้ใน 1 นาที'
+      : `เริ่มเอง ${whenText(view.startAt)} อีก ${days ? `${days} วัน ${hours} ชม.` : s >= 3600 ? `${hours}:${clock(s % 3600).padStart(5, '0')}` : clock(s)}`;
+    if (s !== startBeep && !view.startLate && (s === 60 || (s <= 5 && s > 0))) play(s === 60 ? 'warn' : 'tick');
+    startBeep = s;
+  }
   const dealNote = $('dealNote');
   if (view.deal) {
     if (dealNote) dealNote.textContent = `ต้องตกลงครบทุกคนใน ${clock(Math.max(0, Math.ceil((view.paused ? view.deal.left : dealEnd - t) / 1000)))}`;
@@ -1050,14 +1101,23 @@ dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); });
 
 function invite() {
   const url = `${location.origin}${location.pathname}?${OUTSIDE}=1#${net.code}`;
+  const at = view?.phase === 'lobby' && view.startAt && whenText(view.startAt);
   const input = h('input', { readonly: true, value: url, 'aria-label': 'ลิงก์ห้อง', onfocus: () => input.select() });
   const copy = h('button', { class: 'btn primary wide', onclick: async () => {
     try { await navigator.clipboard.writeText(url); copy.textContent = 'คัดลอกแล้ว'; } catch { input.select(); }
   } }, 'คัดลอกลิงก์');
-  openDialog(h('h2', {}, 'ชวนเพื่อน'), h('p', {}, 'ส่งลิงก์นี้ หรือบอกรหัสห้อง'), h('p', { class: 'bigcode' }, net.code), input, copy,
-    navigator.share ? h('button', { class: 'btn wide', onclick: () => navigator.share({ title: 'มาเล่นไพ่กัน', url }).catch(() => {}) }, 'แชร์ไปแอปอื่น') : '');
+  openDialog(h('h2', {}, 'ชวนเพื่อน'), h('p', {}, 'ส่งลิงก์นี้ หรือบอกรหัสห้อง' + (at ? ` เกมเริ่ม ${at}` : '')), h('p', { class: 'bigcode' }, net.code), input, copy,
+    navigator.share ? h('button', { class: 'btn wide', onclick: () => navigator.share({ title: 'มาเล่นไพ่กัน', ...(at && { text: `มาเล่นไพ่กัน เริ่ม ${at}` }), url }).catch(() => {}) }, 'แชร์ไปแอปอื่น') : '');
 }
 $('inviteBtn').addEventListener('click', invite);
+
+function startDialog() {
+  const when = whenInput(view.startAt > Date.now() ? view.startAt : 0), set = at => { net.do({ t: 'startat', at }); dlg.close(); };
+  openDialog(h('h2', {}, 'ตั้งเวลาเริ่ม'), h('p', { class: 'hint' }, 'พอถึงเวลาเกมเริ่มเองถ้ามีอย่างน้อย 2 คน ถ้ายังไม่ครบจะรอ คนที่ไม่ได้เปิดหน้าเว็บอยู่ตอนเริ่มจะไม่ได้นั่งในทัวร์ ต้องเข้าสายแทน'),
+    h('label', { class: 'field' }, 'วันและเวลา', when.el),
+    h('button', { class: 'btn primary wide', onclick: () => { if (when.check()) set(when.read()); } }, 'ตั้งเวลา'),
+    view.startAt && h('button', { class: 'btn wide', onclick: () => set(null) }, 'ยกเลิกเวลาที่ตั้งไว้'));
+}
 
 const DEAL_NAME = { icm: 'แบบ ICM', chip: 'ตามชิป' };
 const prizeText = v => `กองรางวัล ${fmt(v.money.pool)}${v.money.closed ? '' : ' (ยังไม่ปิดรับ)'}${v.money.fee ? ` หัก rake ${fmt(v.money.fee)} แล้ว` : ''}: ` + v.money.prizes.map((n, i) => `ที่ ${i + 1} ${fmt(n)}`).join(', ');
@@ -1183,7 +1243,7 @@ function onSay(id, text) {
 
 function rulesDialog() {
   const v = view, cfg = { ...v.cfg, ...v.newRules }, lines = ruleLines(cfg), tour = cfg.mode === 'tournament';
-  if (!net.isHost) return openDialog(h('h2', {}, 'กติกาของห้องนี้'), lines.length ? h('ul', { class: 'lines' }, lines.map(x => h('li', {}, x))) : h('p', {}, 'ไม่ได้เปิดกติกาเสริมไว้'));
+  if (!isBoss()) return openDialog(h('h2', {}, 'กติกาของห้องนี้'), lines.length ? h('ul', { class: 'lines' }, lines.map(x => h('li', {}, x))) : h('p', {}, 'ไม่ได้เปิดกติกาเสริมไว้'));
   const form = rulesForm(cfg, !tour, { locked: v.phase !== 'lobby', closed: !!v.money?.closed && v.phase !== 'lobby' }), levelMin = tour && levelInput(cfg.levelMin);
   let speed = cfg.speed;
   const own = () => { speed = 'custom'; }, table = tour && blindTable(cfg.levels, cfg.antes, v.level, own, form.ante);
@@ -1212,7 +1272,7 @@ function structure() {
     !on && v.players.length > 1 && h('p', {}, `มา ${v.players.length} คน น่าจะจบในราว ${span(estimateMin(c, v.players.length))}`),
     v.money && h('p', {}, prizeText(v)),
     h('ul', { class: 'lines' }, ruleLines(c).map(x => h('li', {}, x))),
-    net.isHost && v.phase !== 'finished' && h('button', { class: 'btn wide', onclick: rulesDialog }, 'แก้กติกาและตาราง blind'),
+    isBoss() && v.phase !== 'finished' && h('button', { class: 'btn wide', onclick: rulesDialog }, 'แก้กติกาและตาราง blind'),
     h('table', { class: 'levels' }, h('thead', {}, h('tr', {}, ['Level', 'Small', 'Big', 'Ante'].map(x => h('th', {}, x)))), h('tbody', {}, rows)));
   dlg.scrollTop = 0;
 }
@@ -1229,24 +1289,26 @@ $('menuBtn').addEventListener('click', () => {
     if (v.cfg.mode === 'cash') add('ลุกจากโต๊ะ (ดูต่อได้)', () => net.do({ t: 'leave' }));
   }
   if (v?.canDeal) add('ขอตกลงแบ่งรางวัล', dealDialog);
-  if (v && net.isHost && v.phase === 'playing' && v.cfg.mode === 'cash') add(v.bombNext ? 'ยกเลิก Bomb pot มือหน้า' : `มือหน้าเป็น Bomb pot (ลงคนละ ${v.cfg.bombBB} BB)`, () => net.do({ t: 'bomb', on: !v.bombNext }));
+  if (v && isBoss() && v.phase === 'playing' && v.cfg.mode === 'cash') add(v.bombNext ? 'ยกเลิก Bomb pot มือหน้า' : `มือหน้าเป็น Bomb pot (ลงคนละ ${v.cfg.bombBB} BB)`, () => net.do({ t: 'bomb', on: !v.bombNext }));
   if (v) add('มือย้อนหลัง', () => net.do({ t: 'history' }));
   if (v?.recap) add('ไฮไลต์ทัวร์ล่าสุด', () => net.do({ t: 'recap' }));
   if (v?.cfg.mode === 'tournament') add('คะแนนสะสมของห้องนี้', () => askSeason());
   if (v && cloud.me) add('อันดับของกลุ่ม', showRank);
   if (v?.cfg.mode === 'tournament') add('โครงสร้างทัวร์และตาราง blind', structure);
-  if (v) add(net.isHost ? 'แก้กติกา' : 'กติกา', rulesDialog);
+  if (v) add(isBoss() ? 'แก้กติกา' : 'กติกา', rulesDialog);
   add('ตั้งค่าเสียง หน้าจอ และธีมโต๊ะ', settings);
-  if (net.isHost) {
-    if (v.phase === 'playing') add(v.paused ? 'เล่นต่อ' : 'พักเกมทั้งโต๊ะ', () => net.do({ t: 'pause', on: !v.paused }));
-    for (const p of v.players) if (p !== my && p.seat != null && !p.place) add(`เชิญ ${p.name} ออก`, () => { if (confirm(`เชิญ ${p.name} ออกจากโต๊ะไหม`)) net.do({ t: 'kick', id: p.id }); });
-    add('ปิดห้อง', closeRoom, 'danger apart');
-  } else add('ออกจากห้อง', () => {
+  if (!net.isHost) add('ออกจากห้อง', () => {
     if (!confirm('ออกจากห้องไหม')) return;
     if (view?.queue.pos) net.do({ t: 'queue', on: false });
     if (my) net.do({ t: 'leave' });
     setTimeout(exit, 300);
   }, 'danger');
+  if (v && isBoss()) {
+    if (v.phase === 'playing') add(v.paused ? 'เล่นต่อ' : 'พักเกมทั้งโต๊ะ', () => net.do({ t: 'pause', on: !v.paused }));
+    for (const p of v.players) if (p !== my && p.seat != null && !p.place) add(`เชิญ ${p.name} ออก`, () => { if (confirm(`เชิญ ${p.name} ออกจากโต๊ะไหม`)) net.do({ t: 'kick', id: p.id }); });
+    if (net.isHost && cloud.me) add(v.desk ? 'กลับมาเล่นที่เครื่องนี้' : 'ให้เครื่องนี้คุมโต๊ะอย่างเดียว', () => net.do({ t: 'desk', on: !v.desk }));
+    add('ปิดห้อง', closeRoom, 'danger apart');
+  }
   openDialog(h('h2', {}, `ห้อง ${net.code}`), h('div', { class: 'stackv' }, items));
 });
 
@@ -1254,14 +1316,14 @@ $('menuBtn').addEventListener('click', () => {
 function closeRoom() {
   const n = view.players.filter(p => p !== me() && p.conn).length;
   const keep = cls => h('button', { class: 'btn wide ' + cls, onclick: () => dlg.close() }, 'ไม่ปิด เล่นต่อ');
-  openDialog(h('h2', {}, 'ปิดห้องไหม'), h('p', {}, `เกมจะจบทันที${n ? ` และเพื่อน ${n} คนจะหลุดออก` : ''} กลับมาเล่นต่อไม่ได้`),
+  openDialog(h('h2', {}, 'ปิดห้องไหม'), h('p', {}, `เกมจะจบทันที${n ? ` และเพื่อน ${n} คนจะหลุดออก` : ''} กลับมาเล่นต่อไม่ได้${net.isHost ? '' : ' ถ้าจะเปิดห้องใหม่ที่คอม ต้องกลับไปกดที่เครื่องนั้น'}`),
     h('button', { class: 'btn wide danger', onclick: () => {
       const yes = h('button', { class: 'btn wide danger', disabled: true, onclick: exitRoom }, 'ยืนยันปิดห้อง');
       openDialog(h('h2', {}, 'แน่ใจนะ ปิดห้องจริงๆ'), keep('primary'), yes);
       setTimeout(() => { yes.disabled = false; }, 1000);
     } }, 'ปิดห้อง'), keep('primary'));
 }
-function exitRoom() { dlg.close(); exit(); }
+function exitRoom() { dlg.close(); if (net.isHost) exit(); else net.do({ t: 'close' }); }
 
 function settings() {
   const change = (k, v) => {
@@ -1298,7 +1360,7 @@ function exit() {
   showHome();
 }
 
-addEventListener('beforeunload', e => { if (net?.isHost && view?.players.some(p => p !== me() && p.conn)) e.preventDefault(); });
+addEventListener('beforeunload', e => { if (net?.isHost && (view?.desk || view?.startAt) || net?.isHost && view?.players.some(p => p !== me() && p.conn)) e.preventDefault(); });
 addEventListener('hashchange', () => { if (!net) showHome(); });
 
 // ---------- เริ่ม ----------

@@ -252,6 +252,7 @@ th:first-child, td:first-child { text-align: left; overflow-wrap: anywhere; }
 #tourBox h3 { margin-top: 0; }
 details > summary { cursor: pointer; font-weight: 600; padding: 6px 0; }
 .opts input.long { width: 104px !important; }
+.opts input.when { width: auto !important; text-align: left; }
 .opts select { width: auto; min-height: 40px; padding: 4px 8px; }
 .opts small { flex: 1 0 100%; font-size: .88rem; }
 .head { position: absolute; left: -4px; top: -11px; padding: 0 6px; border-radius: 8px; background: #b3202c; color: #fff; border: 1px solid #fff; font-size: .7rem; line-height: 16px; font-weight: 700; font-variant-numeric: tabular-nums; }

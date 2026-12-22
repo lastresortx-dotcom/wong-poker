@@ -242,12 +242,14 @@ export const is72o = ([a, b]) => a[1] !== b[1] && [a[0], b[0]].sort().join('') =
 const cleanName = n => String(n ?? '').replace(/\s+/g, ' ').trim().slice(0, 16) || 'ไม่มีชื่อ';
 const sum = (arr, f) => arr.reduce((t, x) => t + f(x), 0);
 
+const START_MAX = 30 * 86400000; // ตั้งเวลาเริ่มล่วงหน้าได้ไม่เกิน 30 วัน
+
 export class Table {
   constructor(state) {
     // เติมช่องที่ห้องซึ่งเซฟไว้ก่อนอัปเดตยังไม่มี
     this.s = { bomb: false, bombNext: false, board2: null, vote: null, runs: 0, bankOn: false, newRules: null, acts: [], history: [],
       ante: 0, each: 0, handLevel: state.level, breakDue: null, breakEnds: null, addonOpen: false, addonOnly: false, waitEnds: null, outNo: 100, queue: [], deal: null, dealAsk: null, dealHand: null, dealt: null, season: { no: 0, rows: {} },
-      runAt: null, rec: null, reel: null, recap: null, chat: [], shuffleAt: null, shuffleLv: 0, shuffled: 0, rake: 0, accounts: {}, statsOn: null, ...state }; // rec = สถิติของเกมนี้, reel = จดไว้ทำไฮไลต์, recap = ไฮไลต์ของทัวร์ล่าสุด, accounts = token -> บัญชี
+      runAt: null, rec: null, reel: null, recap: null, chat: [], shuffleAt: null, shuffleLv: 0, shuffled: 0, rake: 0, accounts: {}, statsOn: null, desk: false, startAt: null, startLate: false, ...state }; // rec = สถิติของเกมนี้, reel = จดไว้ทำไฮไลต์, recap = ไฮไลต์ของทัวร์ล่าสุด, accounts = token -> บัญชี
     this.s.cfg = cleanConfig(this.s.cfg);
     for (const p of this.s.players) {
       p.bank ??= this.s.cfg.bankSec * 1000; p.straddle ??= false;
@@ -396,6 +398,13 @@ export class Table {
     const n = this.s.queue.length;
     this.s.queue = this.s.queue.filter(q => q.token !== token);
     return this.s.queue.length < n;
+  }
+
+  // ย้ายที่นั่ง คิว และคะแนนสะสมไปผูกกับอีกเครื่องของคนเดิม
+  retoken(from, to) {
+    const { players, queue, season } = this.s;
+    for (const x of [...players, ...queue]) if (x.token === from) x.token = to;
+    if (season.rows[from] && !season.rows[to]) { season.rows[to] = season.rows[from]; delete season.rows[from]; }
   }
 
   offline(token) {
@@ -699,7 +708,7 @@ export class Table {
       for (const q of s.queue) q.early = q.conn; // มาทันแต่โต๊ะเต็ม ได้โบนัสตอนได้นั่ง
       if (s.cfg.earlyPct) this.log(`Early bird: ทุกคนที่มาทันได้ชิปเพิ่ม ${s.cfg.earlyPct}%`);
     }
-    s.phase = 'playing';
+    s.phase = 'playing'; s.startAt = null; s.startLate = false;
     if (!this.cash) {
       s.level = 0; s.levelEnds = now + s.cfg.levelMin * 60000;
     }
@@ -707,6 +716,23 @@ export class Table {
     this.shuffleSeats();
     this.startHand(now);
     return true;
+  }
+
+  // ตั้งเวลาเริ่มเอง (at = เวลาจริง ไม่เลื่อนตาม shift) null = ยกเลิก
+  setStart(at, now) {
+    const s = this.s;
+    if (s.phase !== 'lobby' || (at != null && !(Number.isInteger(at) && at > now && at < now + START_MAX))) return false;
+    s.startAt = at ?? null; s.startLate = false;
+    return true;
+  }
+
+  // ถึงเวลาแล้วคนยังไม่พอ รอจนครบ 2 คนแล้วให้เวลาตั้งตัวอีก 1 นาที
+  startDue(now) {
+    const s = this.s;
+    if (s.startAt == null || now < s.startAt) return false;
+    if (this.seated().filter(p => p.conn).length < 2) { const first = !s.startLate; s.startLate = true; return first; }
+    if (s.startLate) { s.startLate = false; s.startAt = now + 60000; return true; }
+    return this.start(now);
   }
 
   pause(on, now) {
@@ -725,7 +751,7 @@ export class Table {
     // คนที่คืนที่นั่งไปกลางทัวร์ได้คิวก่อนคนที่ยังไม่เคยลง
     const back = this.cash ? [] : s.players.filter(p => p.conn && p.seat == null).sort((a, b) => a.place - b.place).map(({ token, name, conn }) => ({ token, name, conn }));
     const fresh = Table.create(s.cfg).s;
-    this.s = Object.assign(fresh, { players: keep, nextId: s.nextId, season: s.season, recap: s.recap, chat: s.chat, accounts: s.accounts, statsOn: s.statsOn, queue: [...back, ...s.queue.filter(q => !s.players.some(p => p.token === q.token))] });
+    this.s = Object.assign(fresh, { players: keep, nextId: s.nextId, season: s.season, recap: s.recap, chat: s.chat, accounts: s.accounts, statsOn: s.statsOn, desk: s.desk, queue: [...back, ...s.queue.filter(q => !s.players.some(p => p.token === q.token))] });
     this.fill(0);
   }
 
@@ -927,6 +953,7 @@ export class Table {
 
   tick(now) {
     const s = this.s;
+    if (s.phase === 'lobby') return this.startDue(now);
     if (s.phase !== 'playing' || s.pausedAt != null) return false;
     let changed = false;
     while (!s.deal && s.levelEnds != null && now >= s.levelEnds) {
@@ -1125,7 +1152,7 @@ export class Table {
     const line = this.waiting(), pos = token ? line.findIndex(q => q.token === token) + 1 : 0;
     const next = this.blindsAt(s.level + 1), cur = this.blindsAt(this.midHand ? s.handLevel : s.level);
     return {
-      me: me ? me.id : null, cfg: s.cfg, phase: s.phase, paused: s.pausedAt != null,
+      me: me ? me.id : null, cfg: s.cfg, phase: s.phase, desk: s.desk, startAt: s.startAt, startLeft: left(s.startAt), startLate: s.startLate, paused: s.pausedAt != null,
       handNo: s.handNo, street: s.street, board: s.board, btn: s.street ? s.btn : null,
       sb: this.midHand ? s.sb : cur.sb, bb: this.midHand ? s.bb : cur.bb,
       curBet: s.curBet, turn: s.turn, turnNo: s.turnNo, turnLeft: left(s.deadline), turnMs: s.turnMs,
