@@ -1,6 +1,7 @@
 // กติกา Texas Hold'em (No-Limit) ล้วนๆ ไม่ยุ่งกับหน้าจอหรือเน็ตเวิร์ก
 // state ทั้งหมดเป็น JSON ธรรมดา จึงเซฟ/โหลดได้ทันที
 import { GHOSTS } from './ghosts.js';
+import { line } from './lang.js';
 
 export const MAX_SEATS = 10;
 const SUITS = 'shdc';
@@ -331,7 +332,7 @@ export class Table {
       id: 'p' + s.nextId++, token, name: cleanName(name), seat: free, conn: true, straddle: false, ...this.freshEntry(),
     };
     s.players.push(p);
-    this.log(`${p.name} เข้าโต๊ะ`);
+    this.log(line`${p.name} เข้าโต๊ะ`);
     this.rank();
     return p;
   }
@@ -444,7 +445,7 @@ export class Table {
       if (!p) { const x = this.addPlayer(q.token, q.name, seat); if (q.early) this.earlyBird(x); }
       else {
         p.seat = seat; p.leaving = p.sitOut = false;
-        if (this.cash) this.log(`${p.name} กลับเข้าโต๊ะ`); else this.reenter(p);
+        if (this.cash) this.log(line`${p.name} กลับเข้าโต๊ะ`); else this.reenter(p);
       }
     }
     return s.queue.length !== before;
@@ -459,7 +460,7 @@ export class Table {
     if (!this.cash && this.s.phase !== 'lobby') return false; // ทัวร์เริ่มแล้วห้ามย้ายที่
     const free = this.freeSeat();
     if (free == null) return false;
-    this.log(`${p.name} กลับเข้าโต๊ะ`);
+    this.log(line`${p.name} กลับเข้าโต๊ะ`);
     p.seat = free; p.leaving = false; p.sitOut = false;
     return true;
   }
@@ -487,7 +488,7 @@ export class Table {
   standUp(p) {
     p.seat = null; p.leaving = false;
     Object.assign(p, this.blankHand());
-    this.log(`${p.name} ลุกจากโต๊ะ (${p.stack})`);
+    this.log(line`${p.name} ลุกจากโต๊ะ (${p.stack})`);
   }
 
   sitOut(id, on, now) {
@@ -507,7 +508,7 @@ export class Table {
     if (s.phase !== 'playing' || !p || p.seat == null) return false;
     if ((this.midHand && p.inHand) || p.stack >= s.cfg.stack) return false;
     const add = s.cfg.stack - p.stack;
-    if (p.stack) { p.tops++; this.log(`${p.name} เติมชิป ${add}`); } else { p.buys++; this.log(`${p.name} ซื้อใหม่ ${add} (ครั้งที่ ${p.buys})`); }
+    if (p.stack) { p.tops++; this.log(line`${p.name} เติมชิป ${add}`); } else { p.buys++; this.log(line`${p.name} ซื้อใหม่ ${add} (ครั้งที่ ${p.buys})`); }
     p.stack += add; p.bought += add; p.sitOut = false;
     return true;
   }
@@ -521,7 +522,7 @@ export class Table {
     const { stack } = this.s.cfg;
     Object.assign(p, { stack, out: null, head: this.s.cfg.bounty, noRebuy: false, boo: null, sitOut: false, timeouts: 0, allIn: false });
     p.bought += stack; p.buys++;
-    this.log(`${p.name} ซื้อใหม่ ${stack} (ครั้งที่ ${p.buys})`);
+    this.log(line`${p.name} ซื้อใหม่ ${stack} (ครั้งที่ ${p.buys})`);
     this.rank();
     return true;
   }
@@ -540,7 +541,7 @@ export class Table {
     const p = this.byId(id), n = this.s.cfg.addonStack;
     if (!this.canAddon(p)) return false;
     p.addon = !!yes;
-    if (yes) { p.stack += n; p.bought += n; this.log(`${p.name} ซื้อ add-on ${n}`); }
+    if (yes) { p.stack += n; p.bought += n; this.log(line`${p.name} ซื้อ add-on ${n}`); }
     return true;
   }
 
@@ -600,7 +601,7 @@ export class Table {
   askDeal(id, method) {
     if (!this.canDeal(this.byId(id)) || !['icm', 'chip'].includes(method)) return false;
     this.s.dealAsk = { by: id, method };
-    this.log(`${this.byId(id).name} ขอตกลงแบ่งรางวัล`);
+    this.log(line`${this.byId(id).name} ขอตกลงแบ่งรางวัล`);
     return true;
   }
 
@@ -616,12 +617,12 @@ export class Table {
   answerDeal(id, yes, now) {
     const { s } = this, d = s.deal;
     if (!d || s.pausedAt != null || now >= d.ends || !(id in d.shares) || (yes && d.yes.includes(id))) return false;
-    if (!yes) { this.dropDeal(now, `${this.byId(id).name} ไม่รับข้อตกลง เล่นต่อ`); return true; }
+    if (!yes) { this.dropDeal(now, line`${this.byId(id).name} ไม่รับข้อตกลง เล่นต่อ`); return true; }
     d.yes.push(id);
     if (d.yes.length === this.live.length) {
       s.dealt = { method: d.method, shares: d.shares }; s.deal = null;
       this.live.sort((a, b) => a.stack - b.stack || a.seat - b.seat).slice(0, -1).forEach(p => { p.out = ++s.outNo; }); // อันดับตามชิป
-      this.log('ทุกคนตกลงแบ่งรางวัล');
+      this.log(line`ทุกคนตกลงแบ่งรางวัล`);
       this.finish();
     }
     return true;
@@ -681,7 +682,7 @@ export class Table {
     s.waitEnds = null;
     if (s.deal) {
       if (now < s.deal.ends) return false;
-      this.dropDeal(now, 'ตกลงแบ่งรางวัลไม่ครบในเวลา เล่นต่อ');
+      this.dropDeal(now, line`ตกลงแบ่งรางวัลไม่ครบในเวลา เล่นต่อ`);
     }
     if (s.dealAsk && this.openDeal(now)) return true;
     if (s.breakDue) {
@@ -689,7 +690,7 @@ export class Table {
       s.breakDue = null;
       if (ms || addon) {
         s.breakEnds = now + Math.max(ms, addon ? ADDON_MS : 0); s.addonOpen = addon; s.addonOnly = !ms;
-        this.log(ms ? `พักเบรก ${s.cfg.breakMin} นาที` : 'เปิดให้ซื้อ add-on');
+        this.log(ms ? line`พักเบรก ${s.cfg.breakMin} นาที` : line`เปิดให้ซื้อ add-on`);
         return true;
       }
       s.levelEnds = now + s.cfg.levelMin * 60000;
@@ -728,7 +729,7 @@ export class Table {
       this.fill(now);
       for (const p of s.players) { p.head = s.cfg.bounty; this.earlyBird(p); }
       for (const q of s.queue) q.early = q.conn; // มาทันแต่โต๊ะเต็ม ได้โบนัสตอนได้นั่ง
-      if (s.cfg.earlyPct) this.log(`Early bird: ทุกคนที่มาทันได้ชิปเพิ่ม ${s.cfg.earlyPct}%`);
+      if (s.cfg.earlyPct) this.log(line`Early bird: ทุกคนที่มาทันได้ชิปเพิ่ม ${s.cfg.earlyPct}%`);
     }
     s.phase = 'playing'; Object.assign(s, { startAt: null, startLate: false, startMin: null, startGo: null });
     if (!this.cash) {
@@ -791,7 +792,7 @@ export class Table {
     if (!this.cash && s.phase !== 'lobby') for (const k of ['buyIn', 'addonCost', 'payout', 'payTable', 'bountyMode', 'bounty', 'feePct', 'earlyPct', ...(this.closed ? ['bubble'] : [])]) c[k] = s.cfg[k];
     const r = { ...cleanRules(c, this.cash), ...(!this.cash && cleanTour(c, s.cfg.sb)) };
     if (this.midHand) s.newRules = r; else this.applyRules(r); // กลางมือให้มีผลมือถัดไป
-    this.log('เจ้าห้องเปลี่ยนกติกา' + (this.midHand ? ' มีผลมือถัดไป' : ''));
+    this.log(this.midHand ? line`เจ้าห้องเปลี่ยนกติกา มีผลมือถัดไป` : line`เจ้าห้องเปลี่ยนกติกา`);
     return true;
   }
 
@@ -864,7 +865,7 @@ export class Table {
     this.clearHand();
     if (s.newRules) this.applyRules(s.newRules);
     if (this.seated().filter(p => this.canPlay(p)).length < 2) return false;
-    if (this.shuffleDue(now)) { this.shuffleSeats(); this.log('สลับที่นั่งใหม่'); }
+    if (this.shuffleDue(now)) { this.shuffleSeats(); this.log(line`สลับที่นั่งใหม่`); }
     const ps = this.seated().filter(p => this.canPlay(p));
 
     // BB เดินหน้าเสมอ ไม่มีใครโดน BB ซ้ำหรือรอด BB ตอนมีคนออก
@@ -987,7 +988,7 @@ export class Table {
     while (!s.deal && s.levelEnds != null && now >= s.levelEnds) {
       s.level++; changed = true;
       const b = this.blindsAt(s.level), { breakEvery, addonAt } = s.cfg;
-      this.log(`Blind ขึ้นเป็น ${b.sb}/${b.bb}${b.ante ? ` ante ${b.ante}` : ''} ตั้งแต่มือถัดไป`);
+      this.log(line`Blind ขึ้นเป็น ${b.sb}/${b.bb}${b.ante ? ` ante ${b.ante}` : ''} ตั้งแต่มือถัดไป`);
       const rest = breakEvery > 0 && s.level % breakEvery === 0, addon = s.level === addonAt;
       // พักหลังจบมือนี้ นาฬิกา level หยุดรอจนเลิกพัก
       if (rest || addon) { s.breakDue = { rest, addon }; s.levelEnds = null; }
@@ -1106,9 +1107,8 @@ export class Table {
     })).filter(w => w.amount);
     const bounty = this.payBounty(mains);
     s.result = { wins, runs: runs.length > 1 ? runs : null, pot, rake, showdown, bounty };
-    this.log(`มือ #${s.handNo}: ` + wins.map(w => `${this.byId(w.id).name} ได้ ${w.amount}${w.hand ? ' · ' + w.hand : ''}`).join(', ')
-      + (runs.length > 1 ? ' (เปิดสองรอบ)' : ''));
-    if (bounty) this.log(`${this.byId(bounty.id).name} ชนะด้วย 7-2 ได้เพิ่ม ${bounty.total}`);
+    this.log(line`มือ #${s.handNo}: ${wins.map(w => line`${this.byId(w.id).name} ได้ ${w.amount}${w.hand ? ' · ' + w.hand : ''}`)}${runs.length > 1 ? line` (เปิดสองรอบ)` : ''}`);
+    if (bounty) this.log(line`${this.byId(bounty.id).name} ชนะด้วย 7-2 ได้เพิ่ม ${bounty.total}`);
 
     s.history.push({
       no: s.handNo, bomb: s.bomb, bb: s.bb, board: [...s.board], board2: s.board2 && [...s.board2], pot, rake, bounty: bounty?.total || 0, each: s.each, acts: s.acts,
@@ -1132,9 +1132,9 @@ export class Table {
       }
       if (kos.length) s.result.kos = kos;
       if (out.length) s.result.out = out.map(p => ({ id: p.id, by: (last[p.id] || []).map(w => w.id), again: this.canReenter(p) }));
-      for (const k of kos) this.log(`${k.by.map(b => this.byId(b.id).name).join(', ')} น็อก ${this.byId(k.id).name} ได้ค่าหัว ${sum(k.by, b => b.cash)}`);
+      for (const k of kos) this.log(line`${k.by.map(b => this.byId(b.id).name).join(', ')} น็อก ${this.byId(k.id).name} ได้ค่าหัว ${sum(k.by, b => b.cash)}`);
       this.rank();
-      for (const p of out) this.log(`${p.name} ${this.canReenter(p) ? 'ชิปหมด ยังซื้อใหม่ได้' : `ตกรอบ อันดับ ${p.place}`}`);
+      for (const p of out) this.log(this.canReenter(p) ? line`${p.name} ชิปหมด ยังซื้อใหม่ได้` : line`${p.name} ตกรอบ อันดับ ${p.place}`);
     }
     this.onHand?.({ ...s.history.at(-1), pots, wins, showdown, runAt: s.runAt, out: s.result.out });
     s.street = 'end'; s.turn = null; s.deadline = null;

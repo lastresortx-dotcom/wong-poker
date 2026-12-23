@@ -1,5 +1,7 @@
 // ค่าที่แต่ละคนตั้งเอง เก็บในเครื่องตัวเอง ไม่ส่งให้ใคร และเสียงทั้งหมด (สังเคราะห์สด ไม่มีไฟล์เสียง)
 
+import { setLang } from './lang.js';
+
 const KEY = 'poker-prefs' + (new URLSearchParams(location.search).get('p') || '');
 
 export const THEMES = [
@@ -36,7 +38,7 @@ export const GROUPS = [
 export const DIGITS = [['ปกติ', 1], ['ใหญ่', 1.2], ['ใหญ่มาก', 1.42]]; // ขนาดตัวเลข ตัวคูณตรงกับ --z ใน style.css
 
 const DEFAULTS = {
-  look: 2, digits: 0, theme: 'dark', volume: 70, sound: true, sTurn: true, sSoon: true, sClock: true, sTime: true, sAction: true, sCards: true, sWin: true, sSay: true,
+  look: 2, lang: 'th', digits: 0, theme: 'dark', volume: 70, sound: true, sTurn: true, sSoon: true, sClock: true, sTime: true, sAction: true, sCards: true, sWin: true, sSay: true,
   vibrate: true, tall: false, showBB: false, fourColor: true, handName: true, odds: true, preAct: true, emotes: true, ghosts: true, anim: true,
 };
 
@@ -49,11 +51,13 @@ function load() {
     out.look = 2;
     if (!THEMES.some(t => t[0] === out.theme)) out.theme = DEFAULTS.theme;
     if (!DIGITS[out.digits]) out.digits = 0;
+    if (out.lang !== 'en') out.lang = 'th';
     return out;
   } catch { return { ...DEFAULTS }; }
 }
 
 export const prefs = load();
+setLang(prefs.lang); // ก่อนไฟล์อื่นเริ่มสร้างหน้าแรก
 
 // จอกว้างใช้โต๊ะแนวนอน ยกเว้นเลือกแนวตั้งเอง จอเตี้ย (มือถือแนวนอน) โต๊ะแนวตั้งไม่พอที่ จึงไม่มีให้เลือก
 const WIDE = matchMedia('(min-width: 560px) and (min-aspect-ratio: 1/1)'), HIGH = matchMedia('(min-height: 600px)');
@@ -61,6 +65,7 @@ export const canTall = () => WIDE.matches && HIGH.matches;
 for (const m of [WIDE, HIGH]) m.addEventListener('change', () => applyPrefs());
 
 export function applyPrefs() {
+  setLang(prefs.lang);
   const r = document.documentElement;
   r.dataset.theme = prefs.theme;
   r.dataset.digits = prefs.digits;

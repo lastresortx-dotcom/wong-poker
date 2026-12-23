@@ -1,4 +1,6 @@
 // วาดไฮไลต์ทัวร์เป็นรูปเดียวไว้เซฟหรือส่งต่อ วาดในเครื่องตัวเอง ไม่ส่งไปไหน
+import { tr } from './lang.js';
+
 const W = 1080, PAD = 56, GAP = 44, COL = (W - PAD * 2 - GAP) / 2;
 const GOLD = '#ffd34d', INK = '#f4f4f5', DIM = '#b9bdc4', LINE = '#5d626b', PANEL = '#26282d';
 const BODY = '"Bai Jamjuree", "Leelawadee UI", Thonburi, sans-serif', TITLE = '"Bungee Inline", ' + BODY;
@@ -48,7 +50,7 @@ function paint(g, d, H) {
     box(PAD, y, W - PAD * 2, 190, 22, PANEL);
     text('🏆', PAD + 30, y + 129, 120, 92);
     const got = top.get ? text(top.get, W - PAD - 32, y + 129, 300, 60, INK, 700, 'right') + 24 : 0;
-    text('แชมป์', PAD + 168, y + 50, 300, 30, DIM);
+    text(tr`แชมป์`, PAD + 168, y + 50, 300, 30, DIM);
     text(top.name, PAD + 168, y + 142, W - PAD * 2 - 200 - got, 74, GOLD, 700);
     y += 190;
     if (next.length) {
@@ -86,7 +88,7 @@ function paint(g, d, H) {
 
   if (d.nicks.length) {
     rule(PAD, y, W - PAD * 2);
-    text('ฉายาประจำทัวร์', PAD, y + 50, COL, 34, GOLD, 700);
+    text(tr`ฉายาประจำทัวร์`, PAD, y + 50, COL, 34, GOLD, 700);
     y = pairs(d.nicks, y + 62, (n, x, y) => {
       const name = text(n.name, x + COL, y + 44, COL * .48, 30, INK, 400, 'right');
       text(n.title, x, y + 44, COL - name - 18, 34, INK, 700);
@@ -119,10 +121,10 @@ export async function pictureDialog({ h, openDialog }, d, name) {
     document.body.append(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 60000);
   };
-  openDialog(h('h2', {}, 'รูปไฮไลต์'),
-    h('div', { class: 'acts' }, ios && can ? h('button', { class: 'btn primary', onclick: share }, 'บันทึกหรือส่งรูป')
-      : [h('button', { class: 'btn primary', onclick: save }, 'บันทึกรูป'), can && h('button', { class: 'btn', onclick: share }, 'ส่งรูป')]),
-    h('p', { class: 'hint' }, 'ถ้ากดแล้วไม่มีอะไรขึ้น ให้แตะค้างที่รูปแล้วเลือกบันทึก'),
-    h('img', { class: 'shot', src: c.toDataURL('image/png'), alt: 'รูปไฮไลต์ของทัวร์', width: c.width, height: c.height }));
+  openDialog(h('h2', {}, tr`รูปไฮไลต์`),
+    h('div', { class: 'acts' }, ios && can ? h('button', { class: 'btn primary', onclick: share }, tr`บันทึกหรือส่งรูป`)
+      : [h('button', { class: 'btn primary', onclick: save }, tr`บันทึกรูป`), can && h('button', { class: 'btn', onclick: share }, tr`ส่งรูป`)]),
+    h('p', { class: 'hint' }, tr`ถ้ากดแล้วไม่มีอะไรขึ้น ให้แตะค้างที่รูปแล้วเลือกบันทึก`),
+    h('img', { class: 'shot', src: c.toDataURL('image/png'), alt: tr`รูปไฮไลต์ของทัวร์`, width: c.width, height: c.height }));
   document.getElementById('dlg').scrollTop = 0;
 }

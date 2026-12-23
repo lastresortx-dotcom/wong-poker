@@ -1,5 +1,6 @@
 // หน้าอันดับของกลุ่ม: รวมผลทุกเกมในช่วงเวลาที่เลือก แล้วจัดอันดับ
 import * as cloud from './cloud.js';
+import { tr, locale } from './lang.js';
 
 const DAY = { day: 'numeric', month: 'short' };
 
@@ -7,15 +8,15 @@ const DAY = { day: 'numeric', month: 'short' };
 
 // ช่วงเวลาตามเวลาของเครื่อง สัปดาห์เริ่มวันจันทร์ back = ย้อนหลังกี่ช่วง
 export function rangeOf(kind, back = 0, now = Date.now()) {
-  if (kind === 'all') return { from: 0, to: Infinity, label: 'ตั้งแต่เริ่มเก็บสถิติ' };
+  if (kind === 'all') return { from: 0, to: Infinity, label: tr`ตั้งแต่เริ่มเก็บสถิติ` };
   const d = new Date(now), y = d.getFullYear(), m = d.getMonth();
   if (kind === 'month') {
     const from = new Date(y, m - back, 1);
-    return { from: +from, to: +new Date(y, m - back + 1, 1), label: from.toLocaleDateString('th-TH', { month: 'long', year: 'numeric' }) };
+    return { from: +from, to: +new Date(y, m - back + 1, 1), label: from.toLocaleDateString(locale(), { month: 'long', year: 'numeric' }) };
   }
   const start = d.getDate() - (d.getDay() + 6) % 7 - back * 7;
   const from = new Date(y, m, start), last = new Date(y, m, start + 6);
-  return { from: +from, to: +new Date(y, m, start + 7), label: `${from.toLocaleDateString('th-TH', DAY)} – ${last.toLocaleDateString('th-TH', { ...DAY, year: '2-digit' })}` };
+  return { from: +from, to: +new Date(y, m, start + 7), label: `${from.toLocaleDateString(locale(), DAY)} – ${last.toLocaleDateString(locale(), { ...DAY, year: '2-digit' })}` };
 }
 
 const blank = pid => ({
@@ -60,18 +61,18 @@ const pct = (a, b) => b ? Math.round(a * 100 / b) + '%' : '';
 // [ชื่อ, คำอธิบาย, ค่าที่ใช้เรียง (ต้องมากกว่า 0), ข้อความ, รายละเอียด]
 export const AWARDS = [
   ['Tournament', [
-    ['แชมป์มากสุด', '', x => x.wins, x => `${num(x.wins)} ครั้ง`, x => `จาก ${num(x.tours)} ทัวร์`],
-    ['ITM มากสุด', 'จบในอันดับที่ได้เงิน', x => x.itm, x => `${num(x.itm)} ครั้ง`, x => pct(x.itm, x.prized)],
-    ['Bubble มากสุด', 'ตกรอบก่อนถึงเงินแค่คนเดียว', x => x.bubble, x => `${num(x.bubble)} ครั้ง`],
-    ['แพ้มากสุด', 'จบแบบไม่ได้เงินรางวัล', x => x.miss, x => `${num(x.miss)} ครั้ง`, x => pct(x.miss, x.prized)],
-    ['น็อกเพื่อนมากสุด', '', x => x.kos, x => `${num(x.kos)} คน`],
+    ['แชมป์มากสุด', '', x => x.wins, x => tr`${num(x.wins)} ครั้ง`, x => tr`จาก ${num(x.tours)} ทัวร์`],
+    ['ITM มากสุด', 'จบในอันดับที่ได้เงิน', x => x.itm, x => tr`${num(x.itm)} ครั้ง`, x => pct(x.itm, x.prized)],
+    ['Bubble มากสุด', 'ตกรอบก่อนถึงเงินแค่คนเดียว', x => x.bubble, x => tr`${num(x.bubble)} ครั้ง`],
+    ['แพ้มากสุด', 'จบแบบไม่ได้เงินรางวัล', x => x.miss, x => tr`${num(x.miss)} ครั้ง`, x => pct(x.miss, x.prized)],
+    ['น็อกเพื่อนมากสุด', '', x => x.kos, x => tr`${num(x.kos)} คน`],
   ]],
   ['ทุกเกม', [
     ['Pot ใหญ่สุดที่ชนะ', '', x => x.pot, x => bb(x.pot)],
     ['ไพ่ใหญ่สุด', 'ที่เปิดบนโต๊ะ', x => (x.best?.val ?? -1) + 1, x => x.best.hand, x => x.best],
-    ['ชนะมากมือสุด', '', x => x.w, x => `${num(x.w)} มือ`, x => pct(x.w, x.h)],
-    ['เล่นมากมือสุด', '', x => x.h, x => `${num(x.h)} มือ`],
-    ['All-in มากสุด', '', x => x.a, x => `${num(x.a)} ครั้ง`],
+    ['ชนะมากมือสุด', '', x => x.w, x => tr`${num(x.w)} มือ`, x => pct(x.w, x.h)],
+    ['เล่นมากมือสุด', '', x => x.h, x => tr`${num(x.h)} มือ`],
+    ['All-in มากสุด', '', x => x.a, x => tr`${num(x.a)} ครั้ง`],
     ['ดวงดีสุด', 'ตอน all-in ได้มากกว่าที่ควรได้', x => x.luck, x => '+' + bb(x.luck)],
     ['ดวงซวยสุด', 'ตอน all-in ได้น้อยกว่าที่ควรได้', x => -x.luck, x => '−' + bb(-x.luck)],
   ]],
@@ -111,38 +112,38 @@ export function rankUI({ h, tiny, signed, openDialog, onSignedOut }) {
   const views = {
     tour(list, { fee }) {
       const l = ranked(list.filter(x => x.tours), x => x.pts, x => x.wins, x => x.itm, x => x.money), money = l.some(x => x.prized);
-      return l.length ? [table(['#', 'ชื่อ', 'แชมป์', ...(money ? ['ITM', 'เงิน'] : []), 'แต้ม'],
-        l.map(x => [x, who(x, `${num(x.tours)} ทัวร์`), num(x.wins), ...(money ? [num(x.itm), signed(x.money)] : []), h('b', {}, num(x.pts))])),
-        none('แต้มต่อทัวร์ = จำนวนคนที่ชนะได้ + 1 และที่ 1, 2, 3 บวกเพิ่ม 3, 2, 1'), ...(fee ? [h('p', {}, 'Rake จากกองรางวัลช่วงนี้ ', h('b', {}, num(fee)))] : [])] : [none('ช่วงนี้ยังไม่มีทัวร์ที่เล่นจบ')];
+      return l.length ? [table(['#', tr`ชื่อ`, tr`แชมป์|ครั้ง`, ...(money ? ['ITM', tr`เงิน`] : []), tr`แต้ม`],
+        l.map(x => [x, who(x, tr`${num(x.tours)} ทัวร์`), num(x.wins), ...(money ? [num(x.itm), signed(x.money)] : []), h('b', {}, num(x.pts))])),
+        none(tr`แต้มต่อทัวร์ = จำนวนคนที่ชนะได้ + 1 และที่ 1, 2, 3 บวกเพิ่ม 3, 2, 1`), ...(fee ? [h('p', {}, tr`Rake จากกองรางวัลช่วงนี้ `, h('b', {}, num(fee)))] : [])] : [none(tr`ช่วงนี้ยังไม่มีทัวร์ที่เล่นจบ`)];
     },
     cash(list, { rake }) {
       const l = ranked(list.filter(x => x.cashH), x => x.net);
-      return l.length ? [table(['#', 'ชื่อ', 'มือ', 'BB/100', 'ได้เสีย'],
-        l.map(x => [x, who(x, `${num(x.cashGames)} เกม`), num(x.cashH), signed(Math.round(x.net / x.cashH)), signed(Math.round(x.net / 100))])),
-        none('ได้เสียคิดเป็น big blind เพื่อให้เทียบกันได้ทุกโต๊ะ ส่วน BB/100 คือเฉลี่ยต่อ 100 มือ'), ...(rake ? [h('p', {}, 'Rake จาก pot ช่วงนี้ ', h('b', {}, `${num(Math.round(rake / 10) / 10)} BB`))] : [])] : [none('ช่วงนี้ยังไม่มีเกม cash')];
+      return l.length ? [table(['#', tr`ชื่อ`, tr`มือ`, 'BB/100', tr`ได้เสีย`],
+        l.map(x => [x, who(x, tr`${num(x.cashGames)} เกม`), num(x.cashH), signed(Math.round(x.net / x.cashH)), signed(Math.round(x.net / 100))])),
+        none(tr`ได้เสียคิดเป็น big blind เพื่อให้เทียบกันได้ทุกโต๊ะ ส่วน BB/100 คือเฉลี่ยต่อ 100 มือ`), ...(rake ? [h('p', {}, tr`Rake จาก pot ช่วงนี้ `, h('b', {}, `${num(Math.round(rake / 10) / 10)} BB`))] : [])] : [none(tr`ช่วงนี้ยังไม่มีเกม cash`)];
     },
     best(list) {
       const foes = rivals(list);
       const item = (title, hint, rows) => h('section', { class: 'award' }, h('h3', {}, title, hint && h('small', {}, hint)), h('ol', {}, rows));
       const row = (place, name, value, sub, mine) => h('li', { class: mine ? 'me' : '' }, h('i', {}, String(place)), h('span', {}, name), h('b', {}, value, typeof sub === 'string' && h('small', {}, sub)), Array.isArray(sub) && h('p', {}, sub));
       const cards = b => [b.cards, b.board].map(x => x.split(' ').map(tiny)).flatMap((x, i) => i ? [' ', ...x] : x);
-      const out = AWARDS.map(([group, items]) => [group, items.map(([title, hint, val, text, more]) => {
+      const out = AWARDS.map(([group, items]) => [tr(group), items.map(([title, hint, val, text, more]) => {
         const l = ranked(list.filter(x => val(x) > 0), val).filter(x => x.place <= 3).slice(0, 5);
-        return l.length && item(title, hint, l.map(x => { const m = more?.(x); return row(x.place, x.name, text(x), m?.cards ? cards(m) : m, x.pid === cloud.me?.pid); }));
+        return l.length && item(tr(title), tr(hint), l.map(x => { const m = more?.(x); return row(x.place, x.name, text(x), m?.cards ? cards(m) : m, x.pid === cloud.me?.pid); }));
       }).filter(Boolean)]);
-      if (foes.length) out[0][1].push(item('คู่ปรับ', 'น็อกคนเดิมบ่อยสุด', foes.map((f, i) => row(i + 1, `${f.by} น็อก ${f.who}`, `${num(f.n)} ครั้ง`))));
+      if (foes.length) out[0][1].push(item(tr`คู่ปรับ`, tr`น็อกคนเดิมบ่อยสุด`, foes.map((f, i) => row(i + 1, tr`${f.by} น็อก ${f.who}`, tr`${num(f.n)} ครั้ง`))));
       const full = out.filter(([, items]) => items.length);
-      return full.length ? full.flatMap(([group, items]) => [h('h2', {}, group), ...items]) : [none('ช่วงนี้ยังไม่มีเกมที่เก็บสถิติ')];
+      return full.length ? full.flatMap(([group, items]) => [h('h2', {}, group), ...items]) : [none(tr`ช่วงนี้ยังไม่มีเกมที่เก็บสถิติ`)];
     },
   };
 
   async function show() {
-    const id = ++run, range = rangeOf(kind, back), body = h('div', { class: 'stackv ranks', 'aria-live': 'polite' }, none('กำลังโหลด…'));
+    const id = ++run, range = rangeOf(kind, back), body = h('div', { class: 'stackv ranks', 'aria-live': 'polite' }, none(tr`กำลังโหลด…`));
     const step = (label, text, n, off) => h('button', { class: 'btn small', 'aria-label': label, disabled: off, onclick: () => { back += n; show(); } }, text);
-    openDialog(h('h2', {}, 'อันดับของกลุ่ม'),
-      seg('ช่วงเวลา', 'rank-kind', [['week', 'สัปดาห์'], ['month', 'เดือน'], ['all', 'ทั้งหมด']], kind, k => { kind = k; back = 0; show(); }),
-      h('div', { class: 'period' }, kind !== 'all' && step('ย้อนไปช่วงก่อน', '‹', 1), h('b', {}, range.label), kind !== 'all' && step('ช่วงถัดไป', '›', -1, back === 0)),
-      seg('แบบ', 'rank-tab', [['tour', 'Tournament'], ['cash', 'Cash'], ['best', 'ที่สุด']], tab, t => { tab = t; draw(); }), body);
+    openDialog(h('h2', {}, tr`อันดับของกลุ่ม`),
+      seg(tr`ช่วงเวลา`, 'rank-kind', [['week', tr`สัปดาห์`], ['month', tr`เดือน`], ['all', tr`ทั้งหมด`]], kind, k => { kind = k; back = 0; show(); }),
+      h('div', { class: 'period' }, kind !== 'all' && step(tr`ย้อนไปช่วงก่อน`, '‹', 1), h('b', {}, range.label), kind !== 'all' && step(tr`ช่วงถัดไป`, '›', -1, back === 0)),
+      seg(tr`แบบ`, 'rank-tab', [['tour', 'Tournament'], ['cash', 'Cash'], ['best', tr`ที่สุด`]], tab, t => { tab = t; draw(); }), body);
     let list = null, cut = {};
     const draw = () => { if (list) body.replaceChildren(...views[tab](list, cut)); };
     try {
@@ -154,7 +155,7 @@ export function rankUI({ h, tiny, signed, openDialog, onSignedOut }) {
       draw();
     } catch (e) {
       if (id !== run) return;
-      body.replaceChildren(h('p', { class: 'error' }, e.message), h('button', { class: 'btn', onclick: show }, 'ลองใหม่'));
+      body.replaceChildren(h('p', { class: 'error' }, e.message), h('button', { class: 'btn', onclick: show }, tr`ลองใหม่`));
       if (!cloud.me) onSignedOut(); else if (!e.code) console.error(e);
     }
   }

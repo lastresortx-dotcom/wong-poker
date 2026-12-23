@@ -37,7 +37,10 @@ input:not([type=range]):not([type=radio]):not([type=checkbox]), select {
 input.need { border-color: var(--bad) !important; box-shadow: 0 0 0 3px #a3161c40; }
 
 /* หน้าแรก */
-#home { max-width: 520px; margin: 0 auto; padding: 40px 28px 48px; display: grid; gap: 18px; }
+#home { max-width: 520px; margin: 0 auto; padding: max(18px, env(safe-area-inset-top)) 28px 48px; display: grid; gap: 18px; }
+#langBox { justify-self: end; }
+#langBox .langs { width: 168px; box-shadow: 0 0 0 1px var(--line); }
+#langBox .langs span { min-height: 38px; font-size: .9rem; }
 h1 { font: 400 clamp(2.4rem, 14vw, 4.9rem)/.98 "Bungee Inline", "Bai Jamjuree", sans-serif; color: var(--title); }
 .lead { font-size: 1.1rem; margin-bottom: 6px; }
 .field { display: grid; gap: 4px; font-weight: 600; align-content: end; }
@@ -161,6 +164,13 @@ nav { display: flex; gap: 6px; }
 .flip .ring { scale: -1 1; } /* ฝั่งขวาวิ่งกลับด้าน ช่วงท้ายจึงไม่อยู่หลังไพ่ */
 .ring.low { --k: #f0323a; }
 .ring.bank { --k: #ffa21f; }
+/* วินาทีที่เหลือ: วางบนรูป เยื้องไปด้านในโต๊ะให้พ้นไพ่คว่ำ ส่วนล่างของรูปอยู่ใต้ป้ายชื่อ */
+#secs { position: absolute; top: 0; left: 50%; translate: -50%; width: var(--f); height: var(--f); padding: 0 0 1px calc(var(--f) * .2); display: grid; place-content: center; border-radius: 50%; background: #000a; color: #fff; font-size: calc(var(--f) * .5); line-height: 1; font-variant-numeric: tabular-nums; }
+.flip #secs { padding: 0 calc(var(--f) * .2) 1px 0; }
+.seat.me #secs { padding: 0 0 5px; }
+#secs.long { font-size: calc(var(--f) * .36); }
+#secs.bank { color: #ffc069; }
+#secs.low { color: #ff8d92; }
 /* คนที่ไม่ได้ลุ้นมือนี้แล้ว: ป้ายกับรูปจาง ไม่มีไพ่ คนที่ fold มีตรา FOLD แทนไพ่ */
 .folded .plate, .away .plate { opacity: .5; filter: grayscale(1); box-shadow: none; }
 .folded:not(.shown) .hole { filter: brightness(.6); }
@@ -210,6 +220,7 @@ nav { display: flex; gap: 6px; }
 #bank.on { background: #e08a00; color: #1d1712; border-color: #fff; }
 :is(.open, .folded):not(.me) .head { display: none; }
 .buys { height: 19px; padding: 0 5px; border-radius: 6px; background: #2f6fd0; color: #fff; font-size: .74rem; line-height: 19px; font-weight: 700; white-space: nowrap; }
+:where(:root:not(.wide)) :is(.tag + .buys, .tag:has(+ .buys)) { padding: 0 4px; } /* สองป้ายคู่กันไม่ล้นขอบจอ */
 .spot { padding: 0 6px; border-radius: 6px; background: #fff; color: #231a12; border: 2px solid #231a12; font-size: .82rem; line-height: 1.4; font-weight: 700; white-space: nowrap; }
 .dealer { position: absolute; z-index: 1; left: calc(50% + var(--f) / 2 + 6px); top: calc(var(--f) - 10px - var(--d)); width: var(--d); height: var(--d); border-radius: 50%; background: var(--gold); color: #231a12; border: 2px solid #231a12; box-shadow: 0 0 0 1.5px #fff, 0 2px 6px #000a; font-size: .88rem; line-height: 1; font-weight: 700; display: grid; place-content: center; }
 .seat.empty { width: 46px; height: 46px; place-content: center; border-radius: 50%; border: 2px dashed #fffa; background: #0007; color: #fff; font-size: .8rem; cursor: pointer; padding: 0; }
@@ -311,6 +322,8 @@ dialog .eta { top: -20px; }
   .payrow input.long { grid-area: 2 / 1 / 3 / 3; }
 }
 .head { position: absolute; z-index: 1; left: 50%; translate: -50%; top: calc(var(--f) - 23px); white-space: nowrap; padding: 0 6px; border-radius: 8px; background: #b3202c; color: #fff; border: 1px solid #fff; font-size: .7rem; line-height: 16px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.turn .head { top: calc(100% - 1px); } /* ถึงตา: หลบเลขนับถอยหลัง ลงไปใต้ป้ายชื่อ ของตัวเองซ่อนไว้ก่อน */
+.turn.me .head { display: none; }
 .shares { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 14px; font-variant-numeric: tabular-nums; }
 .blinds { display: grid; gap: 10px; }
 .blinds td { padding: 3px 4px; }

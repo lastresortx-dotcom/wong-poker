@@ -1,5 +1,6 @@
 // บัญชีผู้เล่นและผลเกมบน Firebase เรียกผ่าน REST ตรงๆ ไม่ต้องโหลด SDK
 import cfg from './cloud-config.js';
+import { tr } from './lang.js';
 
 const profile = new URLSearchParams(location.search).get('p') || '';
 const KEY = 'poker-auth' + profile, UNSENT = 'poker-unsent' + profile;
@@ -20,23 +21,23 @@ const setMe = v => {
 };
 if (enabled) addEventListener('storage', e => { if (e.key === KEY) me = load(KEY, null); });
 
-const MESSAGE = {
-  name: 'ชื่อต้องมี 1-16 ตัว และใช้เครื่องหมาย / ไม่ได้',
-  pin: 'PIN ต้องเป็นตัวเลข 6 หลัก',
-  taken: 'ชื่อนี้มีคนใช้แล้ว',
-  nobody: 'ยังไม่มีบัญชีชื่อนี้',
-  wrong: 'PIN ไม่ถูก',
-  wait: 'ลองผิดหลายครั้งเกินไป รอสักพักแล้วลองใหม่',
-  invite: 'รหัสเชิญไม่ถูก',
-  reset: 'รหัสรีเซ็ตไม่ถูก หรือถูกใช้ไปแล้ว',
-  admin: 'รหัสผู้ดูแลไม่ถูก',
-  denied: 'ทำรายการนี้ไม่ได้',
-  soon: `เปลี่ยนชื่อได้ทุก ${RENAME_DAYS} วัน ยังไม่ถึงเวลา`,
-  signedout: 'บัญชีนี้ต้อง login ใหม่',
-  offline: 'ต่ออินเทอร์เน็ตไม่ได้ ลองใหม่อีกครั้ง',
-};
+const MESSAGE = () => ({
+  name: tr`ชื่อต้องมี 1-16 ตัว และใช้เครื่องหมาย / ไม่ได้`,
+  pin: tr`PIN ต้องเป็นตัวเลข 6 หลัก`,
+  taken: tr`ชื่อนี้มีคนใช้แล้ว`,
+  nobody: tr`ยังไม่มีบัญชีชื่อนี้`,
+  wrong: tr`PIN ไม่ถูก`,
+  wait: tr`ลองผิดหลายครั้งเกินไป รอสักพักแล้วลองใหม่`,
+  invite: tr`รหัสเชิญไม่ถูก`,
+  reset: tr`รหัสรีเซ็ตไม่ถูก หรือถูกใช้ไปแล้ว`,
+  admin: tr`รหัสผู้ดูแลไม่ถูก`,
+  denied: tr`ทำรายการนี้ไม่ได้`,
+  soon: tr`เปลี่ยนชื่อได้ทุก ${RENAME_DAYS} วัน ยังไม่ถึงเวลา`,
+  signedout: tr`บัญชีนี้ต้อง login ใหม่`,
+  offline: tr`ต่ออินเทอร์เน็ตไม่ได้ ลองใหม่อีกครั้ง`,
+});
 export class CloudError extends Error {
-  constructor(code) { super(MESSAGE[code] || 'ติดต่อระบบบัญชีไม่ได้ ลองใหม่อีกครั้ง'); this.code = code; }
+  constructor(code) { super(MESSAGE()[code] || tr`ติดต่อระบบบัญชีไม่ได้ ลองใหม่อีกครั้ง`); this.code = code; }
 }
 const fail = code => { throw new CloudError(code); };
 
