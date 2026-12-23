@@ -1,7 +1,7 @@
 // งาน onsite: ยอดเงิน ชิปขาดเกิน รางวัล นาฬิกา และการย้อนรายการ
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fold, clockAt, cashTotals, tourTotals, canUndo, cleanCfg, splitPool, suggestPay, payFor, pctOk, buildLevels, cleanLevels, fromPreset, MAX_ITM } from '../js/live.js';
+import { fold, clockAt, cashTotals, tourTotals, lateClosed, canUndo, cleanCfg, splitPool, suggestPay, payFor, pctOk, buildLevels, cleanLevels, fromPreset, MAX_ITM } from '../js/live.js';
 
 let n = 0;
 const op = (t, more = {}, at = 0) => ({ id: 'o' + ++n, at, by: 'A', dev: 'pc', t, ...more });
@@ -56,6 +56,27 @@ test('onsite tournament: ซื้อใหม่หลังตกรอบ อ
   assert.equal(canUndo(s, log[1]), false); // ต้องย้อนการซื้อก่อนถึงจะเอาคนออกได้
   assert.equal(canUndo(s, log[4]), true);
   assert.equal(canUndo(s, log[0]), false);
+});
+
+test('onsite คิว: เรียงตามเวลาต่อ ไม่นับเป็นคนแข่ง ซื้อเข้าแล้วพ้นคิว และย้อนกลับได้ลำดับเดิม', () => {
+  const log = [op('new', { set: { seats: 2 } }), ...add('a', 'b', 'c', 'd'), buy('a'), buy('b')], wait = p => op('wait', { p }), see = (...more) => tourTotals(fold('tour', [...log, ...more])), line = t => t.queue.map(p => p.id).join('');
+  const c = wait('c'), d = wait('d'), out = op('bust', { p: 'a' }), inn = buy('c');
+  assert.deepEqual([line(see(c, d)), see(c, d).n, see(c, d).gross, see(c, d).free], ['cd', 2, 1000, 0]);
+  assert.deepEqual([line(see(c, d, c)), line(see(wait('a')))], ['cd', '']); // ต่อซ้ำหรือยังนั่งอยู่ไม่มีผล
+  assert.deepEqual([see(c, d, out).free, line(see(c, d, out, inn)), see(c, d, out, inn).free, see(c, d, out, inn).n], [1, 'd', 0, 3]);
+  assert.equal(line(see(c, d, out, inn, op('undo', { x: inn.id }))), 'cd');
+  assert.deepEqual([line(see(c, d, out, wait('a'))), who(see(c, d, out, wait('a')), 'a').place], ['cda', 2]); // คนตกรอบต่อคิวกลับมาได้ อันดับเดิมยังอยู่
+  const gone = op('leave', { p: 'c' }), s = fold('tour', [...log, c, d, gone]);
+  assert.deepEqual([line(tourTotals(s)), s.players.some(p => p.id === 'c'), canUndo(s, gone), canUndo(s, c)], ['d', false, true, true]);
+  assert.equal(line(see(c, d, gone, op('undo', { x: gone.id }))), 'cd');
+  assert.equal(canUndo(fold('tour', [...log, c, gone, op('add', { p: 'c2', name: 'c' })]), gone), false); // ใส่ชื่อเดิมใหม่แล้ว ย้อนจะได้ชื่อซ้ำ
+  assert.equal(who(see(c, out, wait('a'), op('leave', { p: 'a' })), 'a').wait, 0);
+  assert.equal(tour({}, add('a'), buy('a')).t.free, null);
+});
+
+test('onsite ปิดรับ: รับถึงพักเบรกหลัง level ที่ตั้ง แล้วปิดตอนขึ้น level ถัดไป', () => {
+  const levels = [{ s: 1, b: 2, a: 0, m: 10 }, { r: true, m: 5 }, { s: 2, b: 4, a: 0, m: 10 }], at = (min, lateLv) => lateClosed(fold('tour', [op('new', { set: { levels, lateLv } }), op('clk', { do: 'go' }, 1e12)]), 1e12 + min * 60000);
+  assert.deepEqual([at(5, 1), at(12, 1), at(16, 1), at(16, 2), at(16, 0)], [false, false, true, false, false]);
 });
 
 test('onsite tournament: % แนะนำรวมได้ 100 ทุกจำนวนคน และแบ่งกองครบทุกบาท', () => {

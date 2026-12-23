@@ -60,7 +60,7 @@ export function cleanCfg(kind, c = {}) {
     name, buyIn, stack, addonCost: int(c.addonCost, 0, 1e7, 0), addonStack: int(c.addonStack, 1, 1e9, stack),
     rakeMode: ['pct', 'baht'].includes(c.rakeMode) ? c.rakeMode : 'off', rakePct: Math.round(num(c.rakePct, 0, 50, 5) * 2) / 2, rakeBaht: int(c.rakeBaht, 0, 1e7, 0),
     payMode: c.payMode === 'own' && pctOk(c.pct) ? 'own' : 'auto', pct: pctOk(c.pct) ? [...c.pct] : PAY[3], round: ROUNDS.includes(c.round) ? c.round : 10,
-    warn: WARNS.includes(c.warn) ? c.warn : 60, levels: cleanLevels(c.levels),
+    warn: WARNS.includes(c.warn) ? c.warn : 60, seats: int(c.seats, 0, 200, 0), lateLv: int(c.lateLv, 0, MAX_ROWS, 0), levels: cleanLevels(c.levels),
   };
 }
 
@@ -82,14 +82,17 @@ export function clockAt(s, now) {
   };
 }
 
+// ปิดรับเมื่อขึ้น level ถัดจากที่ตั้งไว้ พักเบรกหลัง level นั้นยังรับอยู่
+export const lateClosed = (s, now) => s.cfg.lateLv > 0 && clockAt(s, now).no > s.cfg.lateLv;
+
 // ---------- คิดสถานะจาก log ----------
 
-export const UNDO = new Set(['add', 'buy', 'addon', 'pay', 'out', 'rake', 'bust']);
+export const UNDO = new Set(['add', 'buy', 'addon', 'pay', 'out', 'rake', 'bust', 'wait', 'leave']);
 
 export function fold(kind, log) {
   const dead = new Set(), byId = {};
   for (const o of log) { byId[o.id] = o; if (o.t === 'undo') dead.add(o.x); }
-  let cfg = cleanCfg(kind), clock = null, done = false, rake = 0, busts = 0;
+  let cfg = cleanCfg(kind), clock = null, done = false, rake = 0, busts = 0, waits = 0;
   const ps = new Map(), names = {}, nth = {}, was = {};
   for (const o of log) {
     if (o.t === 'undo' || (dead.has(o.id) && UNDO.has(o.t))) { if (o.t === 'add') names[o.p] = o.name; continue; }
@@ -102,7 +105,7 @@ export function fold(kind, log) {
         else if (clock.i >= next.levels.length) clock = { ...clock, i: next.levels.length - 1 };
       }
       was[o.id] = cfg; cfg = next;
-    } else if (o.t === 'add') { names[o.p] = o.name; if (!p) ps.set(o.p, { id: o.p, name: o.name, buys: 0, addons: 0, cost: 0, chips: 0, paid: 0, out: 0, left: false, bust: 0 }); }
+    } else if (o.t === 'add') { names[o.p] = o.name; if (!p) ps.set(o.p, { id: o.p, name: o.name, buys: 0, addons: 0, cost: 0, chips: 0, paid: 0, out: 0, left: false, bust: 0, wait: 0, waitAt: 0 }); }
     else if (o.t === 'done') done = !!o.v;
     else if (o.t === 'rake') rake = money(rake + num(o.baht, 0, 1e9, 0));
     else if (o.t === 'clk' && clock) {
@@ -115,17 +118,19 @@ export function fold(kind, log) {
     else if (o.t === 'name') { was[o.id] = p.name; p.name = names[o.p] = o.name; }
     else if (o.t === 'del') ps.delete(o.p);
     else if (o.t === 'buy' || o.t === 'addon') {
-      if (o.t === 'buy') { nth[o.id] = ++p.buys; p.left = false; p.bust = 0; } else p.addons++;
+      if (o.t === 'buy') { nth[o.id] = ++p.buys; p.left = false; p.bust = p.wait = 0; } else p.addons++;
       p.cost = money(p.cost + num(o.baht, 0, 1e9, 0)); p.chips += int(o.chips, 0, 1e12, 0);
     } else if (o.t === 'pay') p.paid = money(p.paid + num(o.baht, -1e9, 1e9, 0));
     else if (o.t === 'out') { p.out += int(o.chips, 0, 1e12, 0); p.left = true; }
     else if (o.t === 'bust') p.bust = ++busts;
+    else if (o.t === 'wait') { if (!p.wait && (!p.buys || p.bust)) { p.wait = ++waits; p.waitAt = o.at; } }
+    else if (o.t === 'leave') { if (p.buys || p.paid) p.wait = 0; else ps.delete(o.p); } // ไม่เคยซื้อก็ไม่ต้องค้างอยู่ในรายชื่อ
   }
   return { kind, cfg, clock, done, rake, players: [...ps.values()], names, nth, was, dead, byId, log };
 }
 
 // ย้อนรายการนี้ได้ไหม: คนที่มีรายการอื่นอยู่ ต้องย้อนรายการพวกนั้นก่อน
-export const canUndo = (s, o) => UNDO.has(o.t) && !s.dead.has(o.id) && (o.t !== 'add' || !s.log.some(x => x.p === o.p && x.id !== o.id && UNDO.has(x.t) && !s.dead.has(x.id)));
+export const canUndo = (s, o) => UNDO.has(o.t) && !s.dead.has(o.id) && (o.t !== 'leave' || !s.players.some(p => p.id !== o.p && p.name === s.names[o.p])) && (o.t !== 'add' || !s.log.some(x => x.p === o.p && x.id !== o.id && UNDO.has(x.t) && !s.dead.has(x.id)));
 
 // cash: เงินที่แต่ละคนต้องจ่ายหรือรับ และชิปขาดเกิน
 export function cashTotals(s) {
@@ -147,5 +152,7 @@ export function tourTotals(s) {
     const at = place.get(p.id) || null, prize = at ? prizes[at - 1] || 0 : 0, due = money(p.cost - p.paid);
     return { ...p, place: at, prize, due, net: money(prize - p.cost), settle: money(prize - due), alive: p.buys > 0 && !p.bust };
   });
-  return { players, n: inn.length, alive: alive.length, over, buys: sum(inn, p => p.buys), addons: sum(inn, p => p.addons), gross, rake, pool, pct: pct.slice(0, prizes.length), prizes, chips, avg: alive.length ? Math.round(chips / alive.length) : 0, paid: money(sum(inn, p => p.paid)) };
+  // ที่ว่าง = null เมื่อไม่ได้ตั้งจำนวนที่นั่ง คนตกรอบคืนที่นั่งทันที
+  const queue = players.filter(p => p.wait).sort((a, b) => a.wait - b.wait), free = c.seats ? Math.max(0, c.seats - alive.length) : null;
+  return { players, queue, free, n: inn.length, alive: alive.length, over, buys: sum(inn, p => p.buys), addons: sum(inn, p => p.addons), gross, rake, pool, pct: pct.slice(0, prizes.length), prizes, chips, avg: alive.length ? Math.round(chips / alive.length) : 0, paid: money(sum(inn, p => p.paid)) };
 }
