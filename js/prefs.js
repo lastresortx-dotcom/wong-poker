@@ -20,6 +20,7 @@ export const GROUPS = [
     ['sCards', 'แจกไพ่และเปิดไพ่กลาง', 'deal'],
     ['sWin', 'จบมือและเก็บ pot', 'win'],
     ['sSay', 'มีคนส่งอีโมจิหรือข้อความ', 'say'],
+    ['sBlind', 'นาฬิกางาน onsite: ใกล้ขึ้น blind และตอนขึ้น', 'blindup'],
     ['vibrate', 'สั่นเมื่อถึงตา'],
   ]],
   ['หน้าจอ', [
@@ -38,7 +39,7 @@ export const GROUPS = [
 export const DIGITS = [['ปกติ', 1], ['ใหญ่', 1.2], ['ใหญ่มาก', 1.42]]; // ขนาดตัวเลข ตัวคูณตรงกับ --z ใน style.css
 
 const DEFAULTS = {
-  look: 2, lang: 'th', digits: 0, theme: 'dark', volume: 70, sound: true, sTurn: true, sSoon: true, sClock: true, sTime: true, sAction: true, sCards: true, sWin: true, sSay: true,
+  look: 2, lang: 'th', digits: 0, theme: 'dark', volume: 70, sound: true, sTurn: true, sSoon: true, sClock: true, sTime: true, sAction: true, sCards: true, sWin: true, sSay: true, sBlind: true,
   vibrate: true, tall: false, showBB: false, fourColor: true, handName: true, odds: true, preAct: true, emotes: true, ghosts: true, anim: true,
 };
 
@@ -143,8 +144,12 @@ const SOUNDS = {
   champ: () => [[0, 523], [.14, 523], [.28, 523], [.42, 698], [.7, 587], [.84, 698], [1, 880]].forEach(([d, f]) => { tone(d, f, .4, .28, 'triangle'); tone(d, f / 2, .4, .16, 'sawtooth'); }),
   say: () => { tone(0, 620, .07, .18, 'sine', 900); tone(.07, 900, .09, .16); },
   end: () => rake(0),
+  // นาฬิกางาน onsite ต้องได้ยินทั้งห้อง: ก่อนขึ้นเป็นกริ่งติ๊งต่องสองครั้ง ตอนขึ้นเป็นแตรไล่ขึ้น
+  blindsoon: () => [0, .9].forEach(d => { tone(d, 1319, .5, .5, 'triangle'); tone(d + .28, 988, .7, .5, 'triangle'); }),
+  blindup: () => [[0, 392, .2], [.2, 523, .2], [.4, 659, .2], [.6, 784, .9]].forEach(([d, f, l]) => { tone(d, f, l + .12, .42, 'sawtooth'); tone(d, f * 2, l + .12, .3, 'triangle'); tone(d, f / 2, l + .12, .3, 'square'); }),
 };
-const SWITCH = { turn: 'sTurn', soon: 'sSoon', warn: 'sTime', tock: 'sClock', tick: 'sTime', deal: 'sCards', card: 'sCards', win: 'sWin', end: 'sWin', bounty: 'sWin', ko: 'sWin', champ: 'sWin', say: 'sSay' };
+export const audioOn = () => ctx?.state === 'running';
+const SWITCH = { turn: 'sTurn', soon: 'sSoon', warn: 'sTime', tock: 'sClock', tick: 'sTime', deal: 'sCards', card: 'sCards', win: 'sWin', end: 'sWin', bounty: 'sWin', ko: 'sWin', champ: 'sWin', say: 'sSay', blindsoon: 'sBlind', blindup: 'sBlind' };
 
 export function play(name, delay = 0) {
   if (!SOUNDS[name] || !prefs.sound || !prefs[SWITCH[name] || 'sAction'] || ctx?.state !== 'running') return false;

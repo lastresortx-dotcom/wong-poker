@@ -5,6 +5,7 @@ import * as cloud from './cloud.js';
 import { accountUI } from './account.js';
 import { rankUI } from './rank.js';
 import { recapUI } from './recap.js';
+import { liveUI, liveRoute } from './liveui.js';
 import { tableOdds } from './stats.js';
 import { GHOSTS, GHOSTS_EN } from './ghosts.js';
 import { tr, trLine, lang, locale } from './lang.js';
@@ -77,9 +78,29 @@ nameInput.addEventListener('input', () => nameInput.classList.remove('need'));
 const ui = accountUI({ h, openDialog, closeDialog: () => dlg.close(), onChange: drawAccount });
 const showRank = rankUI({ h, openDialog, tiny: c => tiny(c), signed: n => signed(n), onSignedOut: () => { if (!net) drawAccount(); } });
 const onRecap = recapUI({ h, openDialog, tiny: c => tiny(c), signed: n => signed(n), myId: () => view?.me });
+const live = liveUI({ h, root: $('live'), openDialog, closeDialog: () => dlg.close(), settings: () => settings(), goHome: m => showHome(m) });
+const linkCode = () => liveRoute() ? null : parseCode(location.hash);
+
+// แท็บหน้าแรก: เล่นออนไลน์ กับจดงานที่เล่นไพ่จริง (ต้องมีระบบบัญชี)
+const TAB_KEY = 'poker-tab' + profile;
+let onsite = false;
+function drawTabs() {
+  onsite = cloud.enabled && (!!liveRoute() || (!linkCode() && store.get(TAB_KEY) === 'onsite'));
+  $('tabBox').hidden = !cloud.enabled;
+  $('tabBox').replaceChildren(h('fieldset', { class: 'seg', 'aria-label': tr`แบบการเล่น` }, [[false, 'Online'], [true, 'Onsite']].map(([v, text]) => h('label', {}, h('input', { type: 'radio', name: 'home-tab', checked: v === onsite, onchange: () => {
+    store.set(TAB_KEY, v ? 'onsite' : 'online'); history.replaceState(null, '', location.pathname + location.search); drawAccount();
+  } }), h('span', {}, text)))));
+  $('neon').hidden = $('onsite').hidden = !onsite; $('online').hidden = $('lead').hidden = onsite;
+}
 function drawAccount() {
+  drawTabs();
+  const at = liveRoute();
+  if (at?.id && cloud.me) { $('home').hidden = true; return live.open(at.id, at.tv); }
+  if (live.on) live.close();
+  $('home').hidden = false;
+  if (onsite) live.drawHome($('onsite'));
   // เปิดระบบบัญชีไว้: ต้อง login ก่อนถึงจะเปิดหรือเข้าห้องได้ ไม่ได้เปิดไว้: ใช้แค่ชื่อเล่น
-  const locked = cloud.enabled && !cloud.me, code = parseCode(location.hash), s = savedRoom(), mine = s && s.token === token;
+  const locked = cloud.enabled && !cloud.me, code = linkCode(), s = savedRoom(), mine = s && s.token === token;
   $('account').hidden = !cloud.enabled; $('nameBox').hidden = cloud.enabled;
   $('joinForm').hidden = locked;
   $('createForm').hidden = locked || !!code; // มาจากลิงก์เชิญ ให้เห็นแค่ปุ่มเข้าห้อง
@@ -88,7 +109,7 @@ function drawAccount() {
   if (cloud.enabled) $('account').replaceChildren(cloud.me
     ? h('div', { class: 'stackv' }, h('div', { class: 'whoami' }, h('b', {}, cloud.me.name), h('button', { class: 'btn', onclick: ui.account }, tr`บัญชีของฉัน`)),
       h('button', { class: 'btn wide', onclick: showRank }, tr`อันดับของกลุ่ม`))
-    : h('div', { class: 'stackv' }, forgetful(), h('p', {}, code ? tr`เข้าสู่ระบบก่อน แล้วค่อยเข้าห้อง ${code}` : tr`เข้าสู่ระบบก่อนเปิดหรือเข้าห้อง`), h('button', { class: 'btn primary wide', onclick: () => ui.signIn() }, tr`เข้าสู่ระบบ`),
+    : h('div', { class: 'stackv' }, forgetful(), h('p', {}, code ? tr`เข้าสู่ระบบก่อน แล้วค่อยเข้าห้อง ${code}` : onsite ? tr`เข้าสู่ระบบก่อนใช้ ใช้บัญชีเดียวกับที่เล่นออนไลน์` : tr`เข้าสู่ระบบก่อนเปิดหรือเข้าห้อง`), h('button', { class: 'btn primary wide', onclick: () => ui.signIn() }, tr`เข้าสู่ระบบ`),
       h('button', { class: 'btn wide', onclick: () => ui.signUp() }, tr`สมัครบัญชีใหม่`), h('p', { class: 'hint' }, tr`สมัครครั้งเดียว ใช้รหัสเชิญของกลุ่ม`)));
 }
 
@@ -107,10 +128,10 @@ function showHome(message) {
     try { sessionStorage.setItem(NOTE_KEY, message || ''); } catch { /* โหมดส่วนตัว */ }
     return location.reload();
   }
-  drawAccount();
   document.title = tr`The Final Table · Texas Hold'em กับเพื่อน`;
-  $('room').hidden = true; $('home').hidden = false;
-  const code = parseCode(location.hash);
+  $('room').hidden = true;
+  drawAccount();
+  const code = linkCode();
   if (code) $('code').value = code;
   if (message) openDialog(h('p', {}, message));
 }
@@ -1494,7 +1515,7 @@ function settings() {
     h('input', { type: 'range', min: 5, max: 100, value: prefs.volume, onchange: e => { change('volume', +e.target.value); play('turn') || play('call'); } }));
   const subs = h('fieldset', { class: 'subs', disabled: !prefs.sound }, volume, switches(rest));
   openDialog(h('h2', {}, tr`ตั้งค่า`), h('p', { class: 'hint' }, tr`มีผลเฉพาะเครื่องคุณ เพื่อนไม่เห็น`),
-    h('h3', {}, 'ภาษา / Language'), langPicker('lang2', () => { if (!net) return reloadHome(); if (view) { barKey = null; render(); } settings(); }),
+    h('h3', {}, 'ภาษา / Language'), langPicker('lang2', () => { if (live.on) { live.redraw(); return settings(); } if (!net) return reloadHome(); if (view) { barKey = null; render(); } settings(); }),
     h('h3', {}, tr`รูปโปรไฟล์`), facePicker(),
     h('h3', {}, tr`ธีมโต๊ะ`), h('div', { class: 'swatches' }, swatches),
     h('h3', {}, tr(screenName)), h('p', {}, tr`ขนาดตัวเลขและหน้าไพ่`), digits, h('div', {}, switches(screen)),
@@ -1523,6 +1544,6 @@ applyPrefs();
 $('sayBtn').hidden = !prefs.emotes;
 syncForm();
 const saved = savedRoom();
-if (saved && saved.token === token && parseCode(location.hash) === saved.code) resume(); // เจ้าห้องรีเฟรช
+if (saved && saved.token === token && linkCode() === saved.code) resume(); // เจ้าห้องรีเฟรช
 else { let note = ''; try { note = sessionStorage.getItem(NOTE_KEY); sessionStorage.removeItem(NOTE_KEY); } catch { /* โหมดส่วนตัว */ } showHome(note); }
 cloud.sync().then(() => { if (!net) drawAccount(); }).catch(() => { if (!net) drawAccount(); });

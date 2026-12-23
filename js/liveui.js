@@ -1,0 +1,494 @@
+// หน้าจองาน onsite: รายการงาน จดโต๊ะ cash จดทัวร์ นาฬิกา blind (จอ TV) สรุปเงิน และ log
+import * as cloud from './cloud.js';
+import { SPEEDS } from './engine.js';
+import { buildLevels, fromPreset, cleanCfg, fold, clockAt, cashTotals, tourTotals, canUndo, money, suggestPay, payFor, splitPool, pctOk, ROUNDS, WARNS, MAX_ITM, MAX_ROWS } from './live.js';
+import { prefs, setPref, play, audioOn } from './prefs.js';
+import { tr, locale } from './lang.js';
+
+const profile = new URLSearchParams(location.search).get('p') || '';
+const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k + profile)) ?? d; } catch { return d; } };
+const keep = (k, v) => { try { if (v == null) localStorage.removeItem(k + profile); else localStorage.setItem(k + profile, JSON.stringify(v)); } catch { /* โหมดส่วนตัวหรือที่เต็ม */ } };
+const LIST = 'poker-lives', SAVE = 'poker-live-';
+const num = n => Number(n).toLocaleString('en-US', { maximumFractionDigits: 2 }).replace('-', '−');
+const baht = n => (n < 0 ? '−' : '') + '\u0E3F' + num(Math.abs(n));
+const signed = n => (n > 0 ? '+' : '') + baht(n);
+const short = n => n < 10000 ? num(n) : n < 1e6 ? num(n / 1000) + 'K' : num(n / 1e6) + 'M'; // blind สูงๆ บนจอ TV
+const mmss = ms => { const s = Math.ceil(ms / 1000); return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`; };
+const newId = () => [...crypto.getRandomValues(new Uint8Array(8))].map(b => (b % 36).toString(36)).join('');
+const UA = navigator.userAgent, DEVICE = /iPad/.test(UA) || (/Macintosh/.test(UA) && navigator.maxTouchPoints > 1) ? 'ipad' : /Mobi|Android|iPhone/.test(UA) ? 'phone' : 'pc';
+const DEVICES = { ipad: 'iPad', phone: 'มือถือ', pc: 'คอม' };
+
+export const liveRoute = () => { const m = /^#(live|tv)(?:-([a-z0-9]{16}))?$/.exec(location.hash); return m && { id: m[2] || null, tv: m[1] === 'tv' }; };
+
+export function liveUI({ h, root, openDialog, closeDialog, settings, goHome }) {
+  let id = null, doc = null, pending = [], tab = '', tv = false, side = 'prize', s = null, t = null, trouble = '', gone = false;
+  let sending = null, reading = false, readAt = 0, prev = null, ref = {}, flashEnd = 0, toastEnd = 0, wake = null, run = 0;
+  const toastBox = h('div', { class: 'toast', role: 'status', hidden: true }), flashBox = h('div', { class: 'flash', role: 'alert', hidden: true }), rang = {};
+
+  const btn = (text, onclick, cls = '', more = {}) => h('button', { type: 'button', class: 'btn ' + cls, onclick, ...more }, text);
+  const field = (label, input) => h('label', { class: 'field' }, label, input);
+  const nIn = (value, min, max, more = {}) => h('input', { type: 'number', inputmode: 'numeric', value, min, max, required: true, ...more });
+  const pick = (value, options, more = {}) => { const e = h('select', more, options.map(([v, text]) => h('option', { value: v }, text))); e.value = String(value); return e; };
+  const seg = (label, name, options, value, on) => h('fieldset', { class: 'seg' }, h('legend', { class: 'sr' }, label), options.map(([v, text]) => h('label', {}, h('input', { type: 'radio', name, checked: v === value, onchange: () => on(v) }), h('span', {}, text))));
+  const mine = () => !!doc && !!cloud.me && doc.pid === cloud.me.pid;
+  const canEdit = () => mine() && !s.done && !gone;
+
+  // ---------- หน้าแรก แท็บ Onsite ----------
+
+  function drawHome(box) {
+    if (!cloud.me) return box.replaceChildren(h('p', { class: 'hint' }, tr`จด buy-in โต๊ะ cash, คิดเงินรางวัลทัวร์ และเปิดนาฬิกา blind ขึ้นจอ TV สำหรับตอนเล่นไพ่จริงด้วยกัน`));
+    const list = h('div', { class: 'stackv' }), at = ++run;
+    const draw = l => list.replaceChildren(...(l.length ? l.slice(0, 30).map(x => h('a', { class: 'liveitem', href: '#live-' + x.id }, h('b', {}, x.name || (x.kind === 'cash' ? 'Cash' : 'Tournament')),
+      h('small', {}, `${x.kind === 'cash' ? 'Cash' : 'Tournament'} · ${new Date(x.at).toLocaleDateString(locale(), { weekday: 'short', day: 'numeric', month: 'short' })}${x.done ? tr` · จบแล้ว` : ''}`))) : [h('p', { class: 'hint' }, tr`ยังไม่มีงาน เปิดงานแรกได้ด้านล่าง`)]));
+    const saved = load(LIST, null);
+    draw(saved?.pid === cloud.me.pid ? saved.list : []);
+    cloud.myLives().then(l => { if (at !== run) return; keep(LIST, { pid: cloud.me.pid, list: l.slice(0, 30) }); draw(l); }).catch(() => {});
+    box.replaceChildren(h('section', { class: 'sheet' }, h('h2', {}, tr`งานของฉัน`), list), createForm(),
+      h('p', { class: 'hint' }, tr`เว็บช่วยจดและคิดเลขเท่านั้น ไม่ได้รับหรือจ่ายเงิน คนที่เปิดงานแก้ได้คนเดียว เพื่อนที่มีลิงก์ดูได้อย่างเดียว`));
+  }
+
+  function createForm() {
+    let kind = load('poker-live-kind', 'tour');
+    const name = h('input', { maxlength: 40, placeholder: tr`เช่น วันเสาร์บ้านต้น` }), error = h('p', { class: 'error', role: 'alert' }), go = h('button', { class: 'btn primary wide' }, tr`เปิดงาน`);
+    const cash = cashFields(cleanCfg('cash')), tour = tourFields(cleanCfg('tour')), plan = planFields();
+    const boxes = { cash: h('fieldset', { class: 'plain' }, cash.els), tour: h('fieldset', { class: 'plain' }, tour.els, h('h3', {}, tr`ความเร็ว blind`), plan.els, h('p', { class: 'hint' }, tr`Rake, จำนวนคนที่ได้เงิน, % และตาราง blind แก้ได้หลังเปิดงาน`)) };
+    const show = k => { kind = k; keep('poker-live-kind', k); for (const x in boxes) boxes[x].hidden = boxes[x].disabled = x !== k; };
+    const mode = (k, title, text) => h('label', {}, h('input', { type: 'radio', name: 'live-kind', checked: kind === k, onchange: () => show(k) }), h('span', {}, h('b', {}, title), text));
+    show(kind);
+    return h('form', { class: 'sheet', onsubmit: async e => {
+      e.preventDefault(); error.textContent = ''; go.disabled = true;
+      const set = cleanCfg(kind, { name: name.value, ...(kind === 'cash' ? cash.read() : { ...tour.read(), levels: plan.read() }) });
+      try { location.hash = '#live-' + await cloud.newLive(kind, set.name, [op('new', { set })]); } catch (err) { error.textContent = err.code === 'denied' ? tr`ฐานข้อมูลยังไม่ได้เปิดส่วน onsite ผู้ดูแลต้องวางกฎใหม่ใน Firebase ก่อน (ดู FIREBASE.md)` : err.message; }
+      go.disabled = false;
+    } }, h('h2', {}, tr`เปิดงานใหม่`),
+    h('fieldset', { class: 'modes' }, h('legend', { class: 'sr' }, tr`รูปแบบเกม`), mode('cash', 'Cash', tr`จด buy-in ตรวจชิปตอนเลิก`), mode('tour', 'Tournament', tr`นาฬิกา blind จด buy-in คิดรางวัล`)),
+    field(tr`ชื่องาน`, name), boxes.cash, boxes.tour, error, go);
+  }
+
+  function cashFields(c, locked = false) {
+    const b = nIn(c.baht, 1, 1e7, { disabled: locked }), chips = nIn(c.chips, 1, 1e9, { disabled: locked });
+    return { els: [h('div', { class: 'grid' }, field(tr`1 buy-in (บาท)`, b), field(tr`ได้ชิป`, chips)), locked && h('p', { class: 'hint' }, tr`มีคนซื้อชิปไปแล้ว เปลี่ยนเรตไม่ได้ เพราะยอดเก่าจะคิดเงินผิด`)], read: () => ({ baht: +b.value, chips: +chips.value }) };
+  }
+  function tourFields(c) {
+    const buyIn = nIn(c.buyIn, 0, 1e7), stack = nIn(c.stack, 1, 1e9), add = nIn(c.addonCost, 0, 1e7), addStack = nIn(c.addonStack, 1, 1e9);
+    return { els: [h('div', { class: 'grid' }, field(tr`ค่า buy-in (บาท)`, buyIn), field(tr`ได้ชิป`, stack), field(tr`ค่า add-on (0 = ไม่มี)`, add), field(tr`ชิป add-on`, addStack))],
+      read: () => ({ buyIn: +buyIn.value, stack: +stack.value, addonCost: +add.value, addonStack: +addStack.value }) };
+  }
+  // ชุดสำเร็จของตาราง blind รวม preset ที่บันทึกไว้จากห้องออนไลน์
+  function planFields(onChange = () => {}) {
+    const own = (load('poker-blinds', []) || []).filter(x => x?.levels);
+    const speed = pick('normal', [['turbo', 'Turbo'], ['normal', tr`ปกติ`], ['deep', 'Deep stack'], ['mtt', 'MTT Deep'], ...own.map((x, i) => ['own' + i, tr`ของฉัน: ${x.name}`])]);
+    const sb = nIn(100, 1, 1e6), min = nIn(15, 1, 240), every = nIn(4, 0, 40), brk = nIn(10, 1, 240), ante = nIn(3, 0, 40);
+    const read = () => speed.value.startsWith('own') ? fromPreset(own[+speed.value[3]]) : buildLevels({ speed: speed.value, sb: Math.max(1, +sb.value || 1), min: Math.max(1, +min.value || 1), breakEvery: +every.value || 0, breakMin: Math.max(1, +brk.value || 1), anteFrom: +ante.value || 0 });
+    const rest = [field(tr`Small blind เริ่มต้น`, sb), field(tr`นาทีต่อ level`, min), field(tr`พักทุกกี่ level (0 = ไม่พัก)`, every), field(tr`พักกี่นาที`, brk), field(tr`Ante ตั้งแต่ level (0 = ไม่มี)`, ante)];
+    speed.addEventListener('change', () => { const p = SPEEDS[speed.value]; for (const x of rest) x.hidden = !p; if (p) { min.value = Math.round(p.min * 1.5); if (p.sb) sb.value = p.sb; } });
+    const box = h('div', { class: 'grid' }, field(tr`ชุด`, speed), rest);
+    box.addEventListener('input', () => onChange());
+    return { els: box, read };
+  }
+
+  // ---------- ข้อมูลของงานที่เปิดอยู่ ----------
+
+  const op = (type, more = {}) => ({ id: newId(), at: cloud.now(), by: cloud.me.name, dev: DEVICE, t: type, ...more });
+  const logNow = () => { const has = new Set(doc.log.map(o => o.id)); return [...doc.log, ...pending.filter(o => !has.has(o.id))]; };
+  const save = () => { if (mine()) keep(SAVE + id, { doc, pending }); };
+  function compute() { s = fold(doc.kind, logNow()); t = doc.kind === 'cash' ? cashTotals(s) : tourTotals(s); }
+  function act(...ops) {
+    if (!canEdit() && ops[0].t !== 'done') return;
+    pending.push(...ops); save(); compute(); render(); flush();
+    const u = ops.at(-1);
+    toast(say(u), canUndo(s, u) ? () => undo(...ops.filter(o => canUndo(s, o) || o.t === 'add').reverse()) : null);
+  }
+  function undo(...ops) { act(...ops.map(o => op('undo', { x: o.id }))); }
+
+  function flush() {
+    if (sending || !pending.length || !doc) return sending;
+    const at = id, now = [...pending];
+    return sending = cloud.addLive(id, now, { name: s.cfg.name, done: s.done }).then(() => {
+      if (at !== id) return;
+      doc = { ...doc, log: logNow() }; pending = pending.filter(o => !now.includes(o)); trouble = '';
+      save();
+    }).catch(e => { if (at === id) { trouble = e.code; if (e.code === 'missing') gone = true; } }).finally(() => { sending = null; if (at === id) { status(); if (pending.length && !trouble) flush(); } });
+  }
+  // อ่านของใหม่เป็นระยะ จอ TV ถี่สุดเพราะรอคำสั่งจากมือถือ
+  async function pull(first) {
+    if (reading || !id) return;
+    reading = true; readAt = Date.now();
+    const at = id;
+    try {
+      const d = await cloud.readLive(id, first ? null : doc?.ver);
+      if (at !== id) return;
+      if (trouble === 'offline' || !pending.length) trouble = '';
+      if (d && (!doc || d.log.length >= doc.log.length)) { doc = d; const has = new Set(d.log.map(o => o.id)); pending = pending.filter(o => !has.has(o.id)); save(); compute(); render(); }
+    } catch (e) {
+      if (at !== id) return;
+      trouble = e.code;
+      if (e.code === 'missing') { gone = true; if (!doc) return leave(tr`ไม่เจองานนี้ อาจถูกลบไปแล้ว`); }
+      if (!doc) return leave(e.message);
+    } finally { reading = false; }
+    status();
+  }
+
+  function open(next, big) {
+    if (id === next) { if (tv !== big) { tv = big; render(); } return; }
+    close();
+    id = next; tv = big; gone = false; trouble = ''; prev = null; run++;
+    const saved = load(SAVE + id, null);
+    if (saved?.doc && saved.doc.pid === cloud.me.pid) { ({ doc, pending } = saved); compute(); tab = ''; }
+    root.hidden = false; render(); pull(true).then(flush); stayAwake();
+  }
+  function close() { id = doc = s = t = null; pending = []; tab = ''; tv = false; ref = {}; root.hidden = toastBox.hidden = flashBox.hidden = true; root.replaceChildren(); wake?.release?.().catch(() => {}); wake = null; if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); }
+  function leave(message) { close(); history.replaceState(null, '', location.pathname + location.search + '#live'); goHome(message); }
+  async function stayAwake() { try { wake = await navigator.wakeLock?.request('screen'); } catch { /* ไม่รองรับก็ข้าม */ } }
+  document.addEventListener('visibilitychange', () => { if (id && document.visibilityState === 'visible') { stayAwake(); pull(); flush(); } });
+  addEventListener('online', () => { if (id) { flush(); pull(); } });
+
+  // ---------- ข้อความของแต่ละรายการใน log ----------
+
+  const CFG = { name: 'ชื่องาน', baht: 'ค่า buy-in', chips: 'ชิปต่อ buy-in', buyIn: 'ค่า buy-in', stack: 'ชิปต่อ buy-in', addonCost: 'ค่า add-on', addonStack: 'ชิป add-on', rakeMode: 'วิธีหัก rake', rakePct: 'Rake %', rakeBaht: 'Rake (บาท)', payMode: 'วิธีแบ่งรางวัล', pct: '% รางวัล', round: 'ปัดเงินรางวัล', warn: 'เตือนก่อน blind ขึ้น', levels: 'ตาราง blind' };
+  const MODE = { off: 'ไม่หัก', pct: '%', baht: 'จำนวนเงิน', auto: 'ระบบแนะนำ', own: 'ตั้งเอง' };
+  function say(o) {
+    const n = s.names[o.p] || '?', c = num(o.chips || 0), k = s.nth[o.id];
+    switch (o.t) {
+      case 'new': return tr`เปิดงาน|log`;
+      case 'cfg': { const a = s.was[o.id] || {}, show = (key, v) => key === 'levels' ? '' : key === 'pct' ? v?.join('/') : MODE[v] ? tr(MODE[v]) : typeof v === 'number' ? num(v) : v;
+        return tr`แก้ตั้งค่า: ${Object.keys(o.set).map(key => key === 'levels' ? tr(CFG[key]) : `${tr(CFG[key])} ${show(key, a[key])} → ${show(key, o.set[key])}`).join(', ')}`; }
+      case 'add': return tr`เพิ่มผู้เล่น ${o.name}`;
+      case 'name': return tr`เปลี่ยนชื่อ ${s.was[o.id]} เป็น ${o.name}`;
+      case 'del': return tr`เอา ${n} ออกจากรายชื่อ`;
+      case 'buy': return k ? tr`${n} ซื้อครั้งที่ ${k}: ${baht(o.baht)} ได้ ${c} ชิป` : tr`${n} ซื้อ ${baht(o.baht)} ได้ ${c} ชิป`;
+      case 'addon': return tr`${n} add-on: ${baht(o.baht)} ได้ ${c} ชิป`;
+      case 'pay': return tr`รับเงินจาก ${n} ${baht(o.baht)}`;
+      case 'out': return tr`${n} คืน ${c} ชิป เป็นเงิน ${baht(money((o.chips || 0) * s.cfg.baht / s.cfg.chips))}`;
+      case 'rake': return tr`หัก rake ${baht(o.baht)}`;
+      case 'bust': return tr`${n} ตกรอบ`;
+      case 'clk': return o.do === 'go' ? tr`เดินนาฬิกา` : o.do === 'stop' ? tr`หยุดนาฬิกา` : o.do === 'time' ? (o.v > 0 ? tr`เพิ่มเวลา ${o.v / 60000} นาที` : tr`ลดเวลา ${-o.v / 60000} นาที`) : tr`ข้ามไป ${rowName(o.v)}`;
+      case 'done': return o.v ? tr`จบงาน|log` : tr`เปิดงานให้แก้ต่อ`;
+      case 'undo': return tr`ย้อนกลับ: ${s.byId[o.x] ? say(s.byId[o.x]) : '?'}`;
+      default: return o.t;
+    }
+  }
+  const rowName = i => { const x = s.cfg.levels[i]; return !x ? '?' : x.r ? tr`พักเบรก` : `level ${s.cfg.levels.slice(0, i + 1).filter(y => !y.r).length}`; };
+  const logTime = at => { const d = new Date(at), today = d.toDateString() === new Date().toDateString(); return (today ? '' : d.toLocaleDateString(locale(), { day: 'numeric', month: 'short' }) + ' ') + d.toLocaleTimeString('en-GB'); };
+  function logRow(o, after) {
+    const off = s.dead.has(o.id), wait = pending.includes(o);
+    return h('li', { class: (off ? 'off' : '') + (o.t === 'undo' ? ' back' : '') }, h('span', {}, h('b', {}, say(o)), h('small', {}, `${logTime(o.at)} · ${o.by} · ${tr(DEVICES[o.dev] || '')}`, off && tr` · ถูกย้อนกลับแล้ว`, wait && tr` · รอส่ง`)),
+      canEdit() && canUndo(s, o) && btn(tr`ย้อนกลับ`, () => { undo(o); after?.(); }, 'small', { 'aria-label': tr`ย้อนกลับ: ${say(o)}` }));
+  }
+
+  // ---------- โครงหน้า ----------
+
+  function toast(text, back) {
+    const el = ref.toast; if (!el) return;
+    toastEnd = Date.now() + 7000;
+    el.replaceChildren(h('span', {}, text), ...(back ? [btn(tr`ย้อนกลับ`, () => { toastEnd = 0; back(); }, 'small')] : [])); el.hidden = false;
+  }
+  function status() {
+    if (!ref.status) return;
+    const n = pending.length;
+    ref.status.textContent = gone ? tr`งานนี้ถูกลบไปแล้ว` : trouble === 'denied' ? tr`บันทึกขึ้นระบบไม่ได้ บัญชีนี้ไม่มีสิทธิ์แก้` : trouble === 'signedout' ? tr`บัญชีนี้ต้อง login ใหม่` : trouble ? (n ? tr`ต่อเน็ตไม่ได้ เก็บ ${n} รายการไว้ในเครื่องนี้ก่อน จะส่งเองเมื่อต่อได้` : tr`ต่อเน็ตไม่ได้ กำลังลองใหม่`) : '';
+    ref.status.hidden = !ref.status.textContent;
+  }
+
+  function render() {
+    if (!id) return;
+    root.classList.toggle('tv', tv && doc?.kind === 'tour');
+    if (!doc) return root.replaceChildren(h('p', { class: 'loading' }, tr`กำลังโหลด…`));
+    document.title = `${s.cfg.name || 'The Final Table'} · LIVE!`;
+    const y = scrollY, cash = doc.kind === 'cash';
+    ref = { toast: toastBox, flash: flashBox, status: h('p', { class: 'warnbox', role: 'status', hidden: true }) };
+    if (tv && !cash) { root.replaceChildren(tvPage(), ref.toast, ref.flash); return tick(); }
+    const tabs = cash ? [['who', tr`ผู้เล่น`], ['sum', tr`สรุป|งาน`], ['log', 'Log']] : [['who', tr`ผู้เล่น`], ['clock', tr`นาฬิกา`], ['sum', tr`รางวัล|แท็บ`], ['log', 'Log']];
+    if (!tabs.some(x => x[0] === tab)) tab = 'who';
+    const page = tab === 'log' ? logPage() : cash ? (tab === 'sum' ? cashSum() : cashWho()) : tab === 'clock' ? clockPage() : tab === 'sum' ? tourSum() : tourWho();
+    root.replaceChildren(...[h('header', { class: 'lhead' }, btn('‹', () => leave(), 'small', { 'aria-label': tr`กลับหน้าแรก` }), h('h1', {}, s.cfg.name || (cash ? 'Cash' : 'Tournament'), ' ', h('i', { class: 'neon' }, 'LIVE!')), btn(tr`เมนู`, menu, 'small')),
+      ref.status, !mine() && h('p', { class: 'hint' }, tr`ดูได้อย่างเดียว คนเปิดงานเป็นคนแก้`), s.done && h('div', { class: 'donebar' }, h('span', {}, tr`งานนี้จบแล้ว`), mine() && btn(tr`เปิดแก้ต่อ`, () => act(op('done', { v: false })), 'small')),
+      seg(tr`หน้า`, 'live-tab', tabs, tab, v => { tab = v; render(); scrollTo(0, 0); }), h('div', { class: 'lbody' }, page), ref.toast, ref.flash].filter(Boolean));
+    scrollTo(0, y); status(); tick();
+  }
+  const stats = list => h('dl', { class: 'stats' }, list.filter(Boolean).map(([k, v, sub]) => h('div', {}, h('dt', {}, k), h('dd', {}, v, sub && h('small', {}, sub)))));
+
+  // ---------- ผู้เล่น ----------
+
+  function addPlayer() {
+    const input = h('input', { maxlength: 24, autocomplete: 'off', placeholder: tr`ชื่อผู้เล่น` }), error = h('p', { class: 'error', role: 'alert' }), buy = h('input', { type: 'checkbox', role: 'switch', checked: true }), quick = h('div', { class: 'quick' }), count = h('p', { class: 'hint' });
+    const taken = n => s.players.some(p => p.name.toLowerCase() === n.toLowerCase());
+    const add = n => {
+      n = n.replace(/\s+/g, ' ').trim(); error.textContent = '';
+      if (!n) return;
+      if (taken(n)) { error.textContent = tr`มีชื่อ ${n} อยู่แล้ว`; return; }
+      const p = newId();
+      act(op('add', { p, name: n }), ...(buy.checked ? [buyOp(p)] : []));
+      input.value = ''; draw();
+    };
+    let names = load('poker-live-names', []);
+    const draw = () => { count.textContent = tr`ตอนนี้มี ${s.players.length} คน`; quick.replaceChildren(...names.filter(n => !taken(n)).map(n => btn(n, () => add(n), 'small'))); };
+    openDialog(h('h2', {}, tr`เพิ่มผู้เล่น`), count, h('form', { class: 'joinrow', onsubmit: e => { e.preventDefault(); add(input.value); input.focus(); } }, input, h('button', { class: 'btn primary' }, tr`เพิ่ม`)), error,
+      h('label', { class: 'switch' }, h('span', {}, tr`ซื้อ 1 buy-in ให้เลย (${baht(buyOp('').baht)} ได้ ${num(buyOp('').chips)} ชิป)`), buy), h('h3', {}, tr`สมาชิกในกลุ่ม`), quick);
+    draw(); input.focus();
+    cloud.players().then(l => { names = l.map(p => p.name); keep('poker-live-names', names); draw(); }).catch(() => {});
+  }
+  const buyOp = p => op('buy', doc.kind === 'cash' ? { p, baht: s.cfg.baht, chips: s.cfg.chips } : { p, baht: s.cfg.buyIn, chips: s.cfg.stack });
+  const duePill = p => !p.cost ? null : p.due > 0
+    ? (canEdit() ? btn(tr`ค้าง ${baht(p.due)}`, () => act(op('pay', { p: p.id, baht: p.due })), 'small due', { title: tr`กดเมื่อรับเงินแล้ว` }) : h('span', { class: 'pill due' }, tr`ค้าง ${baht(p.due)}`))
+    : h('span', { class: 'pill' }, tr`จ่ายแล้ว`);
+  const nameBtn = (p, sub) => h('button', { type: 'button', class: 'pname', onclick: () => person(p.id) }, h('b', {}, p.name), h('small', {}, sub));
+  const addBtn = () => canEdit() && btn(tr`+ เพิ่มผู้เล่น`, addPlayer, 'primary wide');
+  const empty = text => h('p', { class: 'hint empty' }, text);
+
+  function cashWho() {
+    const row = p => h('li', { class: p.left ? 'left' : '' }, nameBtn(p, p.buys ? tr`${p.buys} buy · ${baht(p.cost)} · ${num(p.chips)} ชิป` : tr`ยังไม่ได้ซื้อ`), p.left ? h('span', { class: 'pill ' + (p.net < 0 ? 'bad' : 'good') }, signed(p.net)) : duePill(p),
+      h('div', { class: 'acts' }, p.left && h('small', {}, tr`คืน ${num(p.out)} ชิป = ${baht(p.back)}`), canEdit() && btn(p.left ? tr`ซื้อใหม่` : '+ Buy', () => act(buyOp(p.id)), 'small'), canEdit() && p.playing && btn('Cash out', () => cashOut(p.id), 'small')));
+    return [stats([[tr`เงินซื้อรวม`, baht(t.soldBaht)], [tr`ชิปที่ขายไป`, num(t.sold)], [tr`ควรอยู่บนโต๊ะ`, num(t.left), tr`ชิป|หน่วย`]]),
+      h('p', { class: 'hint' }, tr`1 buy-in ${baht(s.cfg.baht)} ได้ ${num(s.cfg.chips)} ชิป`), addBtn(),
+      t.players.length ? h('ul', { class: 'people' }, [...t.players].sort((a, b) => a.left - b.left).map(row)) : empty(tr`ยังไม่มีผู้เล่น`)];
+  }
+
+  function tourWho() {
+    const row = p => h('li', { class: p.bust ? 'left' : '' }, nameBtn(p, p.buys ? tr`${p.buys} buy · ${baht(p.cost)}` + (p.addons ? ' · add-on' : '') : tr`ยังไม่ได้ซื้อ`), p.bust || p.place ? h('span', { class: 'pill' + (p.prize ? ' good' : '') }, tr`ที่ ${p.place}|อันดับ`, p.prize ? ' · ' + baht(p.prize) : '') : duePill(p),
+      canEdit() && h('div', { class: 'acts' }, p.bust > 0 && p.due > 0 && duePill(p), btn(p.bust ? tr`ซื้อใหม่` : '+ Buy', () => act(buyOp(p.id)), 'small'), s.cfg.addonCost > 0 && p.alive && btn('+ Add-on', () => act(op('addon', { p: p.id, baht: s.cfg.addonCost, chips: s.cfg.addonStack })), 'small'), p.alive && !t.over && btn(tr`ตกรอบ`, () => act(op('bust', { p: p.id })), 'small')));
+    const order = [...t.players].sort((a, b) => (a.place || 0) - (b.place || 0));
+    ref.mini = h('button', { type: 'button', class: 'mini-clock', onclick: () => { tab = 'clock'; render(); } });
+    return [ref.mini, stats([[tr`เหลือ`, `${t.alive}/${t.n}`, tr`คน|หน่วย`], ['Buy-in', num(t.buys), t.addons ? `+${t.addons} add-on` : ''], [tr`กองรางวัล`, baht(t.pool)]]),
+      h('p', { class: 'hint' }, tr`1 buy-in ${baht(s.cfg.buyIn)} ได้ ${num(s.cfg.stack)} ชิป`), addBtn(), t.over && h('p', { class: 'champ' }, tr`แชมป์: ${t.players.find(p => p.place === 1).name}`),
+      t.players.length ? h('ul', { class: 'people' }, order.map(row)) : empty(tr`ยังไม่มีผู้เล่น`)];
+  }
+
+  function cashOut(pid) {
+    const p = t.players.find(x => x.id === pid), rate = s.cfg.baht / s.cfg.chips, chips = nIn('', 0, 1e12), out = h('p', { class: 'big' }), last = t.playing === 1;
+    const draw = () => { const v = Math.max(0, Math.round(+chips.value || 0)); out.textContent = chips.value === '' ? ' ' : tr`= ${baht(money(v * rate))} · ได้เสีย ${signed(money((p.out + v) * rate - p.cost))}`; };
+    chips.addEventListener('input', draw); draw();
+    openDialog(h('h2', {}, tr`${p.name} คืนชิป`), h('p', {}, tr`ซื้อไป ${baht(p.cost)} (${num(p.chips)} ชิป)`), h('form', { class: 'stackv', onsubmit: e => { e.preventDefault(); act(op('out', { p: pid, chips: Math.round(+chips.value) })); closeDialog(); } },
+      field(tr`นับชิปได้`, chips), out, h('p', { class: 'hint' }, last ? tr`คนสุดท้ายแล้ว ถ้าชิปครบควรนับได้ ${num(t.left)}` : tr`บนโต๊ะรวมทุกคนควรมี ${num(t.left)} ชิป`), h('button', { class: 'btn primary wide' }, 'Cash out')));
+    chips.focus();
+  }
+
+  // รายละเอียดผู้เล่นหนึ่งคน: ซื้อยอดอื่น รับเงิน เปลี่ยนชื่อ และประวัติเฉพาะคนนี้
+  function person(pid) {
+    const p = t.players.find(x => x.id === pid);
+    if (!p) return closeDialog();
+    const again = () => person(pid), cash = doc.kind === 'cash', edit = canEdit(), log = logNow().filter(o => o.p === pid || (o.t === 'undo' && s.byId[o.x]?.p === pid)).reverse();
+    const amount = nIn('', 1, 1e7, { placeholder: String(cash ? s.cfg.baht : s.cfg.buyIn) }), hint = h('p', { class: 'hint' }), get = () => Math.round((+amount.value || 0) * s.cfg.chips / s.cfg.baht);
+    const name = h('input', { maxlength: 24, value: p.name, required: true, 'aria-label': tr`ชื่อผู้เล่น` }), error = h('p', { class: 'error', role: 'alert' });
+    if (cash) { const draw = () => { hint.textContent = amount.value ? tr`ได้ ${num(get())} ชิป` : tr`ซื้อไม่เต็ม buy-in ใส่จำนวนเงินเองได้`; }; amount.addEventListener('input', draw); draw(); }
+    openDialog(h('h2', {}, p.name),
+      h('ul', { class: 'sumlist' }, h('li', {}, tr`ซื้อ|รวม`, h('b', {}, `${p.buys} buy · ${baht(p.cost)}`)), cash && p.out > 0 && h('li', {}, tr`คืนชิป`, h('b', {}, baht(p.back))), !cash && p.prize > 0 && h('li', {}, tr`รางวัล`, h('b', {}, baht(p.prize))),
+        h('li', {}, tr`จ่ายแล้ว`, h('b', {}, baht(p.paid))), h('li', {}, settleWord(p.settle), h('b', {}, baht(Math.abs(p.settle))))),
+      edit && h('div', { class: 'stackv' }, p.due > 0 && btn(tr`รับเงินแล้ว ${baht(p.due)}`, () => { act(op('pay', { p: pid, baht: p.due })); again(); }, 'primary wide'),
+        cash && h('form', { class: 'joinrow', onsubmit: e => { e.preventDefault(); act(op('buy', { p: pid, baht: Math.round(+amount.value), chips: get() })); again(); } }, field(tr`ซื้อเพิ่ม (บาท)`, amount), h('button', { class: 'btn' }, tr`ซื้อ|ปุ่ม`)), cash && hint,
+        h('form', { class: 'joinrow', onsubmit: e => {
+          e.preventDefault(); const n = name.value.replace(/\s+/g, ' ').trim();
+          if (s.players.some(x => x.id !== pid && x.name.toLowerCase() === n.toLowerCase())) { error.textContent = tr`มีชื่อ ${n} อยู่แล้ว`; return; }
+          if (n && n !== p.name) act(op('name', { p: pid, name: n })); again();
+        } }, field(tr`ชื่อผู้เล่น`, name), h('button', { class: 'btn' }, tr`เปลี่ยนชื่อ`)), error,
+        !p.buys && !p.paid && !p.out && btn(tr`เอาออกจากรายชื่อ`, () => { act(op('del', { p: pid })); closeDialog(); }, 'wide danger')),
+      h('h3', {}, tr`ประวัติ`), h('ul', { class: 'llog' }, log.map(o => logRow(o, again))));
+  }
+  const settleWord = n => n < 0 ? tr`ต้องจ่าย` : n > 0 ? tr`รับจริง` : tr`ไม่มียอดค้าง`;
+  const settleCell = n => h('td', { class: n < 0 ? 'neg' : n > 0 ? 'pos' : '' }, n ? h('small', {}, n < 0 ? tr`จ่าย|ช่อง` : tr`รับ|ช่อง`) : '', baht(Math.abs(n)));
+
+  // ---------- สรุป cash ----------
+
+  function cashSum() {
+    const off = t.left, box = !t.players.some(p => p.buys) ? [tr`ยังไม่มีคนซื้อชิป`, ''] : t.counting ? [tr`ยังไม่ได้นับชิปอีก ${t.playing} คน`, tr`บนโต๊ะควรมี ${num(off)} ชิป (${baht(t.leftBaht)}) นับครบแล้วจะบอกว่าขาดหรือเกิน`]
+      : !off ? [tr`ชิปตรงพอดี`, tr`เงินกับชิปลงตัว ไม่ขาดไม่เกิน`] : off > 0 ? [tr`ชิปขาด ${num(off)} (${baht(t.leftBaht)})`, tr`นับชิปได้น้อยกว่าที่ขายไป เงินในกองจะเหลือเกินมา ${baht(t.leftBaht)}`] : [tr`ชิปเกิน ${num(-off)} (${baht(-t.leftBaht)})`, tr`นับชิปได้มากกว่าที่ขายไป เงินในกองจะขาดไป ${baht(-t.leftBaht)}`];
+    const state = t.counting || !t.sold ? '' : off ? ' bad' : ' good';
+    return [h('div', { class: 'verdict' + state }, h('b', {}, box[0]), h('p', {}, box[1])),
+      h('table', { class: 'ltable' }, h('thead', {}, h('tr', {}, ['', tr`ชิป|หัวตาราง`, tr`เงิน|หัวตาราง`].map(x => h('th', {}, x)))), h('tbody', {}, [[tr`ขายไป`, t.sold, t.soldBaht], [tr`คืนแล้ว`, t.counted, t.countedBaht], ['Rake', t.rakeChips, t.rake], [t.counting ? tr`ควรอยู่บนโต๊ะ` : tr`ส่วนต่าง`, off, t.leftBaht]].map(([a, b, c]) => h('tr', {}, h('td', {}, a), h('td', {}, num(b)), h('td', {}, baht(c)))))),
+      canEdit() && btn(tr`+ หัก rake`, addRake, 'wide'),
+      h('h2', {}, tr`แต่ละคน`), h('div', { class: 'scroll' }, h('table', { class: 'ltable' }, h('thead', {}, h('tr', {}, [tr`ชื่อ`, tr`ซื้อ|รวม`, tr`คืนชิป`, tr`ได้เสีย`, tr`จ่ายหรือรับ`].map(x => h('th', {}, x)))),
+        h('tbody', {}, t.players.filter(p => p.buys).map(p => h('tr', {}, h('td', {}, p.name, h('small', {}, `${p.buys} buy`)), h('td', {}, baht(p.cost)), h('td', {}, p.playing ? '–' : baht(p.back)), h('td', {}, p.playing ? '–' : signed(p.net)), p.playing ? h('td', {}, '–') : settleCell(p.settle)))))),
+      h('p', { class: 'hint' }, tr`"จ่ายหรือรับ" หักเงินที่จ่ายมาแล้วให้ จ่ายครบทุกคนแล้วเงินในกองเหลือ ${baht(t.counting ? s.rake : t.keep)}`)];
+  }
+  function addRake() {
+    const v = nIn('', 1, 1e7), out = h('p', { class: 'hint' }), draw = () => { out.textContent = tr`= ${num(Math.round((+v.value || 0) * s.cfg.chips / s.cfg.baht))} ชิป`; };
+    v.addEventListener('input', draw); draw();
+    openDialog(h('h2', {}, tr`หัก rake`), h('p', {}, tr`ใส่ยอดที่หยิบออกจากโต๊ะจริง หลายรอบได้ ระบบบวกให้ ตอนนี้รวม ${baht(s.rake)}`), h('form', { class: 'stackv', onsubmit: e => { e.preventDefault(); act(op('rake', { baht: Math.round(+v.value) })); closeDialog(); } }, field(tr`จำนวนเงิน (บาท)`, v), out, h('button', { class: 'btn primary wide' }, tr`หัก rake`)));
+    v.focus();
+  }
+
+  // ---------- รางวัลทัวร์ ----------
+
+  const rakeText = () => s.cfg.rakeMode === 'pct' ? `Rake ${s.cfg.rakePct}%` : 'Rake';
+  function tourSum() {
+    const got = i => t.players.find(p => p.place === i + 1)?.name, wait = t.players.filter(p => p.alive && !p.place).length;
+    return [stats([[tr`เก็บรวม`, baht(t.gross)], [rakeText(), baht(t.rake)], [tr`กองรางวัล`, baht(t.pool)]]),
+      canEdit() && btn(tr`ตั้ง rake และการแบ่งรางวัล`, editPay, 'wide'),
+      h('h2', {}, tr`ได้เงิน ${t.prizes.length} คน`, h('small', {}, s.cfg.payMode === 'auto' ? tr` ระบบแนะนำจาก ${t.n} คน` : tr` ตั้งเอง`)),
+      h('ol', { class: 'prizes' }, t.prizes.map((x, i) => h('li', {}, h('span', {}, tr`ที่ ${i + 1}|อันดับ`), h('b', {}, got(i) || '–'), h('small', {}, t.pct[i] + '%'), h('strong', {}, baht(x))))),
+      h('h2', {}, tr`จ่ายและรับจริง`), h('div', { class: 'scroll' }, h('table', { class: 'ltable' }, h('thead', {}, h('tr', {}, [tr`ชื่อ`, tr`ค่า buy`, tr`รางวัล`, tr`สุทธิ`, tr`จ่ายหรือรับ`].map(x => h('th', {}, x)))),
+        h('tbody', {}, [...t.players].filter(p => p.buys).sort((a, b) => (a.place || 0) - (b.place || 0)).map(p => h('tr', {}, h('td', {}, p.name, h('small', {}, (p.place ? tr`ที่ ${p.place}|อันดับ` : tr`ยังเล่นอยู่`) + ` · ${p.buys} buy`)), h('td', {}, baht(p.cost)), h('td', {}, p.prize ? baht(p.prize) : '–'), h('td', {}, p.place ? signed(p.net) : '–'), settleCell(p.settle)))))),
+      h('p', { class: 'hint' }, tr`"จ่ายหรือรับ" คือรางวัลลบค่า buy-in ที่ยังไม่ได้จ่าย` + (wait ? tr` คนที่ยังเล่นอยู่ยังไม่รวมรางวัล` : tr` จ่ายครบทุกคนแล้วเหลือ ${baht(money(t.gross - t.prizes.reduce((a, x) => a + x, 0)))} คือ rake`))];
+  }
+
+  function editPay() {
+    const c = s.cfg, warn = h('p', { class: 'error', role: 'alert' }), show = h('div', {}), auto = suggestPay(t.n);
+    let rakeMode = c.rakeMode, payMode = c.payMode, pct = [...(payMode === 'own' ? c.pct : auto)];
+    const rp = nIn(c.rakePct, 0, 50, { step: .5, inputmode: 'decimal' }), rb = nIn(c.rakeBaht, 0, 1e7), pctBox = field(tr`หักกี่ %`, rp), bahtBox = field(tr`หักกี่บาท`, rb), itm = nIn(pct.length, 1, MAX_ITM), rows = h('div', { class: 'pcts' });
+    const round = pick(c.round, ROUNDS.map(x => [x, x === 1 ? tr`ไม่ปัด` : tr`ลงตัวทีละ ${baht(x)}`])), own = h('div', { class: 'stackv' }, field(tr`กี่คนได้เงิน`, itm), rows, btn(tr`ใช้ % ที่แนะนำสำหรับจำนวนนี้`, () => { pct = [...payFor(pct.length)]; fill(); }, 'small'));
+    const next = () => cleanCfg('tour', { ...c, rakeMode, rakePct: +rp.value, rakeBaht: +rb.value, payMode, pct: payMode === 'own' ? pct : c.pct, round: +round.value });
+    const draw = () => {
+      pctBox.hidden = rakeMode !== 'pct'; bahtBox.hidden = rakeMode !== 'baht'; own.hidden = payMode !== 'own';
+      const total = pct.reduce((a, x) => a + x, 0), ok = payMode === 'auto' || pctOk(pct);
+      warn.textContent = ok ? '' : tr`รวมได้ ${total}% ต้องรวมกันให้ได้ 100 และทุกช่องอย่างน้อย 1`;
+      go.disabled = !ok;
+      if (!ok) return;
+      const r = tourTotals({ ...s, cfg: next() }), list = payMode === 'auto' ? auto : pct;
+      show.replaceChildren(h('p', {}, tr`เก็บรวม ${baht(r.gross)} หัก rake ${baht(r.rake)} เหลือแบ่ง ${baht(r.pool)}`), h('ol', { class: 'prizes' }, splitPool(r.pool, list, Math.max(r.n, list.length), +round.value).map((x, i) => h('li', {}, h('span', {}, tr`ที่ ${i + 1}|อันดับ`), h('b'), h('small', {}, list[i] + '%'), h('strong', {}, baht(x))))));
+    };
+    const fill = () => { itm.value = pct.length; rows.replaceChildren(...pct.map((x, i) => h('label', {}, tr`ที่ ${i + 1}|อันดับ`, h('span', {}, nIn(x, 1, 100, { oninput: e => { pct[i] = Math.round(+e.target.value) || 0; draw(); } }), '%')))); draw(); };
+    itm.addEventListener('change', () => { pct = [...payFor(+itm.value)]; fill(); });
+    for (const x of [rp, rb, round]) x.addEventListener('input', () => draw());
+    const go = h('button', { class: 'btn primary wide' }, tr`บันทึก`);
+    openDialog(h('h2', {}, tr`Rake และรางวัล`), h('form', { class: 'stackv', onsubmit: e => { e.preventDefault(); saveCfg(next()); closeDialog(); } },
+      h('h3', {}, tr`หัก rake จากกองก่อนแบ่ง`), seg('Rake', 'live-rake', [['off', tr`ไม่หัก`], ['pct', '%'], ['baht', tr`จำนวนเงิน`]], rakeMode, v => { rakeMode = v; draw(); }), pctBox, bahtBox,
+      h('h3', {}, tr`แบ่งรางวัล`), seg(tr`แบ่งรางวัล`, 'live-pay', [['auto', tr`ระบบแนะนำ`], ['own', tr`ตั้งเอง`]], payMode, v => { payMode = v; draw(); }),
+      payMode !== undefined && h('p', { class: 'hint' }, tr`ตอนนี้ ${t.n} คน แนะนำให้ ${auto.length} คนได้เงิน แบ่ง ${auto.join('/')} เปลี่ยนเองตามจำนวนคน`), own, field(tr`ปัดเงินรางวัล (เศษให้ที่ 1)`, round), warn, show, go));
+    fill();
+  }
+  // บันทึกเฉพาะค่าที่เปลี่ยน เพื่อให้ log อ่านง่าย
+  function saveCfg(next) {
+    const set = Object.fromEntries(Object.entries(next).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(s.cfg[k])));
+    if (Object.keys(set).length) act(op('cfg', { set }));
+  }
+
+  // ---------- นาฬิกา ----------
+
+  const clk = (what, v) => act(op('clk', { do: what, ...(v != null && { v }) }));
+  const blindText = x => x ? `${short(x.s)}/${short(x.b)}` : '–';
+  function controls(c) {
+    if (!canEdit()) return null;
+    return h('div', { class: 'ctl' }, btn('‹ Level', () => clk('jump', clockAt(s, cloud.now()).i - 1), 'small', { disabled: c.i === 0, 'aria-label': tr`ย้อนไป level ก่อน` }), btn(tr`−1 นาที`, () => clk('time', -60000), 'small'),
+      btn(c.on ? tr`หยุดเวลา` : c.begun ? tr`เดินต่อ` : tr`เริ่มนาฬิกา`, () => clk(clockAt(s, cloud.now()).on ? 'stop' : 'go'), 'small go' + (c.on ? '' : ' primary')), btn(tr`+1 นาที`, () => clk('time', 60000), 'small'), btn('Level ›', () => clk('jump', clockAt(s, cloud.now()).i + 1), 'small', { disabled: c.last, 'aria-label': tr`ข้ามไป level ถัดไป` }));
+  }
+  function clockMain() {
+    const c = clockAt(s, cloud.now()), next = c.rest ? c.next : s.cfg.levels[c.i + 1];
+    ref.i = c.i; ref.on = c.on;
+    const ante = x => x && !x.r && x.a ? `Ante ${short(x.a)}` : '\u00a0';
+    return h('div', { class: 'main' }, h('div', { class: 'clock' }, ref.level = h('p', { class: 'lv' }), ref.time = h('div', { class: 'time', role: 'timer' }), ref.bar = h('div', { class: 'ticks' }), ref.note = h('p', { class: 'note' })), controls(c),
+      h('div', { class: 'two' }, h('div', {}, h('small', {}, c.rest ? tr`กลับมาเล่นที่` : 'Blinds'), h('b', {}, blindText(c.blind)), h('small', {}, ante(c.blind))), h('div', {}, h('small', {}, tr`ถัดไป`), h('b', {}, c.rest ? blindText(s.cfg.levels.slice(c.i + 1).filter(x => !x.r)[1]) : next?.r ? tr`พักเบรก` : blindText(next)), h('small', {}, next?.r ? tr`${next.m} นาที` : ante(next)))),
+      h('div', { class: 'four' }, [[tr`ลงแข่ง`, num(t.n)], [tr`เหลือ`, num(t.alive)], [tr`ชิปทั้งหมด`, t.chips < 1e6 ? num(t.chips) : short(t.chips)], [tr`ชิปเฉลี่ย`, num(t.avg), c.blind && t.avg ? `${num(Math.round(t.avg / c.blind.b))} BB` : '']].map(([k, v, sub]) => h('div', {}, h('small', {}, k), h('b', {}, v), sub && h('small', {}, sub)))));
+  }
+  function structTable(from = 0, big = num) {
+    const c = clockAt(s, cloud.now());
+    let n = 0;
+    const rows = s.cfg.levels.map((x, i) => { const no = x.r ? '' : ++n; return i < from ? null : h('tr', { class: i === c.i ? 'now' : i < c.i ? 'past' : '' }, x.r ? [h('td', { colspan: 4 }, tr`พักเบรก`), h('td', {}, String(x.m))] : [no, big(x.s), big(x.b), x.a ? big(x.a) : '–', x.m].map(v => h('td', {}, String(v)))); });
+    return h('table', { class: 'ltable struct' }, h('thead', {}, h('tr', {}, ['Lv', 'Small', 'Big', 'Ante', tr`นาที`].map(x => h('th', {}, x)))), h('tbody', {}, rows.filter(Boolean)));
+  }
+  function soundRow() {
+    return h('div', { class: 'soundrow' }, h('label', { class: 'switch' }, h('span', {}, tr`เสียงเตือน blind ในเครื่องนี้`), h('input', { type: 'checkbox', role: 'switch', checked: prefs.sound && prefs.sBlind, onchange: e => { if (e.target.checked) setPref('sound', true); setPref('sBlind', e.target.checked); if (e.target.checked) play('blindup'); } })),
+      h('div', { class: 'acts' }, btn(tr`ลองเสียงก่อนขึ้น`, () => play('blindsoon'), 'small'), btn(tr`ลองเสียงตอนขึ้น`, () => play('blindup'), 'small')));
+  }
+  function clockPage() {
+    return [clockMain(), h('div', { class: 'grid' }, btn(tr`เปิดจอ TV / iPad`, () => goTv(true), 'primary'), canEdit() && btn(tr`แก้ตาราง blind`, editLevels)), soundRow(), structTable()];
+  }
+  function goTv(on) {
+    tv = on; history.replaceState(null, '', location.pathname + location.search + (on ? '#tv-' : '#live-') + id);
+    if (on) document.documentElement.requestFullscreen?.().catch(() => {}); else if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    if (!on) tab = 'clock';
+    render();
+  }
+  function tvPage() {
+    const c = clockAt(s, cloud.now());
+    const lost = t.players.filter(p => p.bust && !p.prize).sort((a, b) => a.place - b.place).slice(0, 8);
+    const prize = () => [h('h2', {}, tr`กองรางวัล ${baht(t.pool)}`), h('ol', { class: 'prizes' }, t.prizes.map((x, i) => h('li', {}, h('span', {}, tr`ที่ ${i + 1}|อันดับ`), h('b', {}, t.players.find(p => p.place === i + 1)?.name || ''), h('strong', {}, baht(x))))), lost.length > 0 && t.prizes.length < 8 && h('h2', {}, tr`ตกรอบล่าสุด`), lost.length > 0 && t.prizes.length < 8 && h('ul', { class: 'tvwho one fade' }, lost.map(p => h('li', {}, h('b', {}, p.name), h('small', {}, tr`ที่ ${p.place}|อันดับ`))))].filter(Boolean);
+    const who = () => [h('h2', {}, tr`เหลือ ${t.alive} คน`), h('ul', { class: 'tvwho' }, [...t.players].filter(p => p.buys).sort((a, b) => (a.bust ? 1 : 0) - (b.bust ? 1 : 0) || (a.place || 0) - (b.place || 0)).map(p => h('li', { class: p.bust ? 'left' : '' }, h('b', {}, p.name), h('small', {}, p.place ? tr`ที่ ${p.place}|อันดับ` : `${p.buys} buy`))))];
+    ref.sound = btn(tr`แตะเพื่อเปิดเสียง`, () => { setPref('sound', true); setPref('sBlind', true); setTimeout(() => play('blindup'), 80); }, 'small primary');
+    return h('div', { class: 'tvgrid' }, h('header', {}, h('h1', {}, s.cfg.name || 'The Final Table', ' ', h('i', { class: 'neon' }, 'LIVE!')), h('div', { class: 'acts' }, ref.sound, document.fullscreenEnabled && !document.fullscreenElement && btn(tr`เต็มจอ`, () => document.documentElement.requestFullscreen().catch(() => {}), 'small'), btn(tr`ออกจากจอ TV`, () => goTv(false), 'small'))),
+      h('aside', { class: 'left' }, h('h2', {}, tr`ตาราง blind`), h('div', { class: 'fade' }, structTable(Math.max(0, c.i - 1), short))), clockMain(),
+      h('aside', { class: 'right' }, seg(tr`หน้า`, 'tv-side', [['prize', tr`รางวัล|แท็บ`], ['who', tr`ผู้เล่น`]], side, v => { side = v; render(); }), ...(side === 'prize' ? prize() : who())));
+  }
+  document.addEventListener('fullscreenchange', () => { if (id && tv) render(); });
+
+  function flash(big, small) { flashEnd = Date.now() + 7000; ref.flash?.replaceChildren(h('b', {}, big), h('span', {}, small)); if (ref.flash) ref.flash.hidden = false; }
+  function tick() {
+    if (!id || !doc) return;
+    if (ref.toast && !ref.toast.hidden && Date.now() > toastEnd) ref.toast.hidden = true;
+    if (doc.kind !== 'tour') return;
+    const c = clockAt(s, cloud.now());
+    if (ref.time && (c.i !== ref.i || c.on !== ref.on)) return render();
+    const text = mmss(c.left), title = c.rest ? tr`พักเบรก` : `Level ${c.no}`, paused = c.begun && !c.on, soon = c.on && !c.last && s.cfg.warn && c.left <= s.cfg.warn * 1000;
+    if (ref.mini) ref.mini.replaceChildren(h('span', {}, title), h('b', {}, text), h('span', {}, blindText(c.blind)), paused || !c.begun ? h('small', {}, paused ? tr`หยุดอยู่` : tr`ยังไม่เริ่ม`) : '');
+    if (ref.time) {
+      if (ref.time.dataset.t !== text) { ref.time.dataset.t = text; ref.time.replaceChildren(...[...text].map(x => h('span', { class: x === ':' ? 'c' : '' }, x))); }
+      ref.time.className = 'time' + (text.length > 5 ? ' long' : '') + (soon ? ' soon' : '') + (c.on ? '' : ' off');
+      ref.level.textContent = title + (paused ? ' · ' + tr`หยุดอยู่` : c.begun ? '' : ' · ' + tr`ยังไม่เริ่ม`);
+      ref.bar.style.setProperty('--done', Math.min(1, 1 - c.left / c.len));
+      const m = c.breakIn == null ? 0 : Math.ceil(c.breakIn / 60000);
+      ref.note.textContent = c.last && !c.left ? tr`level สุดท้าย เล่นต่อจนจบ` : c.rest ? tr`กลับมาเล่นเมื่อหมดเวลา` : c.breakIn == null ? tr`ไม่มีพักเบรกแล้ว` : tr`พักเบรกในอีก ${m} นาที`;
+    }
+    if (ref.sound) ref.sound.hidden = audioOn() && prefs.sound && prefs.sBlind;
+    // เตือนครั้งเดียวก่อนขึ้น และอีกครั้งตอนขึ้น เฉพาะตอนเวลาเดินผ่านจริง ไม่ใช่ตอนกดข้าม
+    const once = kind => { const k = kind + c.i, t0 = performance.now(), fresh = !(t0 - rang[k] < 20000); rang[k] = t0; return fresh; }; // เวลาที่ปรับตามเซิร์ฟเวอร์ถอยหลังนิดเดียวต้องไม่ทำให้ดังซ้ำ
+    const loud = tv || mine() || tab === 'clock', next = s.cfg.levels[c.i + 1], limit = s.cfg.warn * 1000;
+    if (prev?.on && c.on && loud) {
+      if (c.i === prev.i && limit && next && prev.left > limit && c.left <= limit && prev.left - c.left < 5000 && once('soon')) { play('blindsoon'); flash(c.rest ? tr`ใกล้กลับมาเล่น` : next.r ? tr`ใกล้พักเบรก` : tr`Blind ใกล้ขึ้น`, tr`อีก ${limit < 60000 ? tr`${s.cfg.warn} วินาที` : tr`${s.cfg.warn / 60} นาที`}` + (next.r ? '' : ` → ${blindText(next)}`)); }
+      if (c.i === prev.i + 1 && prev.left < 5000 && c.len - c.left < 5000 && once('up')) { play('blindup'); flash(c.rest ? tr`พักเบรก` : `Level ${c.no}`, c.rest ? tr`${c.row.m} นาที` : `Blinds ${blindText(c.blind)}` + (c.blind.a ? ` · Ante ${num(c.blind.a)}` : '')); }
+    }
+    prev = { i: c.i, left: c.left, on: c.on };
+    if (ref.flash && !ref.flash.hidden && Date.now() > flashEnd) ref.flash.hidden = true;
+  }
+  setInterval(() => {
+    if (!id) return;
+    tick();
+    const wait = tv ? 5000 : mine() ? 15000 : 30000;
+    if (document.visibilityState === 'visible' && Date.now() - readAt > wait && !gone) { pull(); if (pending.length) flush(); }
+  }, 200);
+
+  // แก้ตาราง: level ที่ผ่านแล้วและที่กำลังเล่นแก้ไม่ได้
+  function editLevels() {
+    const c = clockAt(s, cloud.now()), lock = c.begun ? c.i + 1 : 0, body = h('tbody'), error = h('p', { class: 'error', role: 'alert' });
+    let list = s.cfg.levels.map(x => ({ ...x }));
+    const read = v => { const m = v.replace(/[,\s]/g, '').match(/^(\d+(?:\.\d+)?)([km]?)$/i); return m ? Math.round(m[1] * ({ k: 1e3, m: 1e6 }[m[2].toLowerCase()] || 1)) : NaN; };
+    // ช่องแคบ จึงย่อเป็น 80K ตอนไม่ได้แก้ แตะแล้วเห็นเลขเต็ม พิมพ์ 80k ก็ได้
+    const cell = (x, k, label, min) => h('td', {}, h('input', { type: 'text', inputmode: 'numeric', maxlength: 11, value: short(x[k]), 'aria-label': label, onfocus: e => { e.target.value = x[k]; e.target.select(); }, onblur: e => { e.target.value = short(x[k]); }, onchange: e => { const old = x[k], v = read(e.target.value); x[k] = Number.isNaN(v) ? old : Math.min(k === 'm' ? 240 : 1e9, Math.max(min, v)); if (k === 's' && x.b === old * 2) { if (x.a === x.b) x.a = x.s * 2; x.b = x.s * 2; } draw(); } }));
+    const draw = () => {
+      let n = 0;
+      body.replaceChildren(...list.map((x, i) => { const no = x.r ? '' : ++n; return i < lock ? h('tr', { class: 'past' }, x.r ? [h('td', { colspan: 4 }, tr`พักเบรก`), h('td', {}, String(x.m)), h('td')] : [no, num(x.s), num(x.b), x.a ? num(x.a) : '–', x.m, ''].map(v => h('td', {}, String(v))))
+        : h('tr', {}, x.r ? h('td', { colspan: 4 }, tr`พักเบรก`) : [h('td', {}, String(no)), cell(x, 's', `Small blind level ${no}`, 1), cell(x, 'b', `Big blind level ${no}`, 1), cell(x, 'a', `Ante level ${no}`, 0)], cell(x, 'm', tr`นาที`, 1), h('td', {}, btn('✕', () => { list.splice(i, 1); draw(); }, 'small', { 'aria-label': tr`ลบแถวนี้`, disabled: list.filter(y => !y.r).length < 2 && !x.r }))); }));
+      more.disabled = rest.disabled = list.length >= MAX_ROWS;
+    };
+    const more = btn(tr`+ level`, () => { const x = list.findLast(y => !y.r); list.push({ s: x.s * 2, b: x.b * 2, a: x.a * 2, m: x.m }); draw(); }, 'small'), rest = btn(tr`+ พักเบรก`, () => { list.push({ r: true, m: 10 }); draw(); }, 'small');
+    const warn = pick(s.cfg.warn, WARNS.map(x => [x, !x ? tr`ไม่เตือน` : x < 60 ? tr`${x} วินาที` : tr`${x / 60} นาที`])), plan = !lock && planFields(() => { list = plan.read(); draw(); });
+    openDialog(h('h2', {}, tr`ตาราง blind`), h('form', { class: 'stackv', onsubmit: e => {
+      e.preventDefault();
+      const at = list.findIndex((x, i) => i >= lock && !x.r && x.s > x.b);
+      if (at >= 0) { error.textContent = tr`${`level ${list.slice(0, at + 1).filter(x => !x.r).length}`}: small blind มากกว่า big blind`; return; }
+      saveCfg(cleanCfg('tour', { ...s.cfg, levels: list, warn: +warn.value })); closeDialog();
+    } }, field(tr`เตือนก่อน blind ขึ้น`, warn), plan && h('details', {}, h('summary', {}, tr`สร้างจากชุดสำเร็จ`), plan.els), lock > 0 && h('p', { class: 'hint' }, tr`level ที่ผ่านแล้วและที่กำลังเล่นอยู่แก้ไม่ได้`),
+    h('div', { class: 'scroll' }, h('table', { class: 'ltable edit' }, h('thead', {}, h('tr', {}, ['Lv', 'Small', 'Big', 'Ante', tr`นาที`, ''].map(x => h('th', {}, x)))), body)), h('div', { class: 'presets' }, more, rest), error, h('button', { class: 'btn primary wide' }, tr`บันทึก`)));
+    draw();
+  }
+
+  // ---------- log และเมนู ----------
+
+  function logPage() {
+    const list = logNow().reverse();
+    return [h('p', { class: 'hint' }, tr`ทุกการกดถูกบันทึกพร้อมชื่อคนกดและเวลา แก้หรือลบไม่ได้ กดผิดให้กดย้อนกลับ ระบบจะเก็บทั้งสองรายการไว้`), h('ul', { class: 'llog' }, list.map(o => logRow(o)))];
+  }
+
+  function editMain() {
+    const cash = doc.kind === 'cash', name = h('input', { maxlength: 40, value: s.cfg.name }), f = cash ? cashFields(s.cfg, s.players.some(p => p.chips)) : tourFields(s.cfg);
+    openDialog(h('h2', {}, tr`ตั้งค่างาน`), h('form', { class: 'stackv', onsubmit: e => { e.preventDefault(); saveCfg(cleanCfg(doc.kind, { ...s.cfg, ...f.read(), name: name.value })); closeDialog(); } }, field(tr`ชื่องาน`, name), f.els.filter(Boolean),
+      !cash && h('p', { class: 'hint' }, tr`ราคาใหม่ใช้กับการซื้อครั้งต่อไป รายการที่จดไปแล้วไม่เปลี่ยน`), h('button', { class: 'btn primary wide' }, tr`บันทึก`)));
+  }
+  function share() {
+    const at = location.origin + location.pathname, row = (title, hint, url) => { const input = h('input', { readonly: true, value: url, 'aria-label': title, onfocus: () => input.select() }), b = btn(tr`คัดลอก`, async () => { try { await navigator.clipboard.writeText(url); b.textContent = tr`คัดลอกแล้ว`; } catch { input.select(); } }); return [h('h3', {}, title), h('p', { class: 'hint' }, hint), h('div', { class: 'joinrow' }, input, b)]; };
+    openDialog(h('h2', {}, tr`แชร์ลิงก์`), ...row(tr`ลิงก์ให้เพื่อนดู`, tr`เพื่อนต้องเข้าสู่ระบบก่อน ดูได้อย่างเดียว ข้อมูลอัปเดตเองทุกครึ่งนาที`, at + '#live-' + id), ...(doc.kind === 'tour' ? row(tr`ลิงก์จอ TV / iPad`, tr`เปิดในเครื่องที่ต่อจอ แล้วสั่งนาฬิกาจากมือถือของคนเปิดงานได้ ตามกันภายในราว 5 วินาที`, at + '#tv-' + id) : []));
+  }
+  function menu() {
+    openDialog(h('h2', {}, tr`เมนู`), h('div', { class: 'stackv' }, btn(tr`แชร์ลิงก์`, share, 'wide'), doc.kind === 'tour' && btn(tr`เปิดจอ TV / iPad`, () => { closeDialog(); goTv(true); }, 'wide'),
+      canEdit() && btn(tr`ตั้งค่างาน`, editMain, 'wide'), canEdit() && doc.kind === 'tour' && btn(tr`Rake และรางวัล`, editPay, 'wide'), canEdit() && doc.kind === 'tour' && btn(tr`ตาราง blind`, editLevels, 'wide'), btn(tr`ตั้งค่าเสียง หน้าจอ และธีมโต๊ะ`, settings, 'wide'),
+      canEdit() && btn(tr`จบงาน`, () => { closeDialog(); act(...(s.clock?.on ? [op('clk', { do: 'stop' })] : []), op('done', { v: true })); }, 'wide apart'),
+      mine() && btn(tr`ลบงานนี้ถาวร`, askDrop, 'wide danger')));
+  }
+  function askDrop() {
+    const error = h('p', { class: 'error', role: 'alert' }), go = btn(tr`ลบถาวร`, async () => {
+      go.disabled = true;
+      try { await cloud.dropLive(id); keep(SAVE + id, null); const l = load(LIST, null); if (l) keep(LIST, { ...l, list: l.list.filter(x => x.id !== id) }); closeDialog(); leave(); } catch (e) { error.textContent = e.message; go.disabled = false; }
+    }, 'wide danger');
+    openDialog(h('h2', {}, tr`ลบงานนี้ถาวรไหม`), h('p', {}, tr`ยอดเงิน รายชื่อ และ log ทั้งหมดของงานนี้จะหายจากระบบ กู้คืนไม่ได้`), error, go);
+  }
+
+  return { drawHome, open, close, redraw: () => { if (id) { compute(); render(); } }, get on() { return !!id; } };
+}

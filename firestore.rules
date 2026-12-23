@@ -80,5 +80,17 @@ service cloud.firestore {
       allow update: if member() && resource.data.host == uid() && data().host == uid() && data().at == resource.data.at;
       allow delete: if admin();
     }
+
+    // งาน onsite: คนสร้างแก้ได้คนเดียว และ log เพิ่มต่อท้ายได้อย่างเดียว แก้หรือลบรายการเก่าไม่ได้
+    match /live/{id} {
+      function mypid() { return before('joins', uid()).pid; }
+      allow get: if member();
+      allow list: if member() && resource.data.pid == mypid();
+      allow create: if member() && data().pid == mypid() && data().kind in ['cash', 'tour']
+        && data().keys().hasOnly(['pid', 'kind', 'name', 'at', 'done', 'log']) && data().log is list && data().log.size() == 1;
+      allow update: if member() && resource.data.pid == mypid() && changed().hasOnly(['name', 'done', 'log'])
+        && data().log.size() >= resource.data.log.size() && data().log[0:resource.data.log.size()] == resource.data.log;
+      allow delete: if member() && resource.data.pid == mypid() || admin();
+    }
   }
 }

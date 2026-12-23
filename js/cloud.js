@@ -110,9 +110,11 @@ const get = (path, tok) => call(`${STORE}/${ROOT}/${path.split('/').map(encodeUR
 const find = (path, tok) => get(path, tok).catch(e => { if (e.code === 'missing') return null; throw e; });
 const commit = (writes, tok) => call(`${STORE}/${ROOT}:commit`, { writes }, tok);
 // only = แก้เฉพาะช่องนี้, stamp = ช่องที่ให้เซิร์ฟเวอร์ใส่เวลาเอง
-const put = (path, data, { only, exists, stamp } = {}) => ({
+// push = เพิ่มรายการต่อท้าย array โดยไม่ต้องอ่านของเดิมก่อน รายการที่มีแล้วไม่เพิ่มซ้ำ
+const put = (path, data, { only, exists, stamp, push } = {}) => ({
   update: { name: `${ROOT}/${path}`, fields: packAll(data) }, ...(only && { updateMask: { fieldPaths: only } }),
   ...(exists != null && { currentDocument: { exists } }), ...(stamp && { updateTransforms: stamp.map(f => ({ fieldPath: f, setToServerValue: 'REQUEST_TIME' })) }),
+  ...(push && { updateTransforms: Object.entries(push).map(([f, list]) => ({ fieldPath: f, appendMissingElements: { values: list.map(pack) } })) }),
 });
 const del = path => ({ delete: `${ROOT}/${path}` });
 const query = async q => (await call(`${STORE}/${ROOT}:runQuery`, { structuredQuery: q }, await token()))
@@ -234,6 +236,31 @@ export async function readTicket(id, room) {
 }
 
 export const gameId = () => random(16);
+
+// ---------- งาน onsite ----------
+
+let skew = 0; // นาฬิกาเซิร์ฟเวอร์ลบนาฬิกาเครื่องนี้ ให้ทุกจอนับถอยหลังตรงกัน
+export const now = () => Math.round(Date.now() + skew);
+export async function newLive(kind, name, log) {
+  const id = random(16);
+  await commit([put('live/' + id, { pid: me.pid, kind, name, at: now(), done: false, log }, { exists: false })], await token());
+  return id;
+}
+// ต่อท้าย log เท่านั้น กฎของฐานข้อมูลไม่ยอมให้แก้ของเดิม
+export const addLive = async (id, log, { name, done }) => commit([put('live/' + id, { name, done }, { only: ['name', 'done'], exists: true, push: { log } })], await token());
+// since = เวลาแก้ล่าสุดที่มีอยู่แล้ว ถ้ายังไม่เปลี่ยนคืน null โดยไม่โหลด log ใหม่
+export async function readLive(id, since) {
+  const name = `${ROOT}/live/${id}`, ask = async (...only) => {
+    const tok = await token(), t = Date.now(), [r] = await call(`${STORE}/${ROOT}:batchGet`, { documents: [name], ...(only.length && { mask: { fieldPaths: only } }) }, tok), took = Date.now() - t;
+    if (took < 3000) { const x = Date.parse(r.readTime) - t - took / 2; skew = Math.abs(x - skew) > 1000 ? x : skew + (x - skew) * .2; } // ค่อยๆ ปรับ เลขจะได้ไม่กระโดด
+    return r.found || fail('missing');
+  };
+  if (since && (await ask('done')).updateTime === since) return null;
+  const d = await ask();
+  return { id, ver: d.updateTime, ...unpackAll(d.fields) };
+}
+export const myLives = async () => (await query({ from: [{ collectionId: 'live' }], select: { fields: ['kind', 'name', 'at', 'done'].map(fieldPath => ({ fieldPath })) }, where: { fieldFilter: { field: { fieldPath: 'pid' }, op: 'EQUAL', value: pack(me.pid) } }, limit: 200 })).sort((a, b) => b.at - a.at);
+export const dropLive = async id => commit([del('live/' + id)], await token());
 
 // ส่งไม่สำเร็จเก็บไว้ในเครื่องก่อน แล้วลองใหม่ครั้งหน้า
 export function saveGame(doc) {
