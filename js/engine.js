@@ -1148,6 +1148,13 @@ export class Table {
     this.between(now);
   }
 
+  // ต่อกลับมาระหว่างตาตัวเอง: มีเวลาคิดอย่างน้อย 12 วินาที (ไม่เกินเวลาปกติของตา) ให้ตาละครั้ง
+  backInTurn(id, now) {
+    const s = this.s, ms = Math.min(12000, s.cfg.turnSec * 1000);
+    if (s.turn !== id || s.pausedAt != null || s.bankOn || this.byId(id).sitOut || s.backNo === s.turnNo || s.deadline - now >= ms) return;
+    s.backNo = s.turnNo; s.deadline = now + ms;
+  }
+
   picked(p) { return p.pick || [false, false]; }
 
   // เลือกใบที่จะโชว์ (i = 0, 1 หรือไม่ระบุ = ทั้งคู่) เลือกไว้ก่อนได้ เปิดจริงตอนจบมือ ระหว่างมือเปลี่ยนใจได้ เปิดแล้วเอาคืนไม่ได้

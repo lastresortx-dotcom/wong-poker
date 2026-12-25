@@ -11,6 +11,8 @@ const ALPHA = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const SAVE_KEY = 'poker-host';
 const MAX_CONNS = 60;
 const GAME_MS = 12 * 3600000; // cash ที่เล่นยาวกว่านี้ตัดเป็นเกมใหม่ สถิติรายสัปดาห์/เดือนจะได้ไม่เพี้ยน
+// เช็กสาย (มิลลิวินาที): เพื่อนถามเจ้าห้องทุก ping เงียบเกิน weak บอกผู้เล่นว่าสายสะดุด เงียบเกิน dead ต่อใหม่
+export const LINK = { ping: 2000, weak: 4500, dead: 8000 };
 const CHAT = 40; // เก็บข้อความย้อนหลังกี่ข้อความ (ทั้งชุดต้องส่งได้ในข้อความเดียว ไม่เกิน 16 KB)
 const FACE = /^data:image\/jpeg;base64,[A-Za-z0-9+/=]{1,9000}$/; // รูปโปรไฟล์ย่อแล้ว เล็กพอจะส่งในข้อความเดียว
 export const okFace = x => x === '' || (typeof x === 'string' && FACE.test(x));
@@ -101,7 +103,10 @@ export class Host {
     conn.on('data', m => {
       if (!m || typeof m !== 'object') return;
       info.last = Date.now();
-      if (m.t === 'ping') return this.send(conn, { t: 'pong' });
+      if (m.t === 'ping') {
+        if (info.token && Number.isInteger(m.n) && m.n !== info.n) this.show(conn, info); // ภาพล่าสุดหายกลางทาง ส่งซ้ำ
+        return this.send(conn, { t: 'pong' });
+      }
       if (m.t === 'hello') {
         if (info.token || info.busy || typeof m.token !== 'string' || m.token.length < 16 || m.token.length > 64) return;
         // token ของเจ้าห้องใช้ได้จากแท็บเจ้าห้องเท่านั้น
@@ -140,7 +145,9 @@ export class Host {
     for (const [c, i] of [...this.conns]) if (i.token === token) { i.token = null; this.drop(c, 'replaced'); }
     info.token = token; info.name = accounts[token]?.name || m.name;
     if (okFace(m.face)) this.faces.set(token, m.face);
-    t.join(token, info.name, Date.now());
+    const now = Date.now(), p = t.byToken(token);
+    t.join(token, info.name, now);
+    if (p) t.backInTurn(p.id, now);
     this.publish();
     this.send(conn, { t: 'chat', list: this.chatLog() });
   }
@@ -313,6 +320,10 @@ export class Host {
     for (const [c, i] of [...this.conns]) if (now - i.last > 15000) { this.gone(c); c.close(); }
     const seated = this.table.fill(now);
     if (this.table.tick(now) || seated) this.publish();
+    // เพื่อนเงียบพร้อมกันทุกคน (อย่างน้อย 2 คน) แปลว่าน่าจะเป็นเน็ตฝั่งนี้
+    const all = [...this.conns.values()].filter(i => i.token), was = !!this.quiet;
+    const quiet = all.length ? (all.length > 1 || was) && all.every(i => now - i.last > LINK.weak * 1.5) : was;
+    if (quiet !== was) { this.quiet = quiet; this.onStatus(quiet ? 'allquiet' : 'ok'); }
   }
 
   viewOf(token, now) {
@@ -320,11 +331,13 @@ export class Host {
     return { ...v, boss: this.isBoss(token), ...(t.s.desk && token === this.token && { canSeat: false, canQueue: false }) };
   }
 
+  show(conn, info, now = Date.now()) { this.send(conn, { t: 'view', v: this.viewOf(info.token, now), n: info.n }); }
+
   publish() {
     if (this.closed) return;
     const now = Date.now(), t = this.table;
     if (t.s.phase === 'finished') { this.wrapUp(); this.upload(true); }
-    for (const [c, i] of this.conns) if (i.token) this.send(c, { t: 'view', v: this.viewOf(i.token, now) });
+    for (const [c, i] of this.conns) if (i.token) { i.n = (i.n || 0) + 1; this.show(c, i, now); }
     for (const [c, i] of this.conns) if (i.token) this.syncFaces(i.faces, (id, img) => this.send(c, { t: 'face', id, img }));
     this.syncFaces(this.shownFaces, (id, img) => this.onFace(id, img));
     this.save();
@@ -354,9 +367,11 @@ export class Client {
   constructor({ code, token, name, take = false, face = '', onView, onStatus, onSay, onHistory, onSeason, onRecap, onChat, onFace }) {
     Object.assign(this, { code, token, name, take, face, onView, onStatus, onSay, onHistory, onSeason, onRecap, onChat, onFace, isHost: false });
     this.connect();
-    this.timer = setInterval(() => this.loop(), 4000);
+    this.timer = setInterval(() => this.loop(), LINK.ping);
     this.wake = () => { if (document.visibilityState === 'visible') this.loop(); };
     document.addEventListener('visibilitychange', this.wake);
+    this.online = () => { if (!this.closed && !this.pending && (!this.conn || Date.now() - this.last > LINK.weak)) this.connect(); }; // เน็ตกลับมาแล้ว ไม่ต้องรอรอบถัดไป
+    addEventListener('online', this.online);
   }
 
   // ลองต่อตรงก่อน ถ้า 4 วินาทียังไม่ติดก็ลองทางสำรองคู่กันไป ทางไหนติดก่อนใช้ทางนั้น
@@ -365,6 +380,7 @@ export class Client {
     this.hangUp();
     const round = this.round = {};
     this.last = Date.now();
+    this.live = this.weak = false; this.n = 0; this.hello = null;
     if (!this.missing) this.onStatus(this.failed ? 'slow' : 'connecting');
     if (!RELAY_ONLY) this.tryDirect(round);
     round.timer = setTimeout(() => this.tryRelay(round), RELAY_ONLY || this.usedRelay ? 0 : 4000);
@@ -384,6 +400,11 @@ export class Client {
       if (round !== this.round || this.conn) return;
       if (e.type === 'peer-unavailable') { this.missing = true; this.onStatus('notfound'); }
       this.tryRelay(round);
+      // เคยนั่งในห้องนี้แล้ว แปลว่าเน็ตฝั่งใดฝั่งหนึ่งหลุด ลองต่อตรงซ้ำเรื่อยๆ คู่กับทางสำรอง
+      if (this.seated && !round.again) round.again = setTimeout(() => {
+        round.again = null;
+        if (round === this.round && !this.conn) { peer.destroy(); this.tryDirect(round); }
+      }, 3000);
     });
   }
 
@@ -401,7 +422,10 @@ export class Client {
       this.last = Date.now();
       clearTimeout(round.timer); clearTimeout(round.giveUp);
       if (relay) round.peer?.destroy(); else round.relay?.close();
-      const hello = ticket => { if (conn === this.conn && conn.open) conn.send({ t: 'hello', token: this.token, name: this.name, face: this.face, ticket, take: this.take, anon: !cloud.me }); };
+      const hello = ticket => {
+        this.hello = () => { if (conn === this.conn && conn.open) conn.send({ t: 'hello', token: this.token, name: this.name, face: this.face, ticket, take: this.take, anon: !cloud.me }); };
+        this.hello();
+      };
       if (!cloud.me) return hello(null);
       this.ticket ??= cloud.ticket(this.code).catch(() => { this.ticket = null; return null; }); // พลาดแล้วลองใหม่ตอนต่อรอบหน้า
       within(5000, this.ticket).then(hello);
@@ -409,7 +433,14 @@ export class Client {
     conn.on('data', m => {
       if (conn !== this.conn || this.closed) return;
       this.last = Date.now();
-      if (m?.t === 'view') { this.missing = this.failed = this.take = false; this.onStatus('ok'); this.onView(m.v); }
+      if (this.weak) { this.weak = false; this.onStatus('ok'); }
+      if (m?.t === 'view') {
+        const back = !this.live;
+        this.missing = this.failed = this.take = false; this.live = this.seated = true; this.n = m.n || 0;
+        if (this.want && (m.v.turnNo !== this.want.turnNo || !m.v.me || m.v.turn !== m.v.me)) this.want = null; // เจ้าห้องได้รับแล้ว หรือหมดตาไปแล้ว
+        this.onStatus('ok'); this.onView(m.v);
+        if (back && this.want) this.send(this.want);
+      }
       else if (m?.t === 'say') this.onSay(m.id, m.text);
       else if (m?.t === 'face') { if (okFace(m.img)) this.onFace(m.id, m.img); }
       else if (m?.t === 'chat') this.onChat(m.list);
@@ -433,7 +464,7 @@ export class Client {
     const r = this.round, conn = this.conn;
     this.round = this.conn = null;
     if (!r) return;
-    clearTimeout(r.timer); clearTimeout(r.giveUp);
+    clearTimeout(r.timer); clearTimeout(r.giveUp); clearTimeout(r.again);
     conn?.close(); r.relay?.close(); r.peer?.destroy();
   }
 
@@ -444,16 +475,34 @@ export class Client {
 
   loop() {
     if (this.closed || this.pending || !this.conn) return;
-    if (Date.now() - this.last > 13000) return this.connect();
-    this.do({ t: 'ping' });
+    const quiet = Date.now() - this.last;
+    if (quiet > LINK.dead) return this.connect();
+    if (quiet > LINK.weak && this.live && !this.weak) this.doubt();
+    if (!this.live) this.hello?.(); // คำทักทายอาจหายกลางทาง เจ้าห้องที่รับแล้วจะไม่สนใจตัวซ้ำ
+    if (this.want) this.send(this.want); // ปุ่มที่กดอาจหายกลางทาง turnNo กันไม่ให้โดนสองครั้ง
+    this.send({ t: 'ping', n: this.n });
   }
 
-  do(msg) { if (msg.t === 'face') this.face = msg.img; try { if (this.conn?.open) this.conn.send(msg); } catch { this.connect(); } }
+  // สายเงียบ: ลองขอไฟล์เล็กๆ จากเว็บ จะได้บอกผู้เล่นว่าเป็นเน็ตเครื่องนี้หรือฝั่งเจ้าห้อง
+  async doubt() {
+    const at = this.last;
+    this.weak = true; this.onStatus('weak');
+    const fine = await within(3000, fetch('manifest.webmanifest?' + at, { method: 'HEAD', cache: 'no-store' }).then(() => true, () => false));
+    if (this.weak && this.last === at && !this.closed) this.onStatus(fine ? 'weakhost' : 'weakme');
+  }
+
+  send(msg) { try { if (this.conn?.open) this.conn.send(msg); } catch { this.connect(); } }
+
+  do(msg) {
+    if (msg.t === 'face') this.face = msg.img;
+    if (msg.t === 'act') this.want = msg;
+    this.send(msg);
+  }
 
   close() {
     this.closed = true;
     clearInterval(this.timer); clearTimeout(this.pending);
-    document.removeEventListener('visibilitychange', this.wake);
+    document.removeEventListener('visibilitychange', this.wake); removeEventListener('online', this.online);
     this.hangUp();
   }
 }

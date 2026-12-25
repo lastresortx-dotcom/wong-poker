@@ -32,7 +32,9 @@ class Mqtt {
     ws.binaryType = 'arraybuffer';
     let buf = new Uint8Array(0);
     ws.onopen = () => ws.send(packet(0x10, str('MQTT'), [4, 2, 0, 60], str('wp' + randomId(10))));
+    let asked = 0; // ถามแล้วยังไม่มีอะไรตอบกลับมากี่ครั้ง
     ws.onmessage = e => {
+      asked = 0;
       buf = concat(buf, new Uint8Array(e.data));
       for (;;) {
         let len = 0, i = 1, b;
@@ -53,8 +55,14 @@ class Mqtt {
         }
       }
     };
-    ws.onclose = () => { this.ready = false; clearInterval(this.ping); onClose(); };
-    this.ping = setInterval(() => { if (this.ready) ws.send(packet(0xc0)); }, 20000);
+    const end = () => { if (this.over) return; this.over = true; this.ready = false; clearInterval(this.ping); clearTimeout(late); onClose(); };
+    ws.onclose = end;
+    const late = setTimeout(() => { if (!this.ready) { ws.close(); end(); } }, 8000); // broker ไม่ตอบตั้งแต่แรก
+    // สายตายเงียบๆ (เน็ตสลับ) เบราว์เซอร์อาจไม่บอกเป็นนาที ถาม 2 ครั้งไม่ตอบถือว่าหลุด
+    this.ping = setInterval(() => {
+      if (asked++ >= 2) { ws.close(); return end(); }
+      if (this.ready) ws.send(packet(0xc0));
+    }, 10000);
   }
   publish(topic, data) { if (this.ready && this.ws.readyState === 1) this.ws.send(packet(0x30, str(topic), data)); }
   close() { this.ws.close(); }
@@ -173,9 +181,9 @@ export function relayConnect(code) {
     for (const url of BROKERS) {
       const cid = randomId(12), keys = await newKeys(), hello = concat([KEY], await rawPub(keys)), up = base + '/h/' + cid;
       if (stopped) return;
-      const link = {
-        hi: () => link.mqtt.publish(up, hello),
-        mqtt: new Mqtt(url, base + '/c/' + cid, {
+      const link = { hi: () => link.mqtt.publish(up, hello) };
+      const dial = () => {
+        link.mqtt = new Mqtt(url, base + '/c/' + cid, {
           onReady: () => link.hi(),
           onMessage: async (_, body) => {
             if (conn.link === link.mqtt && body[0] === DATA) return conn.receive(body);
@@ -189,9 +197,13 @@ export function relayConnect(code) {
               conn.start(k.c2h, k.h2c);
             } catch { done = false; }
           },
-          onClose: () => { if (conn.link === link.mqtt) conn.end(); },
-        }),
+          onClose: () => {
+            if (conn.link === link.mqtt) conn.end();
+            else if (!stopped && !done) setTimeout(() => { if (!stopped && !done) dial(); }, 1500); // เน็ตยังไม่กลับ ลองใหม่จนกว่าจะติด
+          },
+        });
       };
+      dial();
       links.push(link);
     }
     timer = setInterval(() => links.forEach(l => l.hi()), 2000);

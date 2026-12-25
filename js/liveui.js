@@ -199,15 +199,30 @@ export function liveUI({ h, root, openDialog, closeDialog, settings, goHome }) {
     document.title = `${s.cfg.name || 'The Final Table'} · LIVE!`;
     const y = scrollY, cash = doc.kind === 'cash';
     ref = { toast: toastBox, flash: flashBox, status: h('p', { class: 'warnbox', role: 'status', hidden: true }) };
-    if (tv && !cash) { root.replaceChildren(tvPage(), ref.toast, ref.flash); return tick(); }
+    if (tv && !cash) { root.replaceChildren(tvPage(), ref.toast, ref.flash); tick(); return fit(); }
     const tabs = cash ? [['who', tr`ผู้เล่น`], ['sum', tr`สรุป|งาน`], ['log', 'Log']] : [['who', tr`ผู้เล่น`], ['clock', tr`นาฬิกา`], ['sum', tr`รางวัล|แท็บ`], ['log', 'Log']];
     if (!tabs.some(x => x[0] === tab)) tab = 'who';
     const page = tab === 'log' ? logPage() : cash ? (tab === 'sum' ? cashSum() : cashWho()) : tab === 'clock' ? clockPage() : tab === 'sum' ? tourSum() : tourWho();
     root.replaceChildren(...[h('header', { class: 'lhead' }, btn('‹', () => leave(), 'small', { 'aria-label': tr`กลับหน้าแรก` }), h('h1', {}, s.cfg.name || (cash ? 'Cash' : 'Tournament'), ' ', h('i', { class: 'neon' }, 'LIVE!')), btn(tr`เมนู`, menu, 'small')),
       ref.status, !mine() && h('p', { class: 'hint' }, tr`ดูได้อย่างเดียว คนเปิดงานเป็นคนแก้`), s.done && h('div', { class: 'donebar' }, h('span', {}, tr`งานนี้จบแล้ว`), mine() && btn(tr`เปิดแก้ต่อ`, () => act(op('done', { v: false })), 'small')),
       seg(tr`หน้า`, 'live-tab', tabs, tab, v => { tab = v; render(); scrollTo(0, 0); }), h('div', { class: 'lbody' }, page), ref.toast, ref.flash].filter(Boolean));
-    scrollTo(0, y); status(); tick();
+    scrollTo(0, y); status(); tick(); fit();
   }
+  // วัดกล่องนาฬิกาให้ CSS ใช้คิดขนาดเลข และย่อเลข blind ที่ยาวเกินช่อง (เลขหลักแสน หรือฟอนต์หลักโหลดไม่ขึ้น)
+  function fit() {
+    const box = root.querySelector('.clock');
+    if (!box) return;
+    const c = getComputedStyle(box), px = (...k) => k.reduce((n, x) => n + parseFloat(c[x]), 0);
+    box.style.setProperty('--w', (box.clientWidth - px('paddingLeft', 'paddingRight')) / 100 + 'px');
+    box.style.setProperty('--h', (box.clientHeight - px('paddingTop', 'paddingBottom')) / 100 + 'px');
+    for (const b of root.querySelectorAll(':is(.two, .four) b')) {
+      b.style.fontSize = '';
+      const room = b.parentNode.clientWidth - 8, need = b.scrollWidth;
+      if (need > room) b.style.fontSize = Math.floor(parseFloat(getComputedStyle(b).fontSize) * room / need) + 'px';
+    }
+  }
+  addEventListener('resize', () => { if (id) { fit(); setTimeout(fit, 300); } }); // iPad หมุนจอแล้วขนาดนิ่งช้ากว่า event
+  document.fonts?.ready.then(() => { if (id) fit(); });
   const stats = list => h('dl', { class: 'stats' }, list.filter(Boolean).map(([k, v, sub]) => h('div', {}, h('dt', {}, k), h('dd', {}, v, sub && h('small', {}, sub)))));
 
   // ---------- ผู้เล่น ----------

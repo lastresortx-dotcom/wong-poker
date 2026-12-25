@@ -4,6 +4,7 @@
   color: var(--onmat);
   --z: 1; --zp: 1; --g: .56; --h: 1; --zt: 1; /* ขนาดตัวเลข: ชิปในป้ายและปุ่ม · pot กับยอด bet · ตัวบนหน้าไพ่ · ความสูงไพ่ข้างป้าย · ตารางและหัวจอ */
 }
+@supports not (color: color-mix(in srgb, red, red)) { :root { --line: rgba(128, 128, 128, .4); } .mine td, .award li.me, .moment .star, .nicks .me { background: rgba(128, 128, 128, .28) !important; } } /* Safari ก่อน 16.2 */
 [data-digits="1"] { --z: 1.2; --zp: 1.2; --g: .66; --h: 1.08; --zt: 1.1; }
 [data-digits="2"] { --z: 1.42; --zp: 1.42; --g: .76; --h: 1.18; --zt: 1.2; }
 @media (max-height: 700px) { [data-digits="1"] { --zp: 1.14; } [data-digits="2"] { --zp: 1.26; } } /* จอเตี้ย โต๊ะไม่มีที่ให้ยอด bet ใหญ่กว่านี้ */

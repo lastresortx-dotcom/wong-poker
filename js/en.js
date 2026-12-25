@@ -220,6 +220,10 @@ export const EN = {
   'ต่อตรงไม่ได้ กำลังลองทางสำรอง…': 'Direct connection failed. Trying the backup route…',
   'ยังต่อไม่ติด กำลังลองใหม่… ถ้านานเกินไปลองสลับ Wi-Fi กับเน็ตมือถือ': 'Still trying to connect… If it takes too long, switch between Wi-Fi and mobile data',
   'หลุดจากห้อง กำลังต่อใหม่…': 'Disconnected. Reconnecting…',
+  'สัญญาณสะดุด กำลังเช็กว่าฝั่งไหน…': 'Connection hiccup. Checking which side…',
+  'เน็ตเครื่องนี้สะดุด กำลังรอสัญญาณ…': 'This device\'s internet has a problem. Waiting for signal…',
+  'เน็ตเครื่องนี้ปกติ แต่เจ้าห้องยังไม่ตอบ กำลังรอ…': 'Your internet is fine, but the host isn\'t answering. Waiting…',
+  'เพื่อนเงียบพร้อมกันทุกคน เน็ตของเครื่องเจ้าห้องนี้อาจสะดุด': 'Everyone went quiet at once. This host device\'s internet may have a problem',
   'ยังไม่เจอห้องนี้ เจ้าห้องอาจปิดหน้าเว็บอยู่ กำลังลองใหม่เรื่อยๆ': 'Room not found yet. The host may have closed the page. Still trying',
   'ห้องนี้ถูกเปิดอยู่ในแท็บอื่น ปิดแท็บนั้นแล้วรีเฟรชหน้านี้': 'This room is open in another tab. Close that tab and refresh this page',
   'ห้องนี้ต้องเข้าสู่ระบบก่อน แล้วกดเข้าห้องอีกครั้ง': 'This room needs you to sign in. Then join again',
@@ -456,7 +460,7 @@ export const EN = {
   'ยังไม่มีมือที่เล่นจบ': 'No finished hands yet',
 
   // ---------- ข้อความ ----------
-  'โชคดีนะ': 'Good luck', 'มือสวย!': 'Nice hand!', 'คิดนานจัง': 'Take your time…', 'บลัฟแน่ๆ': 'That\'s a bluff', '7-2 แน่ๆ': 'It\'s 7-2, right?', 'ยอมแล้ว': 'I give up', 'อีกมือ!': 'One more hand!', 'ขอบคุณสำหรับชิป': 'Thanks for the chips',
+  'โชคดีนะ': 'Good luck', 'มือสวย!': 'Nice hand!', 'คิดนานจัง': 'Take your time…', 'อีกมือ!': 'One more hand!', 'ขอบคุณสำหรับชิป': 'Thanks for the chips',
   'ยังไม่มีข้อความ': 'No messages yet',
   'พิมพ์เอง ไม่เกิน 40 ตัว': 'Type a message (max 40)',
   'ข้อความ': 'Messages',

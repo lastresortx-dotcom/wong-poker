@@ -7,6 +7,7 @@
 import './engine.test.mjs';
 import './lang.test.mjs';
 import './live.test.mjs';
+import './net.test.mjs';
 import { run } from './shim.mjs';
 run(line => document.getElementById('out').textContent += line + '\n', new URLSearchParams(location.search).get('part') || undefined);
 </script>
