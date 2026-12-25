@@ -12,6 +12,7 @@
 .traintop h2 { font-size: 1.1rem; line-height: 1.3; }
 .traintop small { font-size: .88rem; }
 .trainbody { display: grid; gap: 14px; }
+.trainbody > .stackv { align-self: start; }
 
 /* โต๊ะ */
 .tscene, .odscene { position: relative; color: var(--onfelt); }

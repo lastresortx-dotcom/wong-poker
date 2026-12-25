@@ -76,7 +76,25 @@ function getName() {
 nameInput.addEventListener('input', () => nameInput.classList.remove('need'));
 
 // บัญชีบนหน้าแรก: login แล้วใช้ชื่อจากบัญชี ไม่ login ก็พิมพ์ชื่อเล่นได้ แต่ไม่เก็บสถิติ
-const ui = accountUI({ h, openDialog, closeDialog: () => dlg.close(), onChange: () => { syncFace(); drawAccount(); } });
+const ui = accountUI({ h, openDialog, closeDialog: () => dlg.close(), onChange: () => { syncFace(); drawAccount(); checkAsks(); }, onWaiting: (list, gone) => { asks = list || asks.filter(p => p.id !== gone); drawAsks(); } });
+// คนสมัครใหม่ที่รอผู้ดูแลอนุมัติ: ถามทุกนาที และตอนกลับมาที่หน้าเว็บ เฉพาะเครื่องของผู้ดูแลที่เปิดหน้าเว็บอยู่
+let asks = [], askedAt = 0;
+const askBox = h('div', {});
+function drawAsks() {
+  const n = cloud.me?.admin ? asks.length : 0;
+  askBox.replaceChildren(n ? h('button', { class: 'btn wide askbtn', onclick: ui.approvals }, tr`มีคนรออนุมัติ ${n} คน`) : '');
+  $('menuBtn').classList.toggle('dot', n > 0);
+}
+async function checkAsks(gap = 0) { // gap = ถามไปไม่เกินกี่ ms ที่แล้ว ไม่ต้องถามซ้ำ
+  if (cloud.hold) return ui.checkWait().catch(() => {});
+  if (!cloud.me?.admin) { asks = []; return drawAsks(); }
+  if (Date.now() - askedAt < gap) return;
+  askedAt = Date.now();
+  try { asks = await cloud.waiting(); } catch { return; }
+  drawAsks();
+}
+setInterval(() => { if (!document.hidden) checkAsks(50000); }, 30000); // คนที่รออนุมัติเช็กทุก 30 วิ ผู้ดูแลทุก 60 วิ
+document.addEventListener('visibilitychange', () => { if (!document.hidden) checkAsks(5000); });
 const showRank = rankUI({ h, openDialog, tiny: c => tiny(c), signed: n => signed(n), onSignedOut: () => { if (!net) drawAccount(); } });
 const onRecap = recapUI({ h, openDialog, tiny: c => tiny(c), signed: n => signed(n), myId: () => view?.me });
 const OUTSIDE = 'openExternalBrowser'; // พารามิเตอร์ที่ LINE ใช้เปิดลิงก์ในเบราว์เซอร์จริง
@@ -117,8 +135,9 @@ function drawAccount() {
   $('resume').hidden = locked || !mine;
   if (mine) $('resume').textContent = tr`กลับไปเปิดห้อง ${s.code} ต่อ`;
   if (cloud.enabled) $('account').replaceChildren(cloud.me
-    ? h('div', { class: 'stackv' }, h('div', { class: 'whoami' }, h('b', {}, cloud.me.name), h('button', { class: 'btn', onclick: ui.account }, tr`บัญชีของฉัน`)),
+    ? h('div', { class: 'stackv' }, h('div', { class: 'whoami' }, h('b', {}, cloud.me.name), h('button', { class: 'btn', onclick: ui.account }, tr`บัญชีของฉัน`)), askBox,
       h('button', { class: 'btn wide', onclick: showRank }, tr`อันดับของกลุ่ม`))
+    : cloud.hold ? ui.waitBox()
     : h('div', { class: 'stackv' }, forgetful(), h('p', {}, code ? tr`เข้าสู่ระบบก่อน แล้วค่อยเข้าห้อง ${code}` : onsite ? at?.id ? tr`เข้าสู่ระบบก่อน แล้วจะเห็นรายละเอียดงานและกดสมัครได้` : tr`เข้าสู่ระบบก่อนใช้ ใช้บัญชีเดียวกับที่เล่นออนไลน์` : tr`เข้าสู่ระบบก่อนเปิดหรือเข้าห้อง`), h('button', { class: 'btn primary wide', onclick: () => ui.signIn() }, tr`เข้าสู่ระบบ`),
       h('button', { class: 'btn wide', onclick: () => ui.signUp() }, tr`สมัครบัญชีใหม่`), h('p', { class: 'hint' }, tr`สมัครครั้งเดียว ใช้รหัสเชิญของกลุ่ม`)));
 }
@@ -1530,6 +1549,7 @@ $('info').addEventListener('click', () => { if (view) view.cfg.mode === 'tournam
 $('menuBtn').addEventListener('click', () => {
   const v = view, my = v && me(), items = [];
   const add = (text, fn, cls = '') => items.push(h('button', { class: 'btn wide ' + cls, onclick: () => { dlg.close(); fn(); } }, text));
+  if (cloud.me?.admin && asks.length) add(tr`มีคนรออนุมัติ ${asks.length} คน`, ui.approvals, 'askbtn');
   if (v && my?.seat != null && v.phase === 'playing' && !my.place) {
     const between = !(my.inHand && v.street && v.street !== 'end');
     if (v.cfg.mode === 'cash' && my.stack < v.cfg.stack && between) add(tr`เติมชิปให้ครบ ${fmt(v.cfg.stack)}`, () => net.do({ t: 'rebuy' }));
@@ -1628,4 +1648,4 @@ syncForm();
 const saved = savedRoom();
 if (saved && saved.token === token && linkCode() === saved.code) resume(); // เจ้าห้องรีเฟรช
 else { let note = ''; try { note = sessionStorage.getItem(NOTE_KEY); sessionStorage.removeItem(NOTE_KEY); } catch { /* โหมดส่วนตัว */ } showHome(note); }
-cloud.sync().then(() => { syncFace(); if (!net) drawAccount(); }).catch(() => { if (!net) drawAccount(); });
+cloud.sync().then(() => { syncFace(); if (!net) drawAccount(); }).catch(() => { if (!net) drawAccount(); }).finally(() => checkAsks());

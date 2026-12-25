@@ -268,6 +268,15 @@ dialog::backdrop { background: #1a120acc; }
 .code b { font-size: 1.4rem; letter-spacing: .12em; user-select: all; }
 .whoami { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .whoami b { font-size: 1.3rem; overflow-wrap: anywhere; }
+/* คนสมัครใหม่ที่รอผู้ดูแลอนุมัติ */
+.askbtn { border-color: var(--gold); font-weight: 700; }
+#menuBtn.dot { position: relative; overflow: visible; }
+#menuBtn.dot::after { content: ''; position: absolute; top: -4px; right: -4px; width: 12px; height: 12px; border-radius: 50%; background: var(--gold); }
+.ask { display: grid; gap: 2px; padding: 10px 0; border-top: 1px solid var(--line); }
+.ask b { font-size: 1.1rem; overflow-wrap: anywhere; }
+.ask > div, .waitmore { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 6px; }
+.waitmore .btn { white-space: normal; }
+.askdone { padding: 10px 0; border-top: 1px solid var(--line); }
 .bigcode { font-size: 2.2rem; font-weight: 700; letter-spacing: .12em; line-height: 1.2; }
 .scroll { overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }

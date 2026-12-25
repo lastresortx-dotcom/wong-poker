@@ -9,8 +9,10 @@ service cloud.firestore {
     function uid() { return request.auth.uid; }
     function data() { return request.resource.data; }
     function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
-    // สมาชิก = มีบัญชีผู้เล่นที่ยังผูกกับตัวตนนี้ (ถูกรีเซ็ต PIN แล้วตัวตนเก่าหมดสิทธิ์)
-    function member() { return signed() && has('joins', uid()) && before('players', before('joins', uid()).pid).uid == uid(); }
+    // เจ้าของบัญชี = มีบัญชีผู้เล่นที่ยังผูกกับตัวตนนี้ (ถูกรีเซ็ต PIN แล้วตัวตนเก่าหมดสิทธิ์)
+    function account() { return signed() && has('joins', uid()) && before('players', before('joins', uid()).pid).uid == uid(); }
+    // สมาชิก = เจ้าของบัญชีที่ผู้ดูแลอนุมัติแล้ว คนที่ยังรอมีช่อง wait ติดอยู่ อนุมัติ = เอาช่องนี้ออก
+    function member() { return account() && !('wait' in before('players', before('joins', uid()).pid)); }
     function admin() { return member() && has('admins', uid()); }
     function mypid() { return before('joins', uid()).pid; }
     function goodName() {
@@ -31,10 +33,11 @@ service cloud.firestore {
 
     match /players/{pid} {
       allow read: if member();
+      allow get: if signed() && resource.data.uid == uid(); // คนที่รออนุมัติอ่านได้แค่ของตัวเอง
       allow create: if signed() && data().uid == uid() && goodName()
-        && data().keys().hasOnly(['uid', 'login', 'name', 'key', 'renamedAt', 'createdAt'])
+        && data().keys().hasOnly(['uid', 'login', 'name', 'key', 'renamedAt', 'createdAt', 'wait']) && data().wait == true
         && data().renamedAt == timestamp.value(0) && data().createdAt == request.time
-        && later('joins', uid()).pid == pid && later('names', data().key).pid == pid;
+        && !has('joins', uid()) && later('joins', uid()).pid == pid && later('names', data().key).pid == pid;
       // เปลี่ยนชื่อ
       allow update: if signed() && resource.data.uid == uid() && goodName()
         && changed().hasOnly(['name', 'key', 'renamedAt'])
@@ -48,6 +51,11 @@ service cloud.firestore {
       allow update: if signed() && data().uid == uid() && changed().hasOnly(['uid', 'login'])
         && !has('joins', uid()) && later('joins', uid()).pid == pid
         && !existsAfter(/databases/$(db)/documents/resets/$(pid));
+      // อนุมัติ: ผู้ดูแลเอาช่อง wait ออก หรือเจ้าของกลุ่มที่เพิ่งสมัครใส่รหัสผู้ดูแลพร้อมกัน
+      allow update: if signed() && changed().hasOnly(['wait']) && !('wait' in data())
+        && (admin() || resource.data.uid == uid() && existsAfter(/databases/$(db)/documents/admins/$(uid())));
+      // ปฏิเสธ: ลบได้เฉพาะคนที่ยังรออยู่
+      allow delete: if admin() && 'wait' in resource.data;
     }
 
     // ชื่อ → บัญชี อ่านได้ทีละชื่อก่อน login
@@ -60,11 +68,12 @@ service cloud.firestore {
       allow create: if mine();
       allow update: if data().pid == resource.data.pid && mine();
       allow delete: if signed() && later('players', resource.data.pid).uid == uid() && later('players', resource.data.pid).key != key;
+      allow delete: if admin() && 'wait' in before('players', resource.data.pid); // ปฏิเสธคนที่รออยู่ ชื่อกลับมาว่าง
     }
 
     match /admins/{id} {
       allow get: if signed() && id == uid();
-      allow create, update: if member() && id == uid() && data().keys().hasOnly(['code']) && data().code == before('config', 'app').admin;
+      allow create, update: if account() && id == uid() && data().keys().hasOnly(['code']) && data().code == before('config', 'app').admin;
     }
 
     match /resets/{pid} {

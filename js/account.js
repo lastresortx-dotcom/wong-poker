@@ -6,7 +6,8 @@ const day = d => d.toLocaleDateString(locale(), { day: 'numeric', month: 'short'
 const signed = n => (n > 0 ? '+' : n < 0 ? '−' : '') + Math.abs(n).toLocaleString('en-US');
 
 // h, openDialog, closeDialog มาจาก app.js ส่วน onChange เรียกเมื่อ login/logout/เปลี่ยนชื่อ
-export function accountUI({ h, openDialog, closeDialog, onChange }) {
+// onWaiting(รายชื่อ) = คนรออนุมัติล่าสุด, onWaiting(null, id) = จัดการคนนี้แล้ว
+export function accountUI({ h, openDialog, closeDialog, onChange, onWaiting }) {
   const text = (label, props = {}) => {
     const input = h('input', { required: true, ...props });
     return { input, el: h('label', { class: 'field' }, label, input) };
@@ -35,7 +36,7 @@ export function accountUI({ h, openDialog, closeDialog, onChange }) {
 
   function signUp(n = '') {
     const again = pin(tr`ใส่ PIN อีกครั้ง`, 'new-password'), first = pin(tr`ตั้ง PIN 6 หลัก`, 'new-password');
-    form(tr`สมัครบัญชี`, tr`สมัครครั้งเดียว ใช้ชื่อกับ PIN นี้ได้ทุกเครื่อง อย่าใช้ PIN เดียวกับธนาคาร`, [name(n), first, again, text(tr`รหัสเชิญของกลุ่ม`, { autocomplete: 'off' })], tr`สมัคร`, async (a, b, c, code) => {
+    form(tr`สมัครบัญชี`, tr`สมัครครั้งเดียว ใช้ชื่อกับ PIN นี้ได้ทุกเครื่อง อย่าใช้ PIN เดียวกับธนาคาร สมัครแล้วผู้ดูแลกลุ่มต้องกดอนุมัติก่อนถึงจะเล่นได้`, [name(n), first, again, text(tr`รหัสเชิญของกลุ่ม`, { autocomplete: 'off' })], tr`สมัคร`, async (a, b, c, code) => {
       if (b !== c) throw Object.assign(new Error(tr`PIN สองช่องไม่ตรงกัน`), { code: 'match' });
       await cloud.signUp(a, b, code); done();
     }, h('div', { class: 'stackv gap' }, link(tr`มีบัญชีแล้ว`, () => signIn())));
@@ -50,6 +51,7 @@ export function accountUI({ h, openDialog, closeDialog, onChange }) {
       h('h3', {}, tr`เกมล่าสุด`), games,
       h('div', { class: 'stackv gap' },
         link(tr`เปลี่ยนชื่อ`, rename), link(tr`เปลี่ยน PIN`, changePin),
+        cloud.me.admin && link(tr`คนรออนุมัติ`, approvals),
         cloud.me.admin ? link(tr`รีเซ็ต PIN ให้เพื่อน`, members) : link(tr`ฉันเป็นผู้ดูแลกลุ่ม`, beAdmin),
         h('button', { class: 'btn wide danger', onclick: () => { if (confirm(tr`ออกจากระบบในเครื่องนี้ไหม`)) { cloud.signOut(); done(); } } }, tr`ออกจากระบบ`)));
     try {
@@ -80,8 +82,52 @@ export function accountUI({ h, openDialog, closeDialog, onChange }) {
     openDialog(h('p', {}, tr`เปลี่ยน PIN แล้ว`));
   });
 
-  const beAdmin = () => form(tr`ผู้ดูแลกลุ่ม`, tr`ใส่รหัสผู้ดูแลที่ตั้งไว้ใน Firebase ผู้ดูแลออกรหัสรีเซ็ต PIN ให้เพื่อนได้`, [text(tr`รหัสผู้ดูแล`, { type: 'password', autocomplete: 'off' })], tr`ยืนยัน`,
-    async code => { await cloud.becomeAdmin(code); account(); });
+  const beAdmin = () => form(tr`ผู้ดูแลกลุ่ม`, tr`ใส่รหัสผู้ดูแลที่ตั้งไว้ใน Firebase ผู้ดูแลอนุมัติคนที่สมัครใหม่ และออกรหัสรีเซ็ต PIN ให้เพื่อนได้`, [text(tr`รหัสผู้ดูแล`, { type: 'password', autocomplete: 'off' })], tr`ยืนยัน`,
+    async code => { const was = cloud.me; await cloud.becomeAdmin(code); if (!was) onChange(); account(); });
+
+  // ผู้ดูแลดูว่าใครสมัครเข้ามา แล้วอนุมัติหรือปฏิเสธทีละคน
+  async function approvals() {
+    const box = h('div', { class: 'stackv' }, h('p', { class: 'hint' }, tr`กำลังโหลด…`));
+    openDialog(h('h2', {}, tr`คนรออนุมัติ`), h('p', { class: 'hint' }, tr`อนุมัติเฉพาะคนที่รู้จัก ชื่อไหนไม่แน่ใจให้ถามเจ้าตัวก่อน`), box);
+    const none = () => { if (!box.children.length) box.append(h('p', {}, tr`ไม่มีคนรออนุมัติ`)); };
+    try {
+      const list = await cloud.waiting();
+      onWaiting(list);
+      box.replaceChildren(...list.map(p => {
+        const error = h('p', { class: 'error', role: 'alert' });
+        const act = async (fn, text) => {
+          for (const b of buttons) b.disabled = true;
+          try { await fn(p); row.replaceWith(h('p', { class: 'askdone' }, text)); onWaiting(null, p.id); } catch (e) { error.textContent = e.message; for (const b of buttons) b.disabled = false; }
+        };
+        const buttons = [h('button', { class: 'btn', onclick: () => { if (confirm(tr`ปฏิเสธ ${p.name} ไหม คำขอนี้จะถูกลบ`)) act(cloud.refuse, tr`ปฏิเสธ ${p.name} แล้ว`); } }, tr`ปฏิเสธ`),
+          h('button', { class: 'btn primary', onclick: () => act(cloud.approve, tr`อนุมัติ ${p.name} แล้ว`) }, tr`อนุมัติ`)];
+        const row = h('div', { class: 'ask' }, h('b', {}, p.name), h('small', {}, tr`สมัครเมื่อ ${p.createdAt.toLocaleString(locale(), { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}`), h('div', {}, buttons), error);
+        return row;
+      }));
+      none();
+    } catch (e) { box.replaceChildren(h('p', { class: 'error' }, e.message)); }
+  }
+
+  // หน้าแรกของคนที่สมัครแล้วแต่ยังไม่ได้รับอนุมัติ
+  const say = h('p', { class: 'hint', role: 'status' }); // ชิ้นเดียวใช้ซ้ำ หน้าแรกวาดใหม่แล้วข้อความไม่หาย
+  function waitBox() {
+    return h('div', { class: 'stackv' }, h('div', { class: 'whoami' }, h('b', {}, cloud.hold.name)),
+      h('p', { class: 'warnbox' }, h('b', {}, tr`รอผู้ดูแลกลุ่มอนุมัติ`), h('br'), tr`ทักบอกผู้ดูแลได้เลย อนุมัติแล้วหน้านี้จะเข้าให้เอง`),
+      h('button', { class: 'btn primary wide', onclick: async e => {
+        const b = e.currentTarget;
+        b.disabled = true; say.textContent = '';
+        try { if (await checkWait() === 'wait') say.textContent = tr`ยังรออยู่ เช็กล่าสุด ${new Date().toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`; } catch (err) { say.textContent = err.message; }
+        b.disabled = false;
+      } }, tr`เช็กอีกครั้ง`), say,
+      h('div', { class: 'waitmore' }, h('button', { class: 'btn', onclick: () => { cloud.dropHold(); say.textContent = ''; onChange(); } }, tr`ใช้บัญชีอื่น`), h('button', { class: 'btn', onclick: beAdmin }, tr`ฉันเป็นผู้ดูแลกลุ่ม`)));
+  }
+  async function checkWait() {
+    const name = cloud.hold?.name, r = await cloud.checkHold();
+    if (r !== 'wait') { say.textContent = ''; if (r) onChange(); }
+    if (r === 'in') openDialog(h('h2', {}, tr`เข้ากลุ่มแล้ว`), h('p', {}, tr`ยินดีต้อนรับ ${name} เข้าห้องหรือเปิดห้องเล่นได้เลย`));
+    if (r === 'out') openDialog(h('h2', {}, tr`คำขอไม่ผ่าน`), h('p', {}, tr`ผู้ดูแลกลุ่มไม่ได้อนุมัติ ${name} ถ้าเข้าใจผิดกันให้ทักผู้ดูแล แล้วสมัครใหม่ได้`));
+    return r;
+  }
 
   async function members() {
     const box = h('div', { class: 'stackv' }, h('p', { class: 'hint' }, tr`กำลังโหลด…`));
@@ -98,5 +144,5 @@ export function accountUI({ h, openDialog, closeDialog, onChange }) {
     } catch (e) { box.replaceChildren(h('p', { class: 'error' }, e.message)); }
   }
 
-  return { signIn, signUp, account };
+  return { signIn, signUp, account, approvals, waitBox, checkWait };
 }

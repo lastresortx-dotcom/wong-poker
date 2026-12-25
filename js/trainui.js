@@ -271,7 +271,8 @@ export function trainUI({ h, card, tiny, openDialog, closeDialog }) {
       h('div', { class: 'tgrid', onclick: e => { const k = e.target.dataset.k; if (k) { picked = +k; draw(); } } }, HANDS.map((name, k) => h('span', { class: `g-${kindOf(k)}${k === spot.hand ? ' mine' : ''}${k === picked ? ' picked' : ''}`, 'data-k': k }, name))),
       h('p', { class: 'tkey' }, h('span', { class: 'g-play' }, doing()), h('span', { class: 'g-edge' }, tr`ก้ำกึ่ง`), h('span', { class: 'g-fold' }, tr`fold`)),
       h('p', { class: 'tinfo' }, what), h('p', { class: 'hint' }, tr`s = ดอกเดียวกัน o = ต่างดอก แตะช่องเพื่อดูมืออื่น`),
-      h('p', { class: 'hint' }, spot.evs ? spot.seats.length === 2 ? tr`คำนวณแบบ GTO คิดเป็นชิป ยังไม่คิดเงินรางวัล (ICM)` : tr`คำนวณแบบ GTO คลาดได้ราว 0.1 BB คิดเป็นชิป ยังไม่คิดเงินรางวัล (ICM)` : tr`ตารางนี้เป็นแนวทางทั่วไป ไม่ใช่ GTO แท้ เจอคนเล่นแน่นหรือหลวมปรับได้`)];
+      h('p', { class: 'hint' }, spot.evs ? spot.seats.length === 2 ? tr`คำนวณแบบ GTO โดยเปิดได้แค่ all-in หรือ fold คิดเป็นชิป ยังไม่คิดเงินรางวัล (ICM)` : tr`คำนวณแบบ GTO โดยเปิดได้แค่ all-in หรือ fold คลาดได้ราว 0.1 BB คิดเป็นชิป ยังไม่คิดเงินรางวัล (ICM)` : tr`ตารางนี้เป็นแนวทางทั่วไป ไม่ใช่ GTO แท้ เจอคนเล่นแน่นหรือหลวมปรับได้`),
+      spot.kind === 'push' && spot.stack >= 8 && h('p', { class: 'hint' }, tr`เทียบกับโปรแกรม GTO ที่ raise เล็กได้ด้วย ตารางจะไม่เหมือนกัน: ราว 10 BB มือแรงอย่าง AA-QQ มัก raise เล็กล่อ และมือริมเส้นบางมือเปลี่ยนเป็น fold`)];
   }
 
   // ---------- ตั้งค่าและผล ----------

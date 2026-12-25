@@ -3,7 +3,7 @@ import cfg from './cloud-config.js';
 import { tr } from './lang.js';
 
 const profile = new URLSearchParams(location.search).get('p') || '';
-const KEY = 'poker-auth' + profile, UNSENT = 'poker-unsent' + profile;
+const KEY = 'poker-auth' + profile, HOLD = 'poker-hold' + profile, UNSENT = 'poker-unsent' + profile;
 const AUTH = cfg.authUrl || 'https://identitytoolkit.googleapis.com/v1', TOKEN = cfg.tokenUrl || 'https://securetoken.googleapis.com/v1';
 const ROOT = `projects/${cfg.projectId}/databases/(default)/documents`, STORE = cfg.storeUrl || 'https://firestore.googleapis.com/v1';
 export const RENAME_DAYS = 30;
@@ -20,7 +20,10 @@ const setMe = v => {
   if (v && !me && !/Firefox/.test(navigator.userAgent)) navigator.storage?.persist?.().catch(() => {}); // ขอไม่ให้เบราว์เซอร์ลบตอนที่ว่างไม่พอ (Firefox จะเด้งถามจึงข้าม)
   me = v; keep(KEY, v);
 };
-if (enabled) addEventListener('storage', e => { if (e.key === KEY) me = load(KEY, null); });
+// สมัครแล้วแต่ผู้ดูแลยังไม่อนุมัติ เก็บแยกจาก me ทุกหน้าจึงถือว่ายังไม่ได้ login
+export let hold = enabled && !me ? load(HOLD, null) : null;
+const setHold = v => { hold = v; keep(HOLD, v); };
+if (enabled) addEventListener('storage', e => { if (e.key === KEY) me = load(KEY, null); else if (e.key === HOLD) hold = load(HOLD, null); });
 
 const MESSAGE = () => ({
   name: tr`ชื่อต้องมี 1-16 ตัว และใช้เครื่องหมาย / ไม่ได้`,
@@ -75,13 +78,15 @@ async function call(url, body, token, form) {
 const auth = (what, body) => call(`${AUTH}/accounts:${what}?key=${cfg.apiKey}`, { ...body, returnSecureToken: true });
 const session = r => ({ uid: r.localId, refresh: r.refreshToken, token: r.idToken, exp: Date.now() + r.expiresIn * 1000 });
 
+const renew = s => call(`${TOKEN}/token?key=${cfg.apiKey}`, { grant_type: 'refresh_token', refresh_token: s.refresh }, null, true)
+  .then(r => ({ refresh: r.refresh_token, token: r.id_token, exp: Date.now() + r.expires_in * 1000 }));
 let refreshing = null;
 async function token() {
   if (!me) fail('signedout');
   if (me.exp - Date.now() > 60000) return me.token;
   const { uid } = me;
-  refreshing ??= call(`${TOKEN}/token?key=${cfg.apiKey}`, { grant_type: 'refresh_token', refresh_token: me.refresh }, null, true)
-    .then(r => { if (me?.uid === uid) setMe({ ...me, refresh: r.refresh_token, token: r.id_token, exp: Date.now() + r.expires_in * 1000 }); return r.id_token; })
+  refreshing ??= renew(me)
+    .then(s => { if (me?.uid === uid) setMe({ ...me, ...s }); return s.token; })
     .catch(e => { if (e.code === 'signedout' && me?.uid === uid) setMe(null); throw e; })
     .finally(() => { refreshing = null; });
   return refreshing;
@@ -139,10 +144,10 @@ export async function signUp(name, pin, code) {
   if (await find('names/' + key)) fail('taken');
   const s = await register(pin, (uid, login) => [
     put('joins/' + uid, { pid, code: code.trim() }, { exists: false }),
-    put('players/' + pid, { uid, login, name, key, renamedAt: new Date(0) }, { exists: false, stamp: ['createdAt'] }),
+    put('players/' + pid, { uid, login, name, key, renamedAt: new Date(0), wait: true }, { exists: false, stamp: ['createdAt'] }),
     put('names/' + key, { pid, login }, { exists: false }),
   ], 'invite');
-  setMe({ ...s, pid, name, admin: false }); face = '';
+  setHold({ ...s, pid, name });
 }
 
 export async function signIn(name, pin) {
@@ -151,8 +156,33 @@ export async function signIn(name, pin) {
   if (!n) fail('nobody');
   const s = session(await auth('signInWithPassword', { email: n.login, password: pin }));
   const [p, admin] = await Promise.all([get('players/' + n.pid, s.token), find('admins/' + s.uid, s.token)]);
-  setMe({ ...s, login: n.login, pid: n.pid, name: p.name, admin: !!admin }); face = p.face || '';
+  const who = { ...s, login: n.login, pid: n.pid, name: p.name };
+  if (p.wait) return setHold(who);
+  setHold(null); setMe({ ...who, admin: !!admin }); face = p.face || '';
 }
+
+// คนที่รออนุมัติถามว่าได้หรือยัง: 'in' = เข้าได้แล้ว, 'wait' = ยังรอ, 'out' = ถูกปฏิเสธ (ผู้ดูแลลบคำขอแล้ว), 'gone' = ต้อง login ใหม่ (เปลี่ยน PIN จากเครื่องอื่น)
+export async function checkHold() {
+  if (!hold) return null;
+  try {
+    const p = await get('players/' + hold.pid, await holdToken());
+    if (p.wait) return 'wait';
+    const s = hold;
+    setHold(null); setMe({ ...s, login: p.login, name: p.name, admin: false }); face = p.face || '';
+    return 'in';
+  } catch (e) {
+    if (e.code === 'signedout') { setHold(null); return 'gone'; }
+    if (e.code !== 'denied' && e.code !== 'missing') throw e;
+    if (hold) auth('delete', { idToken: hold.token }).catch(() => {}); // ไม่ทิ้งตัวตนที่ใช้ไม่ได้แล้วค้างไว้
+    setHold(null);
+    return 'out';
+  }
+}
+async function holdToken() {
+  if (hold.exp - Date.now() < 60000) { const s = await renew(hold); if (hold) setHold({ ...hold, ...s }); return s.token; }
+  return hold.token;
+}
+export const dropHold = () => setHold(null);
 
 // ลืม PIN: ใช้รหัสจากผู้ดูแล ได้ตัวตนใหม่แต่ชื่อและสถิติเดิม
 export async function claim(name, pin, code) {
@@ -176,6 +206,7 @@ export async function sync() {
   if (!me) return;
   const p = await get('players/' + me.pid, await token()).catch(e => { if (e.code === 'denied') setMe(null); throw e; });
   if (p.uid !== me.uid) return setMe(null);
+  if (p.wait) { setHold({ ...me }); return setMe(null); }
   setMe({ ...me, name: p.name, login: p.login }); face = p.face || '';
   flush();
 }
@@ -214,11 +245,20 @@ export const faces = () => members('key', 'face');
 // ---------- ผู้ดูแล ----------
 
 export async function becomeAdmin(code) {
-  try { await commit([put('admins/' + me.uid, { code: code.trim() })], await token()); } catch (e) { fail(e.code === 'denied' ? 'admin' : e.code); }
-  setMe({ ...me, admin: true });
+  const s = me || hold, own = put('admins/' + s.uid, { code: code.trim() });
+  // เจ้าของกลุ่มที่เพิ่งสมัครยังไม่มีใครอนุมัติให้ รหัสผู้ดูแลอนุมัติตัวเองได้เลย
+  try { await (me ? commit([own], await token()) : commit([own, ok(s.pid)], await holdToken())); } catch (e) { fail(e.code === 'denied' ? 'admin' : e.code); }
+  if (!me) setHold(null);
+  setMe({ ...s, admin: true });
 }
+const ok = pid => put('players/' + pid, {}, { only: ['wait'], exists: true }); // อนุมัติ = เอาช่อง wait ออก
+// คนที่สมัครแล้วรออนุมัติ มาก่อนขึ้นก่อน
+export const waiting = async () => (await query({ from: [{ collectionId: 'players' }], select: { fields: ['name', 'key', 'createdAt'].map(fieldPath => ({ fieldPath })) }, where: { fieldFilter: { field: { fieldPath: 'wait' }, op: 'EQUAL', value: pack(true) } }, limit: 50 }))
+  .sort((a, b) => a.createdAt - b.createdAt);
+export const approve = async p => commit([ok(p.id)], await token());
+export const refuse = async p => commit([del('players/' + p.id), del('names/' + p.key)], await token());
 const members = (...only) => query({ from: [{ collectionId: 'players' }], select: { fields: only.map(fieldPath => ({ fieldPath })) }, orderBy: [{ field: { fieldPath: 'key' }, direction: 'ASCENDING' }], limit: 100 });
-export const players = () => members('name');
+export const players = async () => (await members('name', 'wait')).filter(p => !p.wait);
 export async function resetCode(pid) {
   const code = random(8, 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789');
   await commit([put('resets/' + pid, { code }, { stamp: ['at'] })], await token());
