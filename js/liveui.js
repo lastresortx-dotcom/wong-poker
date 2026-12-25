@@ -24,7 +24,7 @@ export function liveUI({ h, root, openDialog, closeDialog, settings, goHome, out
   let id = null, doc = null, pending = [], tab = '', tv = false, side = '', sideAt = false, s = null, t = null, trouble = '', gone = false;
   let sending = null, reading = false, readAt = 0, prev = null, ref = {}, flashEnd = 0, toastEnd = 0, wake = null, run = 0;
   let r = null, signs = null, signAt = 0; // r = รายชื่อรวม, signs = คนที่สมัครผ่านลิงก์ (null = ยังไม่รู้, false = ฐานข้อมูลยังไม่เปิดส่วนนี้)
-  let sm = null, seen = false; // sm = ผังที่นั่ง, seen = อ่านรายชื่อสมัครจากระบบแล้วในรอบนี้
+  let sm = null, seen = false, stale = false; // sm = ผังที่นั่ง, seen = อ่านรายชื่อสมัครจากระบบแล้วในรอบนี้, stale = รายชื่อที่มีเก่าไป ต้องอ่านใหม่เลย
   const dice = () => crypto.getRandomValues(new Uint32Array(1))[0] / 2 ** 32;
   const toastBox = h('div', { class: 'toast', role: 'status', hidden: true }), flashBox = h('div', { class: 'flash', role: 'alert', hidden: true }), rang = {};
 
@@ -141,7 +141,12 @@ export function liveUI({ h, root, openDialog, closeDialog, settings, goHome, out
       const d = await cloud.readLive(id, first ? null : doc?.ver);
       if (at !== id) return;
       if (trouble === 'offline' || !pending.length) trouble = '';
-      if (d && (!doc || d.log.length >= doc.log.length)) { doc = d; const has = new Set(d.log.map(o => o.id)); pending = pending.filter(o => !has.has(o.id)); save(); compute(); settle(); }
+      if (d && (!doc || d.log.length >= doc.log.length)) { const fresh = d.log.slice(doc?.log.length || 0); doc = d; const has = new Set(d.log.map(o => o.id)); pending = pending.filter(o => !has.has(o.id)); save(); compute();
+        // มีรายการใหม่ของคนที่ไม่อยู่ในรายชื่อที่เรามี: เขาเพิ่งสมัครหลังเราอ่าน ไม่ใช่ถอนชื่อ
+        const lost = s.players.filter(p => !r.list.some(x => x.id === p.id));
+        if (fresh.some(o => lost.some(p => o.p === p.id || o.v?.[p.id]))) stale = true;
+        settle();
+      }
     } catch (e) {
       if (at !== id) return;
       trouble = e.code;
@@ -152,7 +157,7 @@ export function liveUI({ h, root, openDialog, closeDialog, settings, goHome, out
   }
 
   async function readSigns() {
-    const at = id; signAt = Date.now();
+    const at = id; signAt = Date.now(); stale = false;
     try {
       const l = await cloud.signups(id);
       if (at !== id) return;
@@ -172,7 +177,7 @@ export function liveUI({ h, root, openDialog, closeDialog, settings, goHome, out
     if (saved?.doc && saved.doc.pid === cloud.me.pid) { ({ doc, pending } = saved); signs = saved.signs || null; compute(); tab = ''; }
     root.hidden = false; render(); pull(true).then(flush); stayAwake();
   }
-  function close() { id = doc = s = t = r = sm = signs = null; signAt = 0; seen = false; side = ''; pending = []; tab = ''; tv = false; ref = {}; root.hidden = toastBox.hidden = flashBox.hidden = true; root.replaceChildren(); wake?.release?.().catch(() => {}); wake = null; if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); }
+  function close() { id = doc = s = t = r = sm = signs = null; signAt = 0; seen = stale = false; side = ''; pending = []; tab = ''; tv = false; ref = {}; root.hidden = toastBox.hidden = flashBox.hidden = true; root.replaceChildren(); wake?.release?.().catch(() => {}); wake = null; if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); }
   function leave(message) { close(); history.replaceState(null, '', location.pathname + location.search + '#live'); goHome(message); }
   async function stayAwake() { try { wake = await navigator.wakeLock?.request('screen'); } catch { /* ไม่รองรับก็ข้าม */ } }
   document.addEventListener('visibilitychange', () => { if (id && document.visibilityState === 'visible') { stayAwake(); pull(); flush(); } });
@@ -645,7 +650,7 @@ export function liveUI({ h, root, openDialog, closeDialog, settings, goHome, out
     const wait = tv ? 5000 : mine() ? 15000 : 30000;
     if (document.visibilityState === 'visible' && Date.now() - readAt > wait && !gone) { pull(); if (pending.length) flush(); }
     // รายชื่อสมัคร: คนเปิดงานเห็นคนใหม่ใน 1 นาที คนอื่น 2 นาที เริ่มเล่นแล้วคนอื่นไม่ต้องอ่านซ้ำ
-    if (doc && s.cfg.join && !s.done && (!tv || s.draw) && !gone && (!signAt || document.visibilityState === 'visible' && Date.now() - signAt > (signs === false ? 3e5 : mine() && !tv ? 6e4 : s.clock?.begun ? Infinity : 12e4))) readSigns();
+    if (doc && !gone && stale || doc && s.cfg.join && !s.done && (!tv || s.draw) && !gone && (!signAt || document.visibilityState === 'visible' && Date.now() - signAt > (signs === false ? 3e5 : mine() && !tv ? 6e4 : s.clock?.begun ? Infinity : 12e4))) readSigns();
   }, 200);
 
   // แก้ตาราง: level ที่ผ่านแล้วและที่กำลังเล่นแก้ไม่ได้
