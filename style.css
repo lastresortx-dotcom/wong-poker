@@ -154,7 +154,7 @@ nav { display: flex; gap: 6px; }
 .seat.me .hole .card + .card { margin-left: calc(var(--cw) * -.27); rotate: 5deg; }
 :is([data-digits="1"], [data-digits="2"]) .seat .card { align-content: start; }
 .pw { position: relative; padding-top: calc(var(--f) - 9px); }
-.plate { position: relative; background: var(--paper); color: var(--ink); border-radius: 8px; padding: 1px 5px 2px; display: grid; text-align: center; line-height: 1.25; box-shadow: 0 2px 5px #0005; overflow: hidden; }
+.plate { position: relative; background: var(--paper); color: var(--ink); border-radius: 8px; padding: 1px 5px 2px; display: grid; text-align: center; line-height: 1.25; box-shadow: 0 2px 5px #0005; overflow: hidden; cursor: pointer; touch-action: manipulation; user-select: none; -webkit-user-select: none; }
 .nm { font-size: .76rem; line-height: 1.4; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .st { --fs: .95rem; font-weight: 700; font-size: min(var(--fs) * var(--z), (var(--sw) - 8px) / var(--len, 6) * 1.75); font-variant-numeric: tabular-nums; white-space: nowrap; } /* ยอดยาวย่อเองให้พอดีป้าย */
 [data-digits="1"] .st, [data-digits="2"] .st { line-height: 1.12; }

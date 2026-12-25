@@ -16,7 +16,7 @@ const $ = id => document.getElementById(id);
 const fmt = n => Number(n).toLocaleString('en-US');
 // จำนวนชิปบนโต๊ะ แสดงเป็น BB ได้ตามที่แต่ละคนตั้ง
 const inBB = n => Math.round(n / view.bb * 100) / 100;
-const amt = n => prefs.showBB && view?.bb ? (Math.round(n / view.bb * 10) / 10).toLocaleString('en-US') + ' BB' : fmt(n);
+const amt = n => prefs.showBB && view?.bb ? (n < view.bb ? inBB(n) : Math.round(n / view.bb * 10) / 10).toLocaleString('en-US') + ' BB' : fmt(n); // ไม่ถึง 1 BB บอกสองตำแหน่ง ชิปน้อยๆ จะได้ไม่กลายเป็น 0
 const store = {
   get(k) { try { return localStorage.getItem(k); } catch { return null; } },
   set(k, v) { try { localStorage.setItem(k, v); } catch { /* โหมดส่วนตัว */ } },
@@ -46,7 +46,7 @@ if (!token) {
 
 let net = null, view = null, turnEnd = 0, levelEnd = 0, restEnd = 0, keepEnd = 0, dealEnd = 0, startEnd = 0, goEnd = 0;
 let warned = Infinity; // วินาทีล่าสุดที่เตือนไปแล้วในตานี้
-let barKey = null, raiseTo = 0;
+let barKey = null, raiseTo = 0, keepRaise = 0;
 let seen = { hand: 0, board: 0, board2: 0 };
 let plan = null;   // สิ่งที่เลือกไว้ล่วงหน้า { key, kind: 'fold' | 'match', n }
 let autoTurn = 0;  // ตาที่กำลังเล่นให้ตามที่เลือกไว้
@@ -831,7 +831,7 @@ function render() {
         return el;
       })),
       h('div', { class: 'pw' }, v.turn === p.id && h('i', { id: 'timer', class: 'ring' + (v.bankOn ? ' bank' : '') }), faceOf(p), v.turn === p.id && h('b', { id: 'secs', class: v.bankOn ? 'bank' : '', 'aria-hidden': 'true' }), h('div', { class: 'plate' },
-        h('span', { class: 'nm' }, medal && h('b', { class: 'medal m' + medal, title: tr`ชิปมากเป็นที่ ${medal}` }, String(medal)), p.name), h('span', { class: 'st', style: { '--len': amt(p.stack).length } }, amt(p.stack))),
+        h('span', { class: 'nm' }, medal && h('b', { class: 'medal m' + medal, title: tr`ชิปมากเป็นที่ ${medal}` }, String(medal)), p.name), h('span', { class: 'st', title: prefs.showBB ? tr`แตะเพื่อดูเป็นจำนวนชิป` : tr`แตะเพื่อดูเป็น BB`, style: { '--len': amt(p.stack).length } }, amt(p.stack))),
         v.money && ['fixed', 'pko'].includes(v.cfg.bountyMode) && p.head > 0 && h('span', { class: 'head', title: tr`ค่าหัว` }, fmt(p.head)),
         v.btn === seat && h('span', { class: 'dealer', title: tr`ปุ่มเจ้ามือ` }, 'D'),
         p === my && h('span', { class: 'mine-info' }, spot && h('span', { class: 'spot', title: tr`ตำแหน่งของคุณ` }, spot),
@@ -1127,6 +1127,18 @@ function watching(v, my, note, btn) {
   return [note(my?.place > 1 ? ended(my) : tr`คุณดูอยู่ ทัวร์นี้ปิดรับแล้ว รอรอบหน้า`)];
 }
 
+// วาดทั้งโต๊ะใหม่หลังเปลี่ยนค่าที่ตั้งเอง ถ้ากำลังเลือกยอด raise อยู่ ยอดนั้นไม่หาย
+function redraw() {
+  if (!view) return;
+  const mine = barKey && view.opts, open = mine && $('room').classList.contains('raising');
+  keepRaise = mine ? raiseTo : 0;
+  barKey = null; render();
+  keepRaise = 0;
+  if (open) $('room').classList.add('raising');
+}
+// แตะป้ายใต้รูปใครก็ได้ สลับจำนวนชิปกับ BB ทั้งโต๊ะ (ค่าเดียวกับในหน้าตั้งค่า)
+$('seats').addEventListener('click', e => { if (e.target.closest('.plate')) { setPref('showBB', !prefs.showBB); redraw(); } });
+
 function drawBar() {
   const v = view, my = me(), bar = $('bar');
   // ระหว่างตาเราไม่วาดใหม่ ตัวเลขที่กำลังเลื่อนจะได้ไม่หาย
@@ -1241,7 +1253,7 @@ function turnControls(o) {
     // มีคนลงก่อนแล้ว (รวม blind) เลือกเป็นเท่าของยอดนั้น ยังไม่มีใครลงเลือกตามกอง ยอดที่ลงไม่ได้ไม่ต้องโชว์
     const sizes = v.curBet ? [2, 3, 4, 5, 6].map(x => [x + 'x', v.curBet * x]) : [[tr`ต่ำสุด`, o.minTo], ['⅓', pot(1 / 3)], ['½', pot(.5)], ['¾', pot(.75)]];
     if (span) quick.push(...[...sizes, ['Pot', pot(1)]].filter(([t, n]) => t === tr`ต่ำสุด` || (n >= o.minTo && n < o.maxTo)).map(([t, n]) => preset(t, n)), preset('All-in', o.maxTo));
-    set(o.minTo);
+    set(keepRaise || o.minTo);
     // แถบบาง: กด Raise ก่อนแล้วแถวเลือกยอดค่อยขึ้น ลงได้ยอดเดียว (all-in) ไม่มีอะไรให้เลือก กดแล้วลงเลย
     if (span) {
       const open = (on, to) => { $('room').classList.toggle('raising', on); to.focus({ preventScroll: true }); };
@@ -1567,7 +1579,7 @@ function settings() {
   const change = (k, v) => {
     setPref(k, v);
     $('sayBtn').hidden = !prefs.emotes;
-    if (view) { barKey = null; render(); }
+    redraw();
   };
   const swatches = THEMES.map(([id, name]) => h('label', { class: 'swatch' },
     h('input', { type: 'radio', name: 'theme', checked: prefs.theme === id, onchange: () => change('theme', id) }),

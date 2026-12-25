@@ -524,6 +524,8 @@ export const EN = {
   'หน้าจอ': 'Screen',
   'โต๊ะแนวตั้ง': 'Portrait table',
   'แสดงชิปเป็น big blind (BB)': 'Show chips in big blinds (BB)',
+  'แตะเพื่อดูเป็น BB': 'Tap to see big blinds',
+  'แตะเพื่อดูเป็นจำนวนชิป': 'Tap to see chips',
   'ไพ่ 4 สี (♦ น้ำเงิน ♣ เขียว)': 'Four-colour deck (♦ blue ♣ green)',
   'บอกชื่อมือที่คุณมี': 'Name the hand you have',
   'บอกโอกาสชนะ (%) ตอน all-in เปิดไพ่': 'Chance to win (%) when all-in hands are shown',
