@@ -1,0 +1,98 @@
+/* โหมดฝึก: ตอนทำโจทย์ซ่อนหัวหน้าแรก ให้โต๊ะกับปุ่มอยู่ในจอเดียวกัน */
+#home.training > :not(#train) { display: none; }
+#home.training { max-width: 560px; padding: max(10px, env(safe-area-inset-top)) 16px 40px; }
+#train { --cw: 46px; --g: .82; display: grid; gap: 10px; }
+.trainmenu { gap: 12px; }
+.trainmenu .lead { margin: 0; }
+.drillbtn { display: grid; gap: 2px; text-align: left; white-space: normal; padding: 14px 16px; font-weight: 400; line-height: 1.45; }
+.drillbtn b { font-size: 1.2rem; }
+.drillbtn small { margin-top: 4px; font-size: .88rem; font-weight: 600; }
+
+.traintop { display: grid; grid-template-columns: auto 1fr auto; gap: 12px; align-items: center; }
+.traintop h2 { font-size: 1.1rem; line-height: 1.3; }
+.traintop small { font-size: .88rem; }
+.trainbody { display: grid; gap: 14px; }
+
+/* โต๊ะ */
+.tscene, .odscene { position: relative; color: var(--onfelt); }
+.tscene { aspect-ratio: 1 / .86; }
+.tfelt { position: absolute; inset: 7% 5%; border-radius: 50% / 46%; background: var(--feltimg), radial-gradient(ellipse at 50% 42%, var(--felt2), var(--felt) 72%); box-shadow: 0 0 0 7px var(--rim), 0 0 0 10px var(--rim2); }
+.odscene .tfelt { inset: 0 8px; border-radius: 34px; }
+.tpot { position: absolute; left: 50%; top: 37%; transform: translate(-50%, -50%); display: grid; justify-items: center; line-height: 1.3; }
+.tpot b { font-size: 1.15rem; }
+.tpot small { font-size: .82rem; }
+.tseat, .tbet, .tbtn { position: absolute; left: var(--x); top: var(--y); transform: translate(-50%, -50%); }
+.tseat { width: 62px; padding: 3px 2px 4px; border-radius: 10px; background: var(--paper); color: var(--ink); display: grid; justify-items: center; line-height: 1.25; box-shadow: 0 0 0 1.5px var(--edge), 0 2px 6px #0006; }
+.tseat b { font-size: .86rem; }
+.tseat small { font-size: .84rem; }
+.tseat.out { background: color-mix(in srgb, var(--paper) 55%, var(--felt)); box-shadow: 0 0 0 1px var(--edge); }
+.tseat.out b { font-weight: 400; }
+.tseat.me { box-shadow: 0 0 0 3px var(--gold), 0 2px 8px #0006; }
+.tseat.jam { background: var(--pink); color: #fff; box-shadow: 0 0 0 2px #fff, 0 2px 8px #0006; }
+.tbet { padding: 1px 8px; border-radius: 99px; background: #0009; color: #fff; font-size: .8rem; font-weight: 600; line-height: 1.5; white-space: nowrap; }
+.tbet.jam { background: var(--pink); }
+.tbtn { width: 20px; height: 20px; border-radius: 50%; background: #fff; color: #16161c; display: grid; place-content: center; font-size: .72rem; font-weight: 700; box-shadow: 0 1px 3px #0007; }
+.tcards { position: absolute; left: 50%; bottom: 14.5%; transform: translateX(-50%); display: flex; gap: 5px; }
+
+.odscene { margin: 10px 0; padding: 14px 24px; display: grid; gap: 12px; }
+.odscene > :not(.tfelt) { position: relative; }
+.odrow { display: grid; grid-template-columns: 1fr auto 1fr; gap: 10px; align-items: center; }
+.odrow > span { justify-self: end; font-weight: 600; }
+.odrow .tbet { position: static; transform: none; justify-self: start; font-size: .9rem; }
+.odcards, .odboard { display: flex; gap: 5px; justify-content: center; }
+.odboard { min-height: calc(var(--cw) * 1.4); align-items: center; }
+.slotcard { width: var(--cw); height: calc(var(--cw) * 1.4); border-radius: calc(var(--cw) * .13); border: 1.5px dashed color-mix(in srgb, currentColor 45%, transparent); }
+.odouts { min-height: 26px; display: flex; flex-wrap: wrap; gap: 4px; justify-content: center; }
+
+/* คำถาม คำตอบ ปุ่ม: สูงเท่ากันก่อนและหลังตอบ ปุ่มจะได้ไม่ขยับหนีนิ้ว */
+.trainsay { min-height: 78px; padding: 9px 14px; border-radius: 12px; background: var(--paper); color: var(--ink); display: grid; align-content: center; gap: 1px; line-height: 1.45; }
+.trainbody:not(.pair) .trainsay { min-height: 100px; }
+.trainbody.k-price .trainsay { min-height: 138px; }
+.trainsay b { font-size: 1.1rem; }
+.trainsay small { font-size: .9rem; }
+.trainsay.right { box-shadow: inset 0 0 0 2px var(--good); }
+.trainsay.right b { color: var(--good); }
+.trainsay.wrong { box-shadow: inset 0 0 0 2px var(--bad); }
+.trainsay.wrong b { color: var(--bad); }
+.trainsay.edge { box-shadow: inset 0 0 0 2px var(--edge); }
+.trainacts { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 10px; }
+.trainacts .btn { min-height: 54px; font-size: 1.08rem; }
+
+.trainchart { display: grid; gap: 8px; align-content: start; }
+.trainchart > p { line-height: 1.45; }
+.trainchart .later { padding: 8px 0; }
+.tgrid { display: grid; grid-template-columns: repeat(13, 1fr); gap: 1.5px; cursor: pointer; touch-action: manipulation; }
+.tgrid span { aspect-ratio: 1; min-width: 0; display: grid; place-content: center; border-radius: 3px; font-size: clamp(.5rem, 2.35vw, .72rem); font-weight: 600; line-height: 1; letter-spacing: -.03em; }
+.g-play { background: #1d7547; color: #fff; }
+.g-edge { background: #ffd34d; color: #231a12; }
+.g-fold { background: var(--paper); color: var(--ink); }
+.tgrid .mine { outline: 3px solid var(--pink); outline-offset: -1px; z-index: 1; }
+.tgrid .picked { outline: 3px solid var(--onmat); outline-offset: -1px; z-index: 1; }
+.tkey { display: flex; gap: 6px; }
+.tkey span { padding: 3px 10px 1px; line-height: 1.7; border-radius: 6px; font-size: .86rem; font-weight: 600; }
+.tinfo { min-height: 1.45em; font-weight: 600; }
+
+.trainres { padding: 12px 0; border-top: 1px solid var(--line); }
+.trainres:first-of-type { border-top: 0; }
+.trainres h3 { margin: 0; }
+.trainres ul { margin: 0; padding: 0; list-style: none; }
+.trainres li { display: flex; justify-content: space-between; gap: 12px; }
+.seg.wrap { grid-auto-flow: row; grid-template-columns: 1fr 1fr; }
+
+@media (min-width: 900px) {
+  #home.training { max-width: 1020px; }
+  .trainbody { grid-template-columns: minmax(0, 520px); justify-content: center; }
+  .trainbody.pair { grid-template-columns: minmax(0, 1fr) 430px; gap: 30px; }
+  .tgrid span { font-size: .74rem; }
+}
+/* มือถือแนวนอน: โต๊ะอยู่ซ้าย คำถามกับปุ่มอยู่ขวา */
+@media (max-height: 480px) and (min-width: 640px) {
+  #home.training { max-width: 900px; }
+  .trainbody > .stackv { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); grid-template-rows: auto 1fr; column-gap: 18px; }
+  .trainbody.pair { grid-template-columns: 1fr; }
+  .trainbody > .stackv > :first-child { grid-row: 1 / 3; }
+  .tscene { aspect-ratio: 1 / .7; --cw: 40px; }
+  .odscene { --cw: 40px; padding: 10px 20px; gap: 9px; align-content: center; }
+  .trainbody.pair .trainsay, .trainbody:not(.pair) .trainsay { min-height: 196px; padding: 6px 12px; }
+  .trainacts { align-self: start; }
+}

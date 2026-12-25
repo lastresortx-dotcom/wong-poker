@@ -6,6 +6,7 @@ import { accountUI } from './account.js';
 import { rankUI } from './rank.js';
 import { recapUI } from './recap.js';
 import { liveUI, liveRoute } from './liveui.js';
+import { trainUI } from './trainui.js';
 import { tableOdds } from './stats.js';
 import { GHOSTS, GHOSTS_EN } from './ghosts.js';
 import { tr, trLine, lang, locale } from './lang.js';
@@ -83,16 +84,23 @@ const live = liveUI({ h, root: $('live'), openDialog, closeDialog: () => dlg.clo
   face: (name, i, img) => img && okFace(img) ? h('img', { class: 'face', src: img, alt: '' }) : initial(name, i) });
 const linkCode = () => liveRoute() ? null : parseCode(location.hash);
 
-// แท็บหน้าแรก: เล่นออนไลน์ กับจดงานที่เล่นไพ่จริง (ต้องมีระบบบัญชี)
+const train = trainUI({ h, card: c => card(c), tiny: c => tiny(c), openDialog, closeDialog: () => dlg.close() });
+train.watch(() => !!net && !!view && me()?.seat != null);
+
+// แท็บหน้าแรก: เล่นออนไลน์ จดงานที่เล่นไพ่จริง (ต้องมีระบบบัญชี) และฝึกคนเดียว (ไม่ต้อง login)
 const TAB_KEY = 'poker-tab' + profile;
-let onsite = false;
+let onsite = false, training = false;
 function drawTabs() {
   onsite = cloud.enabled && (!!liveRoute() || (!linkCode() && store.get(TAB_KEY) === 'onsite'));
-  $('tabBox').hidden = !cloud.enabled;
-  $('tabBox').replaceChildren(h('fieldset', { class: 'seg', 'aria-label': tr`แบบการเล่น` }, [[false, 'Online'], [true, 'Onsite']].map(([v, text]) => h('label', {}, h('input', { type: 'radio', name: 'home-tab', checked: v === onsite, onchange: () => {
-    store.set(TAB_KEY, v ? 'onsite' : 'online'); history.replaceState(null, '', location.pathname + location.search); drawAccount();
+  training = !liveRoute() && !linkCode() && store.get(TAB_KEY) === 'train';
+  const tab = training ? 'train' : onsite ? 'onsite' : 'online';
+  $('tabBox').hidden = false;
+  $('tabBox').replaceChildren(h('fieldset', { class: 'seg', 'aria-label': tr`แบบการเล่น` }, [['online', 'Online'], cloud.enabled && ['onsite', 'Onsite'], ['train', tr`ฝึก`]].filter(Boolean).map(([v, text]) => h('label', {}, h('input', { type: 'radio', name: 'home-tab', checked: v === tab, onchange: () => {
+    store.set(TAB_KEY, v); history.replaceState(null, '', location.pathname + location.search); drawAccount();
   } }), h('span', {}, text)))));
-  $('neon').hidden = $('onsite').hidden = !onsite; $('online').hidden = $('lead').hidden = onsite;
+  $('neon').hidden = $('onsite').hidden = !onsite; $('online').hidden = $('lead').hidden = onsite || training;
+  $('train').hidden = !training;
+  if (training) train.draw($('train')); else train.close();
 }
 function drawAccount() {
   drawTabs();
@@ -103,7 +111,7 @@ function drawAccount() {
   if (onsite) live.drawHome($('onsite'));
   // เปิดระบบบัญชีไว้: ต้อง login ก่อนถึงจะเปิดหรือเข้าห้องได้ ไม่ได้เปิดไว้: ใช้แค่ชื่อเล่น
   const locked = cloud.enabled && !cloud.me, code = linkCode(), s = savedRoom(), mine = s && s.token === token;
-  $('account').hidden = !cloud.enabled; $('nameBox').hidden = cloud.enabled;
+  $('account').hidden = !cloud.enabled || training; $('nameBox').hidden = cloud.enabled;
   $('joinForm').hidden = locked;
   $('createForm').hidden = locked || !!code; // มาจากลิงก์เชิญ ให้เห็นแค่ปุ่มเข้าห้อง
   $('resume').hidden = locked || !mine;
@@ -604,6 +612,7 @@ function onView(v) {
   dealEnd = t + (v.deal?.left ?? 0);
   keepEnd = t + (v.keepLeft ?? 0);
   restEnd = t + (v.rest?.left ?? v.waitLeft ?? 0);
+  if (me()?.seat != null && !old?.players.some(p => p.id === old.me && p.seat != null)) train.sat();
   const auto = planned(v);
   for (const [name, wait] of soundsFor(prev, v)) if (!auto || name !== 'turn') play(name, wait);
   if (jump && v.opts && !auto) play('turn');
