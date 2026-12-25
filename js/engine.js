@@ -1032,10 +1032,16 @@ export class Table {
     this.advance(now, s.btn);
   }
 
-  deal(board) {
-    const { deck } = this.s;
+  deal(board, deck = this.s.deck) {
     deck.pop(); // burn 1 ใบก่อนเปิดไพ่กลางทุกครั้ง ไม่มีใครเห็น
     for (let i = board.length ? 1 : 3; i > 0; i--) board.push(deck.pop());
+  }
+
+  // ไพ่กลางครบ 5 ใบ มือที่จบก่อนได้ใบที่จะเปิดต่อจากสำรับเดิม ใช้นับดวงไพ่บนเครื่องเจ้าห้องเท่านั้น ห้ามส่งให้ผู้เล่น
+  runout() {
+    const board = [...this.s.board], deck = [...this.s.deck];
+    while (board.length < 5 && deck.length) this.deal(board, deck);
+    return board;
   }
 
   // แบ่งกองหลัก/กองข้างจากยอดที่แต่ละคนลง
@@ -1136,7 +1142,7 @@ export class Table {
       this.rank();
       for (const p of out) this.log(this.canReenter(p) ? line`${p.name} ชิปหมด ยังซื้อใหม่ได้` : line`${p.name} ตกรอบ อันดับ ${p.place}`);
     }
-    this.onHand?.({ ...s.history.at(-1), pots, wins, showdown, runAt: s.runAt, out: s.result.out });
+    this.onHand?.({ ...s.history.at(-1), pots, wins, showdown, runAt: s.runAt, out: s.result.out, full: this.runout() });
     s.street = 'end'; s.turn = null; s.deadline = null;
     s.nextAt = now + (showdown ? 7000 : 3500) + (runs.length > 1 ? 3000 : 0) + (bounty ? 2500 : 0) + (!showdown && s.players.some(p => p.inHand && this.picked(p).some(Boolean)) ? 1500 : 0);
   }

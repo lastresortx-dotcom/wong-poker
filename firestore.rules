@@ -12,6 +12,7 @@ service cloud.firestore {
     // สมาชิก = มีบัญชีผู้เล่นที่ยังผูกกับตัวตนนี้ (ถูกรีเซ็ต PIN แล้วตัวตนเก่าหมดสิทธิ์)
     function member() { return signed() && has('joins', uid()) && before('players', before('joins', uid()).pid).uid == uid(); }
     function admin() { return member() && has('admins', uid()); }
+    function mypid() { return before('joins', uid()).pid; }
     function goodName() {
       return data().name is string && data().name.size() >= 1 && data().name.size() <= 16
         && !data().name.matches('.*/.*') && data().key == data().name.lower();
@@ -81,9 +82,36 @@ service cloud.firestore {
       allow delete: if admin();
     }
 
+    // เช็คดวง: แต่ละเกมได้คู่และติดคู่กี่ครั้ง เจ้าห้องของเกมนั้นเป็นคนส่ง อ่านได้แค่เจ้าตัว
+    match /players/{pid}/luck/{game} {
+      allow read: if member() && mypid() == pid;
+      allow create, update: if member() && later('games', game).host == uid()
+        && data().at == later('games', game).at
+        && data().keys().hasOnly(['at', 'n', 'pp', 'f', 't', 'r']) && data().n is int;
+    }
+    // ครบแล้วอยู่ในช่วงปกติไหม เดือนละหนึ่งใบ (บัญชี_ปี-เดือน) อ่านได้แค่เจ้าตัว คนอื่นเห็นแค่ยอดรวมใน group
+    match /verdicts/{id} {
+      function mine() { return id.matches(mypid() + '_[0-9]{4}-[0-9]{2}'); }
+      allow get: if member() && mine();
+      allow create, update: if member() && mine() && data().keys().hasOnly(['ok']) && data().ok is bool;
+    }
+    // ยอดของเดือน all = ครบแล้วกี่คน, ok = อยู่ในช่วงปกติกี่คน ขยับได้เท่ากับที่ผลของตัวเองเปลี่ยนเท่านั้น
+    match /group/{month} {
+      function counted() {
+        let id = mypid() + '_' + month;
+        let had = has('verdicts', id);
+        let was = had && before('verdicts', id).ok;
+        let now = later('verdicts', id).ok;
+        let all = resource == null ? 0 : resource.data.all;
+        let ok = resource == null ? 0 : resource.data.ok;
+        return data().all == all + (had ? 0 : 1) && data().ok == ok + (now ? 1 : 0) - (was ? 1 : 0);
+      }
+      allow get: if member();
+      allow create, update: if member() && data().keys().hasOnly(['all', 'ok']) && counted();
+    }
+
     // งาน onsite: คนสร้างแก้ได้คนเดียว และ log เพิ่มต่อท้ายได้อย่างเดียว แก้หรือลบรายการเก่าไม่ได้
     match /live/{id} {
-      function mypid() { return before('joins', uid()).pid; }
       allow get: if member();
       allow list: if member() && resource.data.pid == mypid();
       allow create: if member() && data().pid == mypid() && data().kind in ['cash', 'tour']

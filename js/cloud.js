@@ -117,7 +117,7 @@ const put = (path, data, { only, exists, stamp, push } = {}) => ({
   ...(push && { updateTransforms: Object.entries(push).map(([f, list]) => ({ fieldPath: f, appendMissingElements: { values: list.map(pack) } })) }),
 });
 const del = path => ({ delete: `${ROOT}/${path}` });
-const query = async q => (await call(`${STORE}/${ROOT}:runQuery`, { structuredQuery: q }, await token()))
+const query = async (q, under = '') => (await call(`${STORE}/${ROOT}${under}:runQuery`, { structuredQuery: q }, await token()))
   .filter(x => x.document).map(x => ({ id: x.document.name.split('/').pop(), ...unpackAll(x.document.fields) }));
 
 // ---------- บัญชี ----------
@@ -262,20 +262,48 @@ export async function readLive(id, since) {
 export const myLives = async () => (await query({ from: [{ collectionId: 'live' }], select: { fields: ['kind', 'name', 'at', 'done'].map(fieldPath => ({ fieldPath })) }, where: { fieldFilter: { field: { fieldPath: 'pid' }, op: 'EQUAL', value: pack(me.pid) } }, limit: 200 })).sort((a, b) => b.at - a.at);
 export const dropLive = async id => commit([del('live/' + id)], await token());
 
+// ---------- เช็คดวง ----------
+
+// จำนวนครั้งของเราจากเกมที่เริ่มในช่วง [from, to) กฎของฐานข้อมูลให้อ่านได้แค่เจ้าตัว
+export const myLuck = (from, to) => query({ from: [{ collectionId: 'luck' }], where: { compositeFilter: { op: 'AND', filters: [['GREATER_THAN_OR_EQUAL', from], ['LESS_THAN', to]]
+  .map(([op, v]) => ({ fieldFilter: { field: { fieldPath: 'at' }, op, value: pack(v) } })) } } }, '/players/' + me.pid);
+// ยอดของเดือน ('2026-12') ว่ากี่คนครบแล้วและกี่คนอยู่ในช่วงปกติ { all, ok } ไม่บอกว่าใคร mine = ของเราอยู่ในช่วงไหม (null = ยังไม่ครบ)
+export async function luckVote(month, mine, retry = true) {
+  const tok = await token(), group = 'group/' + month, own = `verdicts/${me.pid}_${month}`;
+  const [sum, was] = await Promise.all([find(group, tok), mine == null ? null : find(own, tok)]), { all = 0, ok = 0 } = sum || {};
+  if (mine == null || was?.ok === mine) return { all, ok };
+  const next = { all: all + (was ? 0 : 1), ok: ok + (mine ? 1 : 0) - (was?.ok ? 1 : 0) };
+  try { await commit([put(own, { ok: mine }), put(group, next)], tok); } catch (e) {
+    if (e.code !== 'denied') throw e;
+    return retry ? luckVote(month, mine, false) : { all, ok }; // มีคนอื่นบวกยอดพร้อมกันพอดี อ่านใหม่แล้วลองอีกครั้ง
+  }
+  return next;
+}
+
 // ส่งไม่สำเร็จเก็บไว้ในเครื่องก่อน แล้วลองใหม่ครั้งหน้า
 export function saveGame(doc) {
   keep(UNSENT, { ...load(UNSENT, {}), [doc.id]: doc });
   return flush();
 }
+const KEEP_LUCK = 30 * 864e5;
 let flushing = null, again = false;
 export function flush() {
   if (flushing) { again = true; return flushing; }
   return flushing = (async () => {
     do {
       again = false;
-      for (const [id, { id: _, ...data }] of Object.entries(load(UNSENT, {}))) {
+      for (const [id, { id: _, luck = {}, ...data }] of Object.entries(load(UNSENT, {}))) {
         if (!me || data.host !== me.uid) continue;
-        try { await commit([put('games/' + id, data)], await token()); } catch (e) { if (e.code !== 'denied') return; }
+        const own = Object.entries(luck).map(([pid, c]) => put(`players/${pid}/luck/${id}`, { ...c, at: data.at }));
+        let sent = false;
+        try {
+          await commit([put('games/' + id, data)], await token());
+          sent = true;
+          while (own.length) await commit(own.splice(0, 4), await token()); // กฎจำกัดจำนวนครั้งที่เปิดเอกสารอื่นต่อการส่งหนึ่งครั้ง
+        } catch (e) {
+          if (e.code !== 'denied') return;
+          if (sent && data.at > Date.now() - KEEP_LUCK) continue; // ยังไม่ได้วางกฎเช็คดวงใน Firebase เก็บไว้ส่งครั้งหน้า
+        }
         const now = load(UNSENT, {});
         if (now[id]?.end === data.end) { delete now[id]; keep(UNSENT, Object.keys(now).length ? now : null); } // ระหว่างส่งอาจมีผลใหม่กว่า
       }

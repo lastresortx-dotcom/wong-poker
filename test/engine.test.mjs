@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Table, bestHand, score5, newDeck, randomInt, cleanConfig, levelsFor, SPEEDS, estimate, estimateLeft, prizeList, dealShares, payoutFor, cleanPay, PAY_TABLE, positions, anteAt, antesFor, roundAnte } from '../js/engine.js';
-import { fastScore, equity, tableOdds, newGame, recordHand, gameDoc } from '../js/stats.js';
+import { fastScore, equity, tableOdds, newGame, recordHand, gameDoc, addCards } from '../js/stats.js';
 import { GHOSTS } from '../js/ghosts.js';
 import { recapOf, nicknames } from '../js/recap.js';
-import { rangeOf, totals, ranked, rivals, AWARDS } from '../js/rank.js';
+import { rangeOf, totals, ranked, rivals, AWARDS, LUCK, usual, readLuck, mood } from '../js/rank.js';
 
 const chips = t => t.s.players.reduce((a, p) => a + p.stack + p.total, t.s.ante);
 
@@ -552,6 +552,52 @@ test('สถิติ: นับมือ ลงเงินเอง raise all-
   assert.ok(!JSON.stringify(g).includes('7c 2d'), 'ไพ่ที่หมอบห้ามหลุด');
 });
 
+test('เช็คดวง: นับทุกมือรวมที่หมอบ มือที่จบก่อนนับไพ่ที่จะเปิดต่อ และไม่ส่งระหว่างเล่น', () => {
+  const { t, g } = tracked([5000, 5000, 5000, 5000], { mode: 'cash' }, [3]), doc = more => gameDoc(g, t, { room: 'R', host: 'h', done: false, now: 5, ...more });
+  rig(t, ['8h 2d', '9s 9d', 'Ac 7c', 'Kh Qh'], 'As Kd 3c 5h 2c'); // จบก่อน flop: u0 เข้าคู่ที่ river, u1 คู่ในมือ, u2 เข้าคู่ตั้งแต่ flop
+  while (t.s.street === 'pre') act(t, 'fold');
+  assert.equal(t.s.board.length, 0); assert.equal(t.s.deck.length, 8); // ดูไพ่ที่เหลือโดยไม่หยิบออกจากสำรับ
+  assert.deepEqual(g.cards, { u0: { n: 1, pp: 0, f: 0, t: 0, r: 1 }, u1: { n: 1, pp: 1, f: 0, t: 0, r: 0 }, u2: { n: 1, pp: 0, f: 1, t: 1, r: 1 } });
+  t.tick(t.s.nextAt); rig(t, ['Jh 5d', 'Ks 4d', 'Ac 7c', 'Kh Qh'], 'As Kd 3c 5h 2c'); // เล่นจนถึง turn
+  let n = 0; while (t.s.board.length < 4) { assert.ok(n++ < 20); if (t.s.turn) act(t, t.options(t.byId(t.s.turn)).toCall ? 'call' : 'check'); else t.tick(t.s.nextAt); }
+  while (t.s.street !== 'end') { if (!t.s.turn) t.tick(t.s.nextAt); else if (t.options(t.byId(t.s.turn)).toCall) act(t, 'fold'); else act(t, 'raise', 100); }
+  assert.equal(t.s.board.length, 4);
+  assert.deepEqual([g.cards.u0, g.cards.u1, g.cards.u2.f], [{ n: 2, pp: 0, f: 0, t: 1, r: 2 }, { n: 2, pp: 1, f: 1, t: 1, r: 1 }, 2]);
+  assert.equal(doc().luck, undefined); assert.equal(doc({ ended: true }).luck, g.cards); assert.equal(doc({ done: true }).luck, g.cards);
+  assert.equal(doc({ done: true }).cards, undefined); // เล่นกันน้อยมือ ไม่ส่งยอดรวม
+  for (const x of [doc({ done: true }), t.s.history, t.viewFor('p0', 0), t.historyFor('p0')]) assert.ok(!JSON.stringify(x).includes('full'));
+  assert.ok(!JSON.stringify(doc({ done: true })).includes('7c')); assert.equal(gameDoc(newGame('x', 0), t, { room: 'R', host: 'h', done: true, now: 5 }).luck, undefined);
+});
+
+test('เช็คดวง: ยอดรวมของกลุ่มไม่บอกว่าใคร และส่งเมื่อคนกับมือมากพอ', () => {
+  const { t } = tracked([5000, 5000, 5000, 5000], { mode: 'cash' }, [3]), c = n => ({ n, pp: 2, f: 10, t: 12, r: 15 });
+  const doc = cards => gameDoc({ ...newGame('x', 0), cards }, t, { room: 'R', host: 'h', done: true, now: 5 });
+  const d = doc({ u0: c(34), u1: c(33), u2: c(33) }); assert.deepEqual(d.cards, { n: 100, pp: 6, f: 30, t: 36, r: 45 }); assert.deepEqual(Object.keys(d.luck), ['u0', 'u1', 'u2']);
+  assert.equal(doc({ u0: c(33), u1: c(33), u2: c(33) }).cards, undefined); assert.equal(doc({ u0: c(300), u1: c(300) }).cards, undefined);
+  assert.deepEqual(addCards([]), { n: 0, pp: 0, f: 0, t: 0, r: 0 });
+});
+
+test('เช็คดวง: ค่าตามทฤษฎีและช่วงปกติ', () => {
+  const near = (x, y, d = 5e-5) => assert.ok(Math.abs(x - y) < d, `${x} ควรใกล้ ${y}`);
+  LUCK.forEach(([, , , p], i) => near(p, [.05882, .32429, .41055, .48743][i]));
+  // เทียบกับการบวกความน่าจะเป็นตรงๆ
+  const tail = (n, p, from, to) => { let c = 1, s = 0; for (let k = 0; k <= n; k++) { if (k >= from && k <= to) s += c * p ** k * (1 - p) ** (n - k); c = c * (n - k) / (k + 1); } return s; };
+  for (const n of [1, 5, 40, 219]) for (const [, , , p] of LUCK) {
+    const [lo, hi] = usual(n, p);
+    assert.ok(tail(n, p, 0, lo - 1) <= .0015 && tail(n, p, hi + 1, n) <= .0015001, `${n} ${p}`);
+    assert.ok(tail(n, p, 0, lo) > .0015 && (hi === 0 || tail(n, p, hi, n) > .0015), `ช่วงกว้างเกิน ${n} ${p}`);
+  }
+  const [lo, hi] = usual(50000, .5); assert.ok(lo > 24600 && lo < 24700 && hi > 25300 && hi < 25400);
+});
+
+test('เช็คดวง: อ่านผลทีละข้อและสรุปเป็นคำ', () => {
+  const c = { n: 342, pp: 23, f: 95, t: 133, r: 168 }, off = x => readLuck(x).map(y => y.off);
+  assert.deepEqual(readLuck(c).map(x => [x.n, x.k]), [[342, 23], [319, 95], [319, 133], [319, 168]]); assert.deepEqual(off(c), [false, false, false, false]);
+  assert.deepEqual(off({ n: 342, pp: 38, f: 109, t: 141, r: 171 }), [true, false, false, false]); assert.deepEqual(off({ ...c, f: 60 }), [false, true, false, false]);
+  const words = [[7, 110], [17, 150], [20, 157], [24, 165], [38, 171]].map(([pp, r]) => mood({ n: 342, pp, f: 0, t: 0, r }));
+  assert.deepEqual(words, ['ดวงแย่กว่าปกติ', 'ดวงแย่กว่าปกตินิดหน่อย', 'ดวงกลางๆ ตามปกติ', 'ดวงดีกว่าปกตินิดหน่อย', 'ดวงดีกว่าปกติ']);
+});
+
 test('สถิติ: draw เยอะแต่ไม่ติด และคนไม่ login ไม่ถูกนับ', () => {
   const { t, g } = tracked([2000, 2000, 2000], { mode: 'cash' }, [2]);
   rig(t, ['9s 8s', 'Ac Ad', '7c 2d'], '7s 6s Kd 2h 3c');
@@ -909,6 +955,7 @@ for (const mode of ['cash', 'tournament']) test(`จำลองสุ่ม ${m
     }
     if (rec.hands) {
       for (const p of Object.values(rec.players)) assert.ok(p.w <= p.h && p.sw <= p.s && p.r <= p.v && p.v <= p.h && Number.isInteger(p.luck), JSON.stringify(p));
+      for (const [k, c] of Object.entries(rec.cards)) assert.ok(c.n === rec.players[k].h && c.f <= c.t && c.t <= c.r && c.r + c.pp <= c.n, JSON.stringify(c));
       assert.equal(rec.hands, t.s.handNo - (t.midHand ? 1 : 0)); assert.equal(Object.values(rec.players).reduce((a, p) => a + p.chips, 0) + t.s.rake, 0);
       for (const p of t.s.players) t.s.accounts[p.token] = { pid: p.token, name: p.name };
       if (mode === 'tournament') recapSize = Math.max(recapSize, new TextEncoder().encode(JSON.stringify(recapOf(gameDoc(rec, t, { done: true, now: 1 })))).length);

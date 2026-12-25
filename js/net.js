@@ -39,6 +39,16 @@ export function savedRoom() {
   try { return JSON.parse(localStorage.getItem(SAVE_KEY)); } catch { return null; }
 }
 
+// ห้องเก่าที่เจ้าห้องปิดหน้าไปโดยไม่กดปิดห้อง ส่งผลให้ครบก่อนที่ห้องใหม่จะเขียนทับ
+function sendLeft() {
+  const old = savedRoom(), rec = old?.state?.rec;
+  if (!rec || rec.done || !cloud.me) return;
+  try {
+    const t = new Table(old.state);
+    cloud.saveGame(gameDoc(rec, t, { room: old.code, host: cloud.me.uid, done: t.cash, ended: true, now: old.savedAt }));
+  } catch (e) { console.error(e); }
+}
+
 export class Host {
   constructor({ code, cfg, saved, desk, startAt, startMin, token, name, face = '', onView, onStatus, onSay, onHistory, onSeason, onRecap, onChat, onFace }) {
     Object.assign(this, { code, token, name, onView, onStatus, onSay, onHistory, onSeason, onRecap, onChat, onFace, isHost: true });
@@ -54,6 +64,7 @@ export class Host {
       const st = this.table.s;
       if (st.turn) { st.bankOn = false; st.turnMs = st.cfg.turnSec * 1000 + 15000; st.deadline = (st.pausedAt ?? now) + st.turnMs; }
     } else {
+      sendLeft();
       this.table = Table.create(cfg);
       // desk = เครื่องนี้คุมโต๊ะอย่างเดียว ไม่นั่ง เจ้าของบัญชีเข้ามาเล่นและสั่งเกมจากอีกเครื่อง
       this.table.s.desk = !!desk && !!cloud.me;
@@ -210,11 +221,11 @@ export class Host {
     try { s.recap = recapOf(gameDoc(g, this.table, { room: '', host: '', done: true, now: Date.now(), accounts })); } catch (e) { s.recap = null; console.error(e); }
   }
 
-  upload(done) {
+  upload(done, ended = done) {
     const { rec } = this.table.s;
     if (!rec || rec.done || !cloud.me) return;
     rec.done = done;
-    cloud.saveGame(gameDoc(rec, this.table, { room: this.code, host: cloud.me.uid, done, now: Date.now() }));
+    cloud.saveGame(gameDoc(rec, this.table, { room: this.code, host: cloud.me.uid, done, ended, now: Date.now() }));
   }
 
   send(conn, msg) { try { if (conn.open) conn.send(msg); } catch { /* loop จะเก็บกวาดเอง */ } }
@@ -354,7 +365,7 @@ export class Host {
   do(msg) { this.command(this.token, msg); }
 
   close() {
-    this.upload(this.table.cash);
+    this.upload(this.table.cash, true);
     for (const c of this.conns.keys()) this.send(c, { t: 'bye', why: 'closed' });
     this.closed = true;
     this.stopLoop(); clearInterval(this.beat);

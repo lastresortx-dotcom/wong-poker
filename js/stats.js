@@ -113,12 +113,29 @@ function odds(hand, ...args) {
   return m.get(key);
 }
 
-// hand = รายการเดียวกับมือย้อนหลัง บวก pots, runAt (ไพ่กลางกี่ใบตอนที่ไม่มีใครเล่นต่อได้แล้ว), wins, showdown, out
+// ดวงไพ่: นับทุกมือที่ได้ไพ่ รวมมือที่หมอบ เก็บแค่จำนวนครั้ง
+// n มือที่ได้ไพ่, pp ได้คู่ในมือ, f t r = ไพ่ในมือเข้าคู่กับไพ่กลางภายใน flop / turn / river (นับเฉพาะมือที่ไม่ได้คู่มาแต่แรก)
+function countCards(g, rows, full, pidOf) {
+  if (full?.length !== 5 || !full.every(Boolean)) return;
+  const rank = c => toInt(c) >> 2, board = full.map(rank);
+  for (const r of rows) {
+    const pid = pidOf(r.id);
+    if (!pid) continue;
+    const c = (g.cards ??= {})[pid] ??= { n: 0, pp: 0, f: 0, t: 0, r: 0 }, [a, b] = r.cards.map(rank), at = board.findIndex(x => x === a || x === b);
+    c.n++;
+    if (a === b) { c.pp++; continue; }
+    if (at < 0) continue;
+    c.r++; if (at < 4) c.t++; if (at < 3) c.f++;
+  }
+}
+
+// hand = รายการเดียวกับมือย้อนหลัง บวก full (ไพ่กลางครบ 5 ใบ), pots, runAt (ไพ่กลางกี่ใบตอนที่ไม่มีใครเล่นต่อได้แล้ว), wins, showdown, out
 // pidOf(id) = บัญชีของผู้เล่น หรือ undefined ถ้าไม่ได้ login
 export function recordHand(g, hand, pidOf) {
   const { bb, rows, wins, pots } = hand, cbb = n => Math.round(n * 100 / bb), won = id => wins.find(w => w.id === id)?.amount || 0;
   const stat = id => { const pid = pidOf(id); return pid && (g.players[pid] ??= blank()); };
   g.hands++; g.rake = (g.rake || 0) + cbb(hand.rake || 0);
+  countCards(g, rows, hand.full, pidOf);
 
   const voluntary = new Set(), raised = new Set(), jammed = new Set();
   let top = bb;
@@ -187,8 +204,23 @@ export function recordHand(g, hand, pidOf) {
 
 // ---------- สรุปเป็นเอกสารหนึ่งเกม ----------
 
+// รวมจำนวนครั้งของดวงไพ่หลายชุด (หลายเกม หรือหลายคน)
+export function addCards(list) {
+  const sum = { n: 0, pp: 0, f: 0, t: 0, r: 0 };
+  for (const c of list) for (const k in sum) sum[k] += c[k];
+  return sum;
+}
+
+// luck = ของแต่ละคน ส่งแยกให้เจ้าตัวอ่านได้คนเดียว, cards = ยอดรวมที่ทุกคนเห็น ไม่บอกว่าใคร
+// คนหรือมือน้อยไปไม่ส่งยอดรวม เพราะเอาของตัวเองมาลบแล้วเดาไพ่ที่เพื่อนหมอบได้
+function luckOf(cards) {
+  const list = Object.values(cards || {}), sum = addCards(list);
+  return list.length ? { luck: cards, ...(list.length >= 3 && sum.n >= 100 && { cards: sum }) } : {};
+}
+
 // t = Table, accounts = { token: { pid, name } }
-export function gameDoc(g, t, { room, host, done, now, accounts = t.s.accounts }) {
+// ended = เลิกเล่นแล้ว จึงแนบดวงไพ่ได้ ระหว่างเล่นห้ามแนบ เพราะเทียบเลขก่อนกับหลังแล้วเดาไพ่ที่หมอบได้
+export function gameDoc(g, t, { room, host, done, ended = done, now, accounts = t.s.accounts }) {
   const s = t.s, c = s.cfg, tour = c.mode === 'tournament', over = tour && s.phase === 'finished', m = tour && t.money();
   const players = {};
   for (const p of s.players) {
@@ -212,6 +244,6 @@ export function gameDoc(g, t, { room, host, done, now, accounts = t.s.accounts }
     id: g.id, v: 1, room, host, mode: c.mode, at: g.at, end: now, done, hands: g.hands, rake: g.rake || 0, bb: c.bb,
     entries: s.players.length, guests: s.players.filter(p => !accounts[p.token]).length, prizes: !!m,
     ...(m && { buyIn: c.buyIn, pool: m.pool, fee: m.fee, bounty: c.bountyMode, dealt: s.dealt?.method || '' }),
-    pids: Object.keys(players), players, top: g.top,
+    pids: Object.keys(players), players, top: g.top, ...(ended && luckOf(g.cards)),
   };
 }

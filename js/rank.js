@@ -1,6 +1,7 @@
 // หน้าอันดับของกลุ่ม: รวมผลทุกเกมในช่วงเวลาที่เลือก แล้วจัดอันดับ
 import * as cloud from './cloud.js';
 import { tr, locale } from './lang.js';
+import { addCards } from './stats.js';
 
 const DAY = { day: 'numeric', month: 'short' };
 
@@ -55,6 +56,40 @@ export function ranked(list, ...keys) {
   return out.map((x, i) => { if (!i || cmp(out[i - 1], x)) place = i + 1; return { ...x, place }; });
 }
 
+// เช็คดวง: [หัวตาราง, ชื่อเต็ม, ช่องที่นับ, โอกาสตามทฤษฎี, นับจากกี่มือ]
+const miss = n => { let x = 1; for (let i = 0; i < n; i++) x *= (44 - i) / (50 - i); return x; }; // ไพ่กลาง n ใบไม่เข้าคู่เลย
+const unpaired = c => c.n - c.pp;
+export const NEED = 150; // เล่นครบกี่มือในเดือนนั้นถึงเห็นผลของตัวเอง น้อยกว่านี้ช่วงปกติกว้างจนบอกอะไรไม่ได้
+export const LUCK = [
+  ['คู่ในมือ', 'ได้คู่ในมือ', 'pp', 3 / 51, c => c.n], ['Flop', 'ติดคู่ที่ flop', 'f', 1 - miss(3), unpaired],
+  ['Turn', 'ติดคู่ภายใน turn', 't', 1 - miss(4), unpaired], ['River', 'ติดคู่ภายใน river', 'r', 1 - miss(5), unpaired],
+];
+
+// ช่วงจำนวนครั้งที่ปกติเมื่อลอง n ครั้ง โอกาสครั้งละ p ไพ่ธรรมดาหลุดช่วงนี้ไม่เกิน 3 ใน 1,000
+export function usual(n, p) {
+  const TAIL = .0015;
+  let sum = 0, lo = null, log = n * Math.log(1 - p);
+  for (let k = 0; k < n; k++) {
+    sum += Math.exp(log);
+    if (lo === null && sum > TAIL) lo = k;
+    if (sum >= 1 - TAIL) return [lo, k];
+    log += Math.log((n - k) / (k + 1) * p / (1 - p));
+  }
+  return [lo ?? n, n];
+}
+
+// c = จำนวนครั้งของคนหนึ่ง บอกทีละข้อว่าได้เท่าไร ช่วงปกติเท่าไร และหลุดช่วงไหม
+export const readLuck = c => LUCK.map(([, title, key, p, of]) => {
+  const n = of(c), k = c[key], [lo, hi] = usual(n, p);
+  return { title, key, n, k, lo, hi, off: k < lo || k > hi };
+});
+
+// สรุปเป็นคำเดียว รวมคู่ในมือกับ river เพราะสองข้อนี้ไม่ขึ้นต่อกัน (flop กับ turn ถูกนับอยู่ใน river แล้ว)
+export function mood(c) {
+  const z = [LUCK[0], LUCK[3]].reduce((a, [, , key, p, of]) => a + (c[key] - of(c) * p) / Math.sqrt(of(c) * p * (1 - p)), 0) / Math.SQRT2;
+  return Math.abs(z) < .5 ? 'ดวงกลางๆ ตามปกติ' : z > 0 ? z < 1.5 ? 'ดวงดีกว่าปกตินิดหน่อย' : 'ดวงดีกว่าปกติ' : z > -1.5 ? 'ดวงแย่กว่าปกตินิดหน่อย' : 'ดวงแย่กว่าปกติ';
+}
+
 export const num = n => n.toLocaleString('en-US');
 export const bb = n => num(Math.round(n / 100)) + ' BB';
 const pct = (a, b) => b ? Math.round(a * 100 / b) + '%' : '';
@@ -87,6 +122,7 @@ export function rivals(list) {
 
 // ---------- หน้าจอ ----------
 
+const SHOWN = 3; // คนปลดล็อกน้อยกว่านี้ไม่โชว์ยอดของกลุ่ม เพราะเดาได้ว่าเป็นใคร
 const FRESH = 60000; // เปิดซ้ำในหนึ่งนาทีใช้ของเดิม ไม่โหลดใหม่
 const cache = new Map();
 function cached(key, load) {
@@ -99,7 +135,7 @@ function cached(key, load) {
 }
 
 export function rankUI({ h, tiny, signed, openDialog, onSignedOut }) {
-  let kind = 'week', back = 0, tab = 'tour', run = 0;
+  let kind = 'week', back = 0, tab = 'tour', run = 0, moon = 0; // moon = เช็คดวงย้อนไปกี่เดือน
 
   const seg = (label, name, options, value, pick) => h('fieldset', { class: 'seg' }, h('legend', { class: 'sr' }, label),
     options.map(([id, text]) => h('label', {}, h('input', { type: 'radio', name, checked: id === value, onchange: () => pick(id) }), h('span', {}, text))));
@@ -108,6 +144,8 @@ export function rankUI({ h, tiny, signed, openDialog, onSignedOut }) {
       h('td', {}, String(x.place)), cells.map(c => h('td', {}, c)))))));
   const who = (x, sub) => h('span', {}, x.name, h('small', {}, sub));
   const none = text => h('p', { class: 'hint' }, text);
+
+  const percent = (x, key) => (x * 100).toFixed(key === 'pp' ? 1 : 0) + '%'; // คู่ในมือเกิดน้อย ต้องเห็นทศนิยม
 
   const views = {
     tour(list, { fee }) {
@@ -137,16 +175,57 @@ export function rankUI({ h, tiny, signed, openDialog, onSignedOut }) {
     },
   };
 
+  // ผลของตัวเอง เห็นคนเดียว ยังไม่ครบจำนวนมือบอกว่าเหลืออีกเท่าไร
+  function myLuck(c, past) {
+    const top = h('div', { class: 'dhead' }, h('h3', {}, tr`ดวงของฉัน`), h('small', { class: 'only' }, tr`เห็นคนเดียว`));
+    if (c.n < NEED) return h('section', { class: 'myluck' }, top,
+      h('p', { class: 'goal' }, h('b', {}, num(c.n)), ' / ' + tr`${num(NEED)} มือ`),
+      h('div', { class: 'fill' }, h('i', { style: { width: c.n / NEED * 100 + '%' } })),
+      h('p', {}, past ? tr`เดือนนั้นเล่นไม่ครบ ${num(NEED)} มือ จึงไม่มีผล` : tr`เล่นอีก ${num(NEED - c.n)} มือเพื่อปลดล็อกดวงเดือนนี้`),
+      !past && none(tr`ไม่ต้องครบในวันเดียว ยอดเพิ่มเมื่อปิดโต๊ะหรือจบทัวร์ และเริ่มนับใหม่ทุกวันที่ 1`),
+      !past && LUCK.map(([, title]) => h('div', { class: 'meter wait' }, h('span', {}, tr(title)), h('b', {}, '? %'), h('div', { class: 'track' }))));
+    const all = readLuck(c), odd = all.filter(x => x.off).length;
+    return h('section', { class: 'myluck' }, top,
+      h('div', {}, h('p', { class: 'say' }, tr(mood(c))), h('p', {}, odd ? tr`จาก ${num(c.n)} มือ มี ${num(odd)} ข้ออยู่นอกช่วงปกติ` : tr`จาก ${num(c.n)} มือ ทุกข้ออยู่ในช่วงปกติ`)),
+      all.map(x => {
+        const at = 22 + (x.k - x.lo) / (x.hi - x.lo) * 56, edge = v => (v / x.n * 100).toFixed(0); // ช่วงปกติกินพื้นที่ 22-78% ของแถบ
+        return h('div', { class: 'meter' + (x.off ? ' off' : '') }, h('span', {}, tr(x.title), ' ', h('small', {}, tr`ปกติ ${edge(x.lo)}–${edge(x.hi)}%`)), h('b', {}, percent(x.k / x.n, x.key)),
+          h('div', { class: 'track' }, h('u'), h('i', { style: { left: Math.min(97, Math.max(3, at)) + '%' } })));
+      }),
+      none(tr`แถบตรงกลางคือช่วงปกติ จุดคือของคุณ`), odd > 0 && none(tr`ไพ่ธรรมดาก็หลุดช่วงได้บ้าง เล่นต่อไปมักกลับเข้าช่วงเอง`));
+  }
+  // ทั้งกลุ่ม: ยอดรวมเท่านั้น ไม่มีชื่อและไม่มีแถวรายคน
+  function groupLuck(g, vote) {
+    const row = (label, val) => h('tr', {}, h('td', {}, label), LUCK.map(x => h('td', {}, val(x))));
+    return h('section', { class: 'crew' }, h('div', { class: 'dhead' }, h('h3', {}, tr`ทั้งกลุ่ม`), h('small', {}, tr`รวม ${num(g.n)} มือ`)),
+      vote && h('p', {}, vote.all < SHOWN ? tr`สรุปของกลุ่มจะขึ้นเมื่อมีคนปลดล็อกครบ ${num(SHOWN)} คน` : tr`${num(vote.ok)} จาก ${num(vote.all)} คนที่ปลดล็อกแล้ว อยู่ในช่วงปกติ` + (vote.ok < vote.all ? ' ' + tr`(หลุดช่วงบ้างเป็นเรื่องธรรมดาของไพ่)` : '')),
+      h('table', { class: 'rank luck' }, h('thead', {}, h('tr', {}, h('th'), LUCK.map(([head]) => h('th', {}, tr(head))))), h('tbody', {},
+        row(tr`ค่าปกติ`, ([, , key, p]) => percent(p, key)), row(tr`กลุ่มเรา`, ([, , key, , of]) => of(g) ? percent(g[key] / of(g), key) : '–'))));
+  }
+  async function loadLuck({ from, to }) {
+    const d = new Date(from), month = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+    const [games, own] = await Promise.all([cached(`month ${from}`, () => cloud.gamesBetween(from, to)), cached(`luck ${from}`, () => cloud.myLuck(from, to))]), c = addCards(own);
+    const vote = await cached(`vote ${from}`, () => cloud.luckVote(month, c.n < NEED ? null : !readLuck(c).some(x => x.off))).catch(e => { if (!e.code) console.error(e); return null; }); // ไม่มียอดนี้ก็ดูส่วนอื่นได้
+    return [myLuck(c, moon > 0), groupLuck(addCards(games.map(g => g.cards).filter(Boolean)), vote),
+      none(tr`นับทุกมือที่ได้ไพ่ รวมมือที่หมอบ ส่วนติดคู่นับเฉพาะมือที่ไม่ได้คู่มาแต่แรก เก็บแค่จำนวนครั้ง ไม่เก็บว่าใครได้ไพ่อะไร`)];
+  }
+
   async function show() {
-    const id = ++run, range = rangeOf(kind, back), body = h('div', { class: 'stackv ranks', 'aria-live': 'polite' }, none(tr`กำลังโหลด…`));
-    const step = (label, text, n, off) => h('button', { class: 'btn small', 'aria-label': label, disabled: off, onclick: () => { back += n; show(); } }, text);
+    const id = ++run, luck = tab === 'luck', range = luck ? rangeOf('month', moon) : rangeOf(kind, back), body = h('div', { class: 'stackv ranks', 'aria-live': 'polite' }, none(tr`กำลังโหลด…`));
+    const step = (label, text, n, off) => h('button', { class: 'btn small', 'aria-label': label, disabled: off, onclick: () => { if (luck) moon += n; else back += n; show(); } }, text), all = !luck && kind === 'all';
     openDialog(h('h2', {}, tr`อันดับของกลุ่ม`),
-      seg(tr`ช่วงเวลา`, 'rank-kind', [['week', tr`สัปดาห์`], ['month', tr`เดือน`], ['all', tr`ทั้งหมด`]], kind, k => { kind = k; back = 0; show(); }),
-      h('div', { class: 'period' }, kind !== 'all' && step(tr`ย้อนไปช่วงก่อน`, '‹', 1), h('b', {}, range.label), kind !== 'all' && step(tr`ช่วงถัดไป`, '›', -1, back === 0)),
-      seg(tr`แบบ`, 'rank-tab', [['tour', 'Tournament'], ['cash', 'Cash'], ['best', tr`ที่สุด`]], tab, t => { tab = t; draw(); }), body);
+      seg(tr`แบบ`, 'rank-tab', [['tour', 'Tournament'], ['cash', 'Cash'], ['best', tr`ที่สุด`], ['luck', tr`เช็คดวง`]], tab, t => {
+        const other = luck || t === 'luck'; // เช็คดวงดูได้ทีละเดือนอย่างเดียว
+        tab = t;
+        if (!other) return draw();
+        show(); document.querySelector('[name=rank-tab]:checked').focus();
+      }),
+      !luck && seg(tr`ช่วงเวลา`, 'rank-kind', [['week', tr`สัปดาห์`], ['month', tr`เดือน`], ['all', tr`ทั้งหมด`]], kind, k => { kind = k; back = 0; show(); }),
+      h('div', { class: 'period' }, !all && step(tr`ย้อนไปช่วงก่อน`, '‹', 1), h('b', {}, range.label), !all && step(tr`ช่วงถัดไป`, '›', -1, !(luck ? moon : back))), body);
     let list = null, cut = {};
     const draw = () => { if (list) body.replaceChildren(...views[tab](list, cut)); };
     try {
+      if (luck) { const out = await loadLuck(range); if (id === run) body.replaceChildren(...out); return; }
       const [games, players] = await Promise.all([cached(`${kind} ${range.from}`, () => cloud.gamesBetween(range.from, range.to)), cached('players', cloud.players)]);
       if (id !== run) return;
       const add = f => games.reduce((a, g) => a + (f(g) || 0), 0);
@@ -155,9 +234,9 @@ export function rankUI({ h, tiny, signed, openDialog, onSignedOut }) {
       draw();
     } catch (e) {
       if (id !== run) return;
-      body.replaceChildren(h('p', { class: 'error' }, e.message), h('button', { class: 'btn', onclick: show }, tr`ลองใหม่`));
+      body.replaceChildren(h('p', { class: 'error' }, luck && e.code === 'denied' ? tr`เช็คดวงยังไม่เปิดใช้ รอเจ้าของเว็บวางกฎใหม่ใน Firebase` : e.message), h('button', { class: 'btn', onclick: show }, tr`ลองใหม่`));
       if (!cloud.me) onSignedOut(); else if (!e.code) console.error(e);
     }
   }
-  return () => { back = 0; return show(); };
+  return () => { back = moon = 0; return show(); };
 }
