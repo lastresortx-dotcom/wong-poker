@@ -340,7 +340,7 @@ export class Host {
 
   viewOf(token, now) {
     const t = this.table, p = t.byToken(token), { s } = t.at(p);
-    if (p && (s.turn === p.id || (s.vote && p.inHand && !p.folded))) this.looks.delete(token); // ต้องตัดสินใจแล้ว กลับมาโต๊ะตัวเอง
+    if (p && (s.turn === p.id || (s.vote && p.inHand && !p.folded) || t.canAddon(p) || (t.canReenter(p) && !p.noRebuy))) this.looks.delete(token); // ต้องตัดสินใจแล้ว กลับมาโต๊ะตัวเอง
     const v = t.viewFor(p?.id, now, token, this.looks.get(token));
     return { ...v, boss: this.isBoss(token), ...(t.s.desk && token === this.token && { canSeat: false, canQueue: false }) };
   }

@@ -120,5 +120,23 @@ service cloud.firestore {
         && data().log.size() >= resource.data.log.size() && data().log[0:resource.data.log.size()] == resource.data.log;
       allow delete: if member() && resource.data.pid == mypid() || admin();
     }
+
+    // คนสมัครงาน onsite ผ่านลิงก์ หนึ่งงานหนึ่งใบ: แต่ละคนใส่หรือถอนได้แค่ชื่อตัวเอง (เวลาเป็นของเซิร์ฟเวอร์) คนเปิดงานเอาชื่อออกได้แต่ใส่หรือแก้ไม่ได้
+    match /signups/{id} {
+      function own() { return before('live', id).pid == mypid(); }
+      function entry() { return data().list[mypid()]; }
+      function joining(old) {
+        return data().list.diff(old).affectedKeys().hasOnly([mypid()]) && !(mypid() in old) && before('live', id).done == false
+          && entry().keys().hasOnly(['name', 'at']) && entry().at == request.time && entry().name == before('players', mypid()).name;
+      }
+      function leaving(old) {
+        let d = data().list.diff(old);
+        return d.addedKeys().size() == 0 && d.changedKeys().size() == 0 && (d.removedKeys().hasOnly([mypid()]) || own());
+      }
+      allow get: if member();
+      allow create: if member() && data().keys().hasOnly(['list']) && joining({});
+      allow update: if member() && data().keys().hasOnly(['list']) && (leaving(resource.data.list) || joining(resource.data.list));
+      allow delete: if member() && own() || admin();
+    }
   }
 }

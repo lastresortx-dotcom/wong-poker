@@ -260,7 +260,15 @@ export async function readLive(id, since) {
   return { id, ver: d.updateTime, ...unpackAll(d.fields) };
 }
 export const myLives = async () => (await query({ from: [{ collectionId: 'live' }], select: { fields: ['kind', 'name', 'at', 'done'].map(fieldPath => ({ fieldPath })) }, where: { fieldFilter: { field: { fieldPath: 'pid' }, op: 'EQUAL', value: pack(me.pid) } }, limit: 200 })).sort((a, b) => b.at - a.at);
-export const dropLive = async id => commit([del('live/' + id)], await token());
+export async function dropLive(id) {
+  const tok = await token();
+  await commit([del('signups/' + id)], tok).catch(() => {}); // ลบก่อนตัวงาน เพราะกฎดูจากตัวงานว่าใครเป็นเจ้าของ
+  await commit([del('live/' + id)], tok);
+}
+// คนที่สมัครผ่านลิงก์ อยู่ในใบเดียวต่องานเพื่อให้อ่านครั้งเดียวได้ครบ เรียงตามเวลาที่เซิร์ฟเวอร์ได้รับ
+export const signups = async id => Object.entries((await find('signups/' + id, await token()))?.list || {}).map(([pid, x]) => ({ pid, name: x.name, at: x.at.getTime() })).sort((a, b) => a.at - b.at);
+export const signLive = async id => commit([put('signups/' + id, { list: { [me.pid]: { name: me.name } } }, { only: [`list.\`${me.pid}\`.name`], stamp: [`list.\`${me.pid}\`.at`] })], await token());
+export const unsignLive = async (id, pid = me.pid) => commit([put('signups/' + id, {}, { only: [`list.\`${pid}\``] })], await token());
 
 // ---------- เช็คดวง ----------
 

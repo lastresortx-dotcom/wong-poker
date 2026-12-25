@@ -6,7 +6,7 @@ const int = (...a) => Math.round(num(...a));
 const sum = (list, f) => list.reduce((a, x) => a + f(x), 0);
 export const money = x => Math.round(x * 100) / 100; // บาท ละเอียดสุดเป็นสตางค์
 
-export const ROUNDS = [1, 10, 20, 50, 100, 500], WARNS = [0, 30, 60, 120, 300], MAX_ROWS = 60, MAX_ITM = 10;
+export const ROUNDS = [1, 10, 20, 50, 100, 500], WARNS = [0, 30, 60, 120, 300], MAX_ROWS = 60, MAX_ITM = 10, MAX_NOTE = 500;
 
 // ---------- ตาราง blind: แถว level = { s, b, a, m } แถวพัก = { r: true, m } (m = นาที) ----------
 
@@ -54,10 +54,12 @@ export function splitPool(pool, pct, players, step = 1) {
 
 export function cleanCfg(kind, c = {}) {
   const name = String(c.name ?? '').replace(/\s+/g, ' ').trim().slice(0, 40);
-  if (kind === 'cash') return { name, baht: int(c.baht, 1, 1e7, 500), chips: int(c.chips, 1, 1e9, 1000) };
+  // ประกาศถึงคนสมัคร, สมัครเองผ่านลิงก์ได้ไหม และรับสูงสุดกี่คน (0 = ไม่จำกัด)
+  const about = { note: String(c.note ?? '').replace(/\r/g, '').replace(/\n{3,}/g, '\n\n').trim().slice(0, MAX_NOTE), join: !!c.join, max: int(c.max, 0, 500, 0) };
+  if (kind === 'cash') return { name, ...about, baht: int(c.baht, 1, 1e7, 500), chips: int(c.chips, 1, 1e9, 1000) };
   const buyIn = int(c.buyIn, 0, 1e7, 500), stack = int(c.stack, 1, 1e9, 20000);
   return {
-    name, buyIn, stack, addonCost: int(c.addonCost, 0, 1e7, 0), addonStack: int(c.addonStack, 1, 1e9, stack),
+    name, ...about, buyIn, stack, addonCost: int(c.addonCost, 0, 1e7, 0), addonStack: int(c.addonStack, 1, 1e9, stack), birdStack: int(c.birdStack, 0, 1e9, 0),
     rakeMode: ['pct', 'baht'].includes(c.rakeMode) ? c.rakeMode : 'off', rakePct: Math.round(num(c.rakePct, 0, 50, 5) * 2) / 2, rakeBaht: int(c.rakeBaht, 0, 1e7, 0),
     payMode: c.payMode === 'own' && pctOk(c.pct) ? 'own' : 'auto', pct: pctOk(c.pct) ? [...c.pct] : PAY[3], round: ROUNDS.includes(c.round) ? c.round : 10,
     warn: WARNS.includes(c.warn) ? c.warn : 60, seats: int(c.seats, 0, 200, 0), lateLv: int(c.lateLv, 0, MAX_ROWS, 0), levels: cleanLevels(c.levels),
@@ -87,7 +89,7 @@ export const lateClosed = (s, now) => s.cfg.lateLv > 0 && clockAt(s, now).no > s
 
 // ---------- คิดสถานะจาก log ----------
 
-export const UNDO = new Set(['add', 'buy', 'addon', 'pay', 'out', 'rake', 'bust', 'wait', 'leave']);
+export const UNDO = new Set(['add', 'buy', 'addon', 'pay', 'out', 'rake', 'bust', 'wait', 'leave', 'bird']);
 
 export function fold(kind, log) {
   const dead = new Set(), byId = {};
@@ -105,7 +107,7 @@ export function fold(kind, log) {
         else if (clock.i >= next.levels.length) clock = { ...clock, i: next.levels.length - 1 };
       }
       was[o.id] = cfg; cfg = next;
-    } else if (o.t === 'add') { names[o.p] = o.name; if (!p) ps.set(o.p, { id: o.p, name: o.name, buys: 0, addons: 0, cost: 0, chips: 0, paid: 0, out: 0, left: false, bust: 0, wait: 0, waitAt: 0 }); }
+    } else if (o.t === 'add') { names[o.p] = o.name; if (!p) ps.set(o.p, { id: o.p, name: o.name, u: o.u || null, at: o.at, bird: false, buys: 0, addons: 0, cost: 0, chips: 0, paid: 0, out: 0, left: false, bust: 0, wait: 0, waitAt: 0 }); }
     else if (o.t === 'done') done = !!o.v;
     else if (o.t === 'rake') rake = money(rake + num(o.baht, 0, 1e9, 0));
     else if (o.t === 'clk' && clock) {
@@ -123,6 +125,7 @@ export function fold(kind, log) {
     } else if (o.t === 'pay') p.paid = money(p.paid + num(o.baht, -1e9, 1e9, 0));
     else if (o.t === 'out') { p.out += int(o.chips, 0, 1e12, 0); p.left = true; }
     else if (o.t === 'bust') p.bust = ++busts;
+    else if (o.t === 'bird') p.bird = true;
     else if (o.t === 'wait') { if (!p.wait && (!p.buys || p.bust)) { p.wait = ++waits; p.waitAt = o.at; } }
     else if (o.t === 'leave') { if (p.buys || p.paid) p.wait = 0; else ps.delete(o.p); } // ไม่เคยซื้อก็ไม่ต้องค้างอยู่ในรายชื่อ
   }
@@ -131,6 +134,24 @@ export function fold(kind, log) {
 
 // ย้อนรายการนี้ได้ไหม: คนที่มีรายการอื่นอยู่ ต้องย้อนรายการพวกนั้นก่อน
 export const canUndo = (s, o) => UNDO.has(o.t) && !s.dead.has(o.id) && (o.t !== 'leave' || !s.players.some(p => p.id !== o.p && p.name === s.names[o.p])) && (o.t !== 'add' || !s.log.some(x => x.p === o.p && x.id !== o.id && UNDO.has(x.t) && !s.dead.has(x.id)));
+
+// ---------- รายชื่อสมัคร ----------
+
+// รวมคนที่จดไว้ใน log กับคนที่สมัครผ่านลิงก์ (signs = [{ pid, name, at }]) คนที่ซื้อแล้วได้ที่แน่นอน ที่เหลือใครมาก่อนได้ก่อน เกินจำนวนที่รับเป็นสำรอง
+export function roster(s, signs) {
+  const low = x => x.toLowerCase(), rest = new Map((signs || []).map(x => [x.pid, x])), all = [];
+  const match = p => rest.get(p.u) || [...rest.values()].find(x => low(x.name) === low(p.name) && !s.players.some(q => q.u === x.pid));
+  for (const p of s.players) {
+    const x = match(p);
+    if (x) rest.delete(x.pid);
+    else if (p.u && signs && !p.buys && !p.wait) continue; // สมัครเองแล้วถอนชื่อไป
+    all.push({ id: p.id, pid: x?.pid || p.u, name: p.name, at: x?.at ?? p.at, bird: p.bird, signed: !!x, bought: p.buys > 0, wait: p.wait > 0 });
+  }
+  for (const x of rest.values()) all.push({ id: null, pid: x.pid, name: x.name, at: x.at, bird: false, signed: true, bought: false, wait: false });
+  all.sort((a, b) => b.bought - a.bought || a.at - b.at);
+  const max = s.cfg.max, n = all.length;
+  return { list: all.map((x, i) => ({ ...x, no: i + 1, spare: max && i >= max && !x.bought ? i - max + 1 : 0 })), n, max, full: max > 0 && n >= max, spares: max ? Math.max(0, n - max) : 0 };
+}
 
 // cash: เงินที่แต่ละคนต้องจ่ายหรือรับ และชิปขาดเกิน
 export function cashTotals(s) {
@@ -144,7 +165,7 @@ export function cashTotals(s) {
 
 // ทัวร์: กองรางวัล อันดับ และเงินที่ต้องจ่ายหรือรับจริงหลังหักค่า buy in
 export function tourTotals(s) {
-  const c = s.cfg, inn = s.players.filter(p => p.buys), alive = inn.filter(p => !p.bust), gross = money(sum(inn, p => p.cost)), chips = sum(inn, p => p.chips);
+  const c = s.cfg, inn = s.players.filter(p => p.buys), alive = inn.filter(p => !p.bust), gross = money(sum(inn, p => p.cost)), chips = sum(inn, p => p.chips + (p.bird ? c.birdStack : 0)); // early bird ได้ชิปแถมครั้งเดียว ไม่นับซ้ำตอนซื้อใหม่
   const rake = Math.min(gross, c.rakeMode === 'pct' ? Math.floor(gross * c.rakePct / 100) : c.rakeMode === 'baht' ? c.rakeBaht : 0), pool = money(gross - rake);
   const pct = c.payMode === 'own' ? c.pct : suggestPay(inn.length), prizes = splitPool(pool, pct, inn.length, c.round), over = inn.length > 1 && alive.length === 1;
   const place = new Map([...inn.filter(p => p.bust).sort((a, b) => b.bust - a.bust).map((p, i) => [p.id, alive.length + i + 1]), ...(over ? [[alive[0].id, 1]] : [])]);

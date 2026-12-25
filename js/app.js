@@ -78,7 +78,8 @@ nameInput.addEventListener('input', () => nameInput.classList.remove('need'));
 const ui = accountUI({ h, openDialog, closeDialog: () => dlg.close(), onChange: drawAccount });
 const showRank = rankUI({ h, openDialog, tiny: c => tiny(c), signed: n => signed(n), onSignedOut: () => { if (!net) drawAccount(); } });
 const onRecap = recapUI({ h, openDialog, tiny: c => tiny(c), signed: n => signed(n), myId: () => view?.me });
-const live = liveUI({ h, root: $('live'), openDialog, closeDialog: () => dlg.close(), settings: () => settings(), goHome: m => showHome(m) });
+const OUTSIDE = 'openExternalBrowser'; // พารามิเตอร์ที่ LINE ใช้เปิดลิงก์ในเบราว์เซอร์จริง
+const live = liveUI({ h, root: $('live'), openDialog, closeDialog: () => dlg.close(), settings: () => settings(), goHome: m => showHome(m), outside: OUTSIDE });
 const linkCode = () => liveRoute() ? null : parseCode(location.hash);
 
 // แท็บหน้าแรก: เล่นออนไลน์ กับจดงานที่เล่นไพ่จริง (ต้องมีระบบบัญชี)
@@ -109,13 +110,12 @@ function drawAccount() {
   if (cloud.enabled) $('account').replaceChildren(cloud.me
     ? h('div', { class: 'stackv' }, h('div', { class: 'whoami' }, h('b', {}, cloud.me.name), h('button', { class: 'btn', onclick: ui.account }, tr`บัญชีของฉัน`)),
       h('button', { class: 'btn wide', onclick: showRank }, tr`อันดับของกลุ่ม`))
-    : h('div', { class: 'stackv' }, forgetful(), h('p', {}, code ? tr`เข้าสู่ระบบก่อน แล้วค่อยเข้าห้อง ${code}` : onsite ? tr`เข้าสู่ระบบก่อนใช้ ใช้บัญชีเดียวกับที่เล่นออนไลน์` : tr`เข้าสู่ระบบก่อนเปิดหรือเข้าห้อง`), h('button', { class: 'btn primary wide', onclick: () => ui.signIn() }, tr`เข้าสู่ระบบ`),
+    : h('div', { class: 'stackv' }, forgetful(), h('p', {}, code ? tr`เข้าสู่ระบบก่อน แล้วค่อยเข้าห้อง ${code}` : onsite ? at?.id ? tr`เข้าสู่ระบบก่อน แล้วจะเห็นรายละเอียดงานและกดสมัครได้` : tr`เข้าสู่ระบบก่อนใช้ ใช้บัญชีเดียวกับที่เล่นออนไลน์` : tr`เข้าสู่ระบบก่อนเปิดหรือเข้าห้อง`), h('button', { class: 'btn primary wide', onclick: () => ui.signIn() }, tr`เข้าสู่ระบบ`),
       h('button', { class: 'btn wide', onclick: () => ui.signUp() }, tr`สมัครบัญชีใหม่`), h('p', { class: 'hint' }, tr`สมัครครั้งเดียว ใช้รหัสเชิญของกลุ่ม`)));
 }
 
 // ที่ที่จำการ login ไม่อยู่: เบราว์เซอร์ในแอปแชต และ Safari บน iPhone ที่ลบข้อมูลเว็บที่ไม่ได้เปิดเกิน 7 วัน
 const UA = navigator.userAgent, IN_APP = /\bLine\//.test(UA) ? 'LINE' : /FBAN|FBAV|FB_IAB/.test(UA) ? 'Facebook/Messenger' : /Instagram/.test(UA) ? 'Instagram' : '';
-const OUTSIDE = 'openExternalBrowser'; // พารามิเตอร์ที่ LINE ใช้เปิดลิงก์ในเบราว์เซอร์จริง
 function forgetful() {
   if (IN_APP) return h('p', { class: 'warnbox' }, tr`ตอนนี้เปิดอยู่ในแอป ${IN_APP} ซึ่งมักจำการเข้าสู่ระบบไม่ได้ กดเมนูมุมจอแล้วเลือกเปิดใน Safari หรือ Chrome แล้วเข้าสู่ระบบที่นั่นครั้งเดียว`);
   if (/iPhone|iPad/.test(UA) && !navigator.standalone) return h('p', { class: 'warnbox' }, tr`ไม่อยากเข้าสู่ระบบบ่อยๆ: กดแชร์ใน Safari แล้วเลือก "เพิ่มไปยังหน้าจอโฮม" จากนั้นเข้าสู่ระบบในไอคอนนั้น Safari ปกติจะลืมถ้าไม่ได้เปิดเว็บนี้นาน`);

@@ -74,7 +74,7 @@ test('สองโต๊ะผ่านสาย: กดดูอีกโต๊
   assert.equal(t.s.queue.length + t.s.players.length, 12);
   const me = () => t.byToken('c'.repeat(20)), own = () => t.at(me()), other = () => t.tables[1 - me().tb];
   const step = x => { if (x.s.turn) x.act(x.s.turn, x.options(x.byId(x.s.turn)).toCall ? 'call' : 'check', 0, Date.now()); else if (x.s.nextAt != null) x.s.nextAt = 0; t.s.calm &&= 1; };
-  assert.ok(await until(() => { if (t.tables.length < 2) step(t); return r.seen.v.tb != null && t.tables.every(x => x.midHand); }, 9000) < Infinity, 'ไม่แยกโต๊ะ');
+  assert.ok(await until(() => { for (const x of t.tables) if (t.tables.length < 2 || !x.midHand) step(x); return r.seen.v.tb != null && t.tables.every(x => x.midHand); }, 9000) < Infinity, 'ไม่แยกโต๊ะ');
   assert.equal(r.seen.v.tb, me().tb); assert.deepEqual(r.seen.v.tables, [6, 6]);
   assert.ok(await until(() => { if (own().s.turn === me().id) step(own()); return own().s.turn !== me().id; }, 3000) < Infinity);
   r.host.publish(); r.client.do({ t: 'look', tb: 1 - me().tb });
@@ -82,6 +82,7 @@ test('สองโต๊ะผ่านสาย: กดดูอีกโต๊
   assert.ok(r.seen.v.players.every(p => !p.cards.some(Boolean))); assert.equal(r.seen.v.mine, me().tb); assert.equal(r.seen.host.tb, t.byToken('h'.repeat(20)).tb); // คนอื่นไม่เปลี่ยนตาม
   assert.ok(await until(() => { if (own().s.turn !== me().id) { step(own()); if (own().s.turn === me().id) r.host.publish(); } return r.seen.v.opts; }, 6000) < Infinity, 'ถึงตาแล้วไม่กลับ');
   assert.equal(r.seen.v.tb, me().tb);
+  t.s.addonOpen = true; r.client.do({ t: 'look', tb: 1 - me().tb }); await until(() => false, 60); assert.equal(r.seen.v.tb, me().tb); t.s.addonOpen = false; // ปุ่ม add-on อยู่ที่โต๊ะตัวเอง
   const no = own().s.turnNo, far = other().s.turnNo;
   r.client.do({ t: 'look', tb: 1 - me().tb }); await until(() => false, 60); assert.equal(r.seen.v.tb, me().tb); // ถึงตาอยู่ ยังไปไหนไม่ได้
   friendActs(r, r.seen.v.opts.toCall ? 'call' : 'check');

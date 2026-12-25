@@ -18,7 +18,7 @@ body {
 h1, h2, h3, p { margin: 0; }
 h2 { font-size: 1.2rem; line-height: 1.3; }
 h3 { font-size: 1rem; margin-top: 16px; }
-button, input, select { font: inherit; color: inherit; }
+button, input, select, textarea { font: inherit; color: inherit; }
 :focus-visible { outline: 3px solid var(--pink); outline-offset: 2px; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
@@ -32,7 +32,7 @@ button, input, select { font: inherit; color: inherit; }
 .btn.danger { color: var(--bad); border-color: var(--bad); }
 .btn.small { min-height: 38px; padding: 2px 11px; font-size: .9rem; border-radius: 8px; }
 .btn.wide { width: 100%; white-space: normal; }
-input:not([type=range]):not([type=radio]):not([type=checkbox]), select {
+input:not([type=range]):not([type=radio]):not([type=checkbox]), select, textarea {
   width: 100%; min-height: 46px; padding: 6px 12px; border: 1.5px solid var(--edge); border-radius: 10px; background: var(--field); color: var(--ink);
 }
 input.need { border-color: var(--bad) !important; box-shadow: 0 0 0 3px #a3161c40; }
@@ -45,7 +45,8 @@ input.need { border-color: var(--bad) !important; box-shadow: 0 0 0 3px #a3161c4
 h1 { font: 400 clamp(2.4rem, 14vw, 4.9rem)/.98 "Bungee Inline", "Bai Jamjuree", sans-serif; color: var(--title); }
 .lead { font-size: 1.1rem; margin-bottom: 6px; }
 .field { display: grid; gap: 4px; font-weight: 600; align-content: end; }
-.field input { font-weight: 400; }
+.field :is(input, textarea) { font-weight: 400; }
+textarea { resize: vertical; line-height: 1.45; }
 .sheet { background: var(--paper); color: var(--ink); border-radius: 14px; padding: 18px; display: grid; gap: 14px; }
 .joinrow { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
 #code { text-transform: uppercase; }

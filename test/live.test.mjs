@@ -1,7 +1,7 @@
 // งาน onsite: ยอดเงิน ชิปขาดเกิน รางวัล นาฬิกา และการย้อนรายการ
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fold, clockAt, cashTotals, tourTotals, lateClosed, canUndo, cleanCfg, splitPool, suggestPay, payFor, pctOk, buildLevels, cleanLevels, fromPreset, MAX_ITM } from '../js/live.js';
+import { fold, clockAt, cashTotals, tourTotals, roster, lateClosed, canUndo, cleanCfg, splitPool, suggestPay, payFor, pctOk, buildLevels, cleanLevels, fromPreset, MAX_ITM } from '../js/live.js';
 
 let n = 0;
 const op = (t, more = {}, at = 0) => ({ id: 'o' + ++n, at, by: 'A', dev: 'pc', t, ...more });
@@ -72,6 +72,31 @@ test('onsite คิว: เรียงตามเวลาต่อ ไม่�
   assert.equal(canUndo(fold('tour', [...log, c, gone, op('add', { p: 'c2', name: 'c' })]), gone), false); // ใส่ชื่อเดิมใหม่แล้ว ย้อนจะได้ชื่อซ้ำ
   assert.equal(who(see(c, out, wait('a'), op('leave', { p: 'a' })), 'a').wait, 0);
   assert.equal(tour({}, add('a'), buy('a')).t.free, null);
+});
+
+test('onsite รายชื่อสมัคร: มาก่อนได้ก่อน เกินเป็นสำรอง ถอนแล้วเลื่อนขึ้น ซื้อแล้วได้ที่แน่นอน และคนเดิมไม่ซ้ำ', () => {
+  const sign = (name, at) => ({ pid: 'u' + name, name, at }), names = x => x.list.map(p => p.name + (p.spare || '')).join(' ');
+  const see = (signs, ...ops) => roster(fold('tour', [op('new', { set: { max: 3, join: true } }), ...ops]), signs);
+  const l = [sign('A', 10), sign('B', 20), sign('C', 30), sign('D', 40), sign('E', 50)];
+  assert.deepEqual([names(see(l)), see(l).n, see(l).full, see(l).spares], ['A B C D1 E2', 5, true, 2]);
+  assert.equal(names(see(l.filter(x => x.name !== 'B'))), 'A C D E1');
+  const guest = op('add', { p: 'g', name: 'Guest' }, 25);
+  assert.equal(names(see(l, guest)), 'A B Guest C1 D2 E3'); // คนไม่มีบัญชีที่เจ้าของงานใส่ให้ นับลำดับด้วยกัน
+  const e = op('add', { p: 'e', name: 'E', u: 'uE' }, 90);
+  assert.equal(names(see(l, e, buy('e'))), 'E A B C1 D2');
+  assert.deepEqual(see(l, e, op('name', { p: 'e', name: 'Eve' })).list.map(p => [p.name, p.id, p.no]).at(-1), ['Eve', 'e', 5]); // เปลี่ยนชื่อแล้วยังเป็นคนเดิม ลำดับตามเวลาที่สมัคร
+  assert.equal(names(see(l.slice(0, 4), e)), 'A B C D1'); // สมัครเองแล้วถอน ไม่ค้างในรายชื่อ
+  assert.deepEqual([names(see(null, e)), names(see(l.slice(0, 4), e, buy('e')))], ['E', 'E A B C1 D2']); // ยังไม่รู้รายชื่อ หรือซื้อไปแล้ว ห้ามหาย
+  assert.equal(names(see([sign('guest', 5)], guest)), 'Guest');
+  assert.deepEqual([cleanCfg('tour', {}).join, cleanCfg('cash', { max: -4, note: ' a\r\n\n\n\nb ' }).max, cleanCfg('cash', { note: ' a\r\n\n\n\nb ' }).note, cleanCfg('tour', { note: 'x'.repeat(900) }).note.length], [false, 0, 'a\n\nb', 500]);
+});
+
+test('onsite early bird: ชิปแถมนับครั้งเดียวเมื่อซื้อเข้า ย้อนกลับได้ และเงินไม่เปลี่ยน', () => {
+  const log = [op('new', { set: { stack: 1000, birdStack: 200 } }), ...add('a', 'b'), op('bird', { p: 'a' })], see = (...more) => tourTotals(fold('tour', [...log, ...more]));
+  assert.deepEqual([see().chips, see(buy('a'), buy('b')).chips, see(buy('a'), op('bust', { p: 'a' }), buy('a')).chips], [0, 2200, 2200]);
+  assert.deepEqual([see(buy('a')).gross, see(buy('a')).avg, who(see(), 'a').bird, who(see(), 'b').bird], [500, 1200, true, false]);
+  const s = fold('tour', log);
+  assert.deepEqual([canUndo(s, log[3]), canUndo(s, log[1]), who(see(op('undo', { x: log[3].id })), 'a').bird], [true, false, false]);
 });
 
 test('onsite ปิดรับ: รับถึงพักเบรกหลัง level ที่ตั้ง แล้วปิดตอนขึ้น level ถัดไป', () => {

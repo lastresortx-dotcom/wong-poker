@@ -1,7 +1,7 @@
 // หน้าจองาน onsite: รายการงาน จดโต๊ะ cash จดทัวร์ นาฬิกา blind (จอ TV) สรุปเงิน และ log
 import * as cloud from './cloud.js';
 import { SPEEDS } from './engine.js';
-import { buildLevels, fromPreset, cleanCfg, fold, clockAt, cashTotals, tourTotals, lateClosed, canUndo, money, suggestPay, payFor, splitPool, pctOk, ROUNDS, WARNS, MAX_ITM, MAX_ROWS } from './live.js';
+import { buildLevels, fromPreset, cleanCfg, fold, clockAt, cashTotals, tourTotals, roster, lateClosed, canUndo, money, suggestPay, payFor, splitPool, pctOk, ROUNDS, WARNS, MAX_ITM, MAX_ROWS, MAX_NOTE } from './live.js';
 import { prefs, setPref, play, audioOn } from './prefs.js';
 import { tr, locale } from './lang.js';
 
@@ -20,9 +20,10 @@ const DEVICES = { ipad: 'iPad', phone: 'มือถือ', pc: 'คอม' };
 
 export const liveRoute = () => { const m = /^#(live|tv)(?:-([a-z0-9]{16}))?$/.exec(location.hash); return m && { id: m[2] || null, tv: m[1] === 'tv' }; };
 
-export function liveUI({ h, root, openDialog, closeDialog, settings, goHome }) {
+export function liveUI({ h, root, openDialog, closeDialog, settings, goHome, outside }) {
   let id = null, doc = null, pending = [], tab = '', tv = false, side = 'prize', s = null, t = null, trouble = '', gone = false;
   let sending = null, reading = false, readAt = 0, prev = null, ref = {}, flashEnd = 0, toastEnd = 0, wake = null, run = 0;
+  let r = null, signs = null, signAt = 0; // r = รายชื่อรวม, signs = คนที่สมัครผ่านลิงก์ (null = ยังไม่รู้, false = ฐานข้อมูลยังไม่เปิดส่วนนี้)
   const toastBox = h('div', { class: 'toast', role: 'status', hidden: true }), flashBox = h('div', { class: 'flash', role: 'alert', hidden: true }), rang = {};
 
   const btn = (text, onclick, cls = '', more = {}) => h('button', { type: 'button', class: 'btn ' + cls, onclick, ...more }, text);
@@ -50,29 +51,36 @@ export function liveUI({ h, root, openDialog, closeDialog, settings, goHome }) {
   function createForm() {
     let kind = load('poker-live-kind', 'tour');
     const name = h('input', { maxlength: 40, placeholder: tr`เช่น วันเสาร์บ้านต้น` }), error = h('p', { class: 'error', role: 'alert' }), go = h('button', { class: 'btn primary wide' }, tr`เปิดงาน`);
-    const cash = cashFields(cleanCfg('cash')), tour = tourFields(cleanCfg('tour', { seats: 9 })), plan = planFields();
+    const about = aboutFields(cleanCfg('cash', { join: true })), cash = cashFields(cleanCfg('cash')), tour = tourFields(cleanCfg('tour', { seats: 9 })), plan = planFields();
     const boxes = { cash: h('fieldset', { class: 'plain' }, cash.els), tour: h('fieldset', { class: 'plain' }, tour.els, h('h3', {}, tr`ความเร็ว blind`), plan.els, h('p', { class: 'hint' }, tr`Rake, จำนวนคนที่ได้เงิน, % และตาราง blind แก้ได้หลังเปิดงาน`)) };
     const show = k => { kind = k; keep('poker-live-kind', k); for (const x in boxes) boxes[x].hidden = boxes[x].disabled = x !== k; };
     const mode = (k, title, text) => h('label', {}, h('input', { type: 'radio', name: 'live-kind', checked: kind === k, onchange: () => show(k) }), h('span', {}, h('b', {}, title), text));
     show(kind);
     return h('form', { class: 'sheet', onsubmit: async e => {
       e.preventDefault(); error.textContent = ''; go.disabled = true;
-      const set = cleanCfg(kind, { name: name.value, ...(kind === 'cash' ? cash.read() : { ...tour.read(), levels: plan.read() }) });
+      const set = cleanCfg(kind, { name: name.value, ...about.read(), ...(kind === 'cash' ? cash.read() : { ...tour.read(), levels: plan.read() }) });
       try { location.hash = '#live-' + await cloud.newLive(kind, set.name, [op('new', { set })]); } catch (err) { error.textContent = err.code === 'denied' ? tr`ฐานข้อมูลยังไม่ได้เปิดส่วน onsite ผู้ดูแลต้องวางกฎใหม่ใน Firebase ก่อน (ดู FIREBASE.md)` : err.message; }
       go.disabled = false;
     } }, h('h2', {}, tr`เปิดงานใหม่`),
     h('fieldset', { class: 'modes' }, h('legend', { class: 'sr' }, tr`รูปแบบเกม`), mode('cash', 'Cash', tr`จด buy-in ตรวจชิปตอนเลิก`), mode('tour', 'Tournament', tr`นาฬิกา blind จด buy-in คิดรางวัล`)),
-    field(tr`ชื่องาน`, name), boxes.cash, boxes.tour, error, go);
+    field(tr`ชื่องาน`, name), about.els, boxes.cash, boxes.tour, error, go);
   }
 
+  function aboutFields(c) {
+    const note = h('textarea', { rows: 4, maxlength: MAX_NOTE, placeholder: tr`เช่น เริ่ม 19:00 น. บ้านต้น โอนค่าเข้าที่ กสิกร xxx-x-xxxxx-x` }), join = h('input', { type: 'checkbox', role: 'switch', checked: c.join });
+    note.value = c.note;
+    return { els: [field(tr`ประกาศ (เวลา สถานที่ เลขบัญชี)`, note), h('label', { class: 'switch' }, h('span', {}, tr`ให้เพื่อนสมัครเองผ่านลิงก์`), join)], read: () => ({ note: note.value, join: join.checked }) };
+  }
+  const maxField = c => nIn(c.max, 0, 500), maxLabel = () => tr`รับสมัครสูงสุดกี่คน (0 = ไม่จำกัด)`;
+
   function cashFields(c, locked = false) {
-    const b = nIn(c.baht, 1, 1e7, { disabled: locked }), chips = nIn(c.chips, 1, 1e9, { disabled: locked });
-    return { els: [h('div', { class: 'grid' }, field(tr`1 buy-in (บาท)`, b), field(tr`ได้ชิป`, chips)), locked && h('p', { class: 'hint' }, tr`มีคนซื้อชิปไปแล้ว เปลี่ยนเรตไม่ได้ เพราะยอดเก่าจะคิดเงินผิด`)], read: () => ({ baht: +b.value, chips: +chips.value }) };
+    const b = nIn(c.baht, 1, 1e7, { disabled: locked }), chips = nIn(c.chips, 1, 1e9, { disabled: locked }), max = maxField(c);
+    return { els: [h('div', { class: 'grid' }, field(tr`1 buy-in (บาท)`, b), field(tr`ได้ชิป`, chips)), field(maxLabel(), max), locked && h('p', { class: 'hint' }, tr`มีคนซื้อชิปไปแล้ว เปลี่ยนเรตไม่ได้ เพราะยอดเก่าจะคิดเงินผิด`)], read: () => ({ baht: +b.value, chips: +chips.value, max: +max.value }) };
   }
   function tourFields(c) {
-    const buyIn = nIn(c.buyIn, 0, 1e7), stack = nIn(c.stack, 1, 1e9), add = nIn(c.addonCost, 0, 1e7), addStack = nIn(c.addonStack, 1, 1e9), seats = nIn(c.seats, 0, 200), late = nIn(c.lateLv, 0, MAX_ROWS);
-    return { els: [h('div', { class: 'grid' }, field(tr`ค่า buy-in (บาท)`, buyIn), field(tr`ได้ชิป`, stack), field(tr`ค่า add-on (0 = ไม่มี)`, add), field(tr`ชิป add-on`, addStack), field(tr`ที่นั่งทั้งหมด (0 = ไม่จำกัด)`, seats), field(tr`รับสมัครถึงจบ level (0 = ไม่ปิด)`, late))],
-      read: () => ({ buyIn: +buyIn.value, stack: +stack.value, addonCost: +add.value, addonStack: +addStack.value, seats: +seats.value, lateLv: +late.value }) };
+    const buyIn = nIn(c.buyIn, 0, 1e7), stack = nIn(c.stack, 1, 1e9), add = nIn(c.addonCost, 0, 1e7), addStack = nIn(c.addonStack, 1, 1e9), seats = nIn(c.seats, 0, 200), late = nIn(c.lateLv, 0, MAX_ROWS), max = maxField(c), bird = nIn(c.birdStack, 0, 1e9);
+    return { els: [h('div', { class: 'grid' }, field(tr`ค่า buy-in (บาท)`, buyIn), field(tr`ได้ชิป`, stack), field(tr`ค่า add-on (0 = ไม่มี)`, add), field(tr`ชิป add-on`, addStack), field(tr`ที่นั่งทั้งหมด (0 = ไม่จำกัด)`, seats), field(tr`รับสมัครถึงจบ level (0 = ไม่ปิด)`, late), field(maxLabel(), max), field(tr`ชิปแถม early bird (0 = ไม่แถม)`, bird))],
+      read: () => ({ buyIn: +buyIn.value, stack: +stack.value, addonCost: +add.value, addonStack: +addStack.value, seats: +seats.value, lateLv: +late.value, max: +max.value, birdStack: +bird.value }) };
   }
   // ชุดสำเร็จของตาราง blind รวม preset ที่บันทึกไว้จากห้องออนไลน์
   function planFields(onChange = () => {}) {
@@ -91,8 +99,8 @@ export function liveUI({ h, root, openDialog, closeDialog, settings, goHome }) {
 
   const op = (type, more = {}) => ({ id: newId(), at: cloud.now(), by: cloud.me.name, dev: DEVICE, t: type, ...more });
   const logNow = () => { const has = new Set(doc.log.map(o => o.id)); return [...doc.log, ...pending.filter(o => !has.has(o.id))]; };
-  const save = () => { if (mine()) keep(SAVE + id, { doc, pending }); };
-  function compute() { s = fold(doc.kind, logNow()); t = doc.kind === 'cash' ? cashTotals(s) : tourTotals(s); }
+  const save = () => { if (mine()) keep(SAVE + id, { doc, pending, signs: signs || null }); };
+  function compute() { s = fold(doc.kind, logNow()); t = doc.kind === 'cash' ? cashTotals(s) : tourTotals(s); r = roster(s, signs || null); }
   function act(...ops) {
     if (!canEdit() && ops[0].t !== 'done') return;
     pending.push(...ops); save(); compute(); render(); flush();
@@ -129,15 +137,25 @@ export function liveUI({ h, root, openDialog, closeDialog, settings, goHome }) {
     status();
   }
 
+  async function readSigns() {
+    const at = id; signAt = Date.now();
+    try {
+      const l = await cloud.signups(id);
+      if (at !== id || JSON.stringify(l) === JSON.stringify(signs)) return;
+      signs = l; save();
+    } catch (e) { if (at !== id || e.code !== 'denied' || signs !== null) return; signs = false; }
+    compute(); render();
+  }
+
   function open(next, big) {
     if (id === next) { if (tv !== big) { tv = big; render(); } return; }
     close();
     id = next; tv = big; gone = false; trouble = ''; prev = null; run++;
     const saved = load(SAVE + id, null);
-    if (saved?.doc && saved.doc.pid === cloud.me.pid) { ({ doc, pending } = saved); compute(); tab = ''; }
+    if (saved?.doc && saved.doc.pid === cloud.me.pid) { ({ doc, pending } = saved); signs = saved.signs || null; compute(); tab = ''; }
     root.hidden = false; render(); pull(true).then(flush); stayAwake();
   }
-  function close() { id = doc = s = t = null; pending = []; tab = ''; tv = false; ref = {}; root.hidden = toastBox.hidden = flashBox.hidden = true; root.replaceChildren(); wake?.release?.().catch(() => {}); wake = null; if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); }
+  function close() { id = doc = s = t = r = signs = null; signAt = 0; pending = []; tab = ''; tv = false; ref = {}; root.hidden = toastBox.hidden = flashBox.hidden = true; root.replaceChildren(); wake?.release?.().catch(() => {}); wake = null; if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); }
   function leave(message) { close(); history.replaceState(null, '', location.pathname + location.search + '#live'); goHome(message); }
   async function stayAwake() { try { wake = await navigator.wakeLock?.request('screen'); } catch { /* ไม่รองรับก็ข้าม */ } }
   document.addEventListener('visibilitychange', () => { if (id && document.visibilityState === 'visible') { stayAwake(); pull(); flush(); } });
@@ -145,14 +163,14 @@ export function liveUI({ h, root, openDialog, closeDialog, settings, goHome }) {
 
   // ---------- ข้อความของแต่ละรายการใน log ----------
 
-  const CFG = { name: 'ชื่องาน', baht: 'ค่า buy-in', chips: 'ชิปต่อ buy-in', buyIn: 'ค่า buy-in', stack: 'ชิปต่อ buy-in', addonCost: 'ค่า add-on', addonStack: 'ชิป add-on', rakeMode: 'วิธีหัก rake', rakePct: 'Rake %', rakeBaht: 'Rake (บาท)', payMode: 'วิธีแบ่งรางวัล', pct: '% รางวัล', round: 'ปัดเงินรางวัล', warn: 'เตือนก่อน blind ขึ้น', seats: 'จำนวนที่นั่ง', lateLv: 'รับสมัครถึง level', levels: 'ตาราง blind' };
+  const CFG = { name: 'ชื่องาน', note: 'ประกาศ', join: 'สมัครผ่านลิงก์', max: 'รับสูงสุด (คน)', birdStack: 'ชิป early bird', baht: 'ค่า buy-in', chips: 'ชิปต่อ buy-in', buyIn: 'ค่า buy-in', stack: 'ชิปต่อ buy-in', addonCost: 'ค่า add-on', addonStack: 'ชิป add-on', rakeMode: 'วิธีหัก rake', rakePct: 'Rake %', rakeBaht: 'Rake (บาท)', payMode: 'วิธีแบ่งรางวัล', pct: '% รางวัล', round: 'ปัดเงินรางวัล', warn: 'เตือนก่อน blind ขึ้น', seats: 'จำนวนที่นั่ง', lateLv: 'รับสมัครถึง level', levels: 'ตาราง blind' };
   const MODE = { off: 'ไม่หัก', pct: '%', baht: 'จำนวนเงิน', auto: 'ระบบแนะนำ', own: 'ตั้งเอง' };
   function say(o) {
     const n = s.names[o.p] || '?', c = num(o.chips || 0), k = s.nth[o.id];
     switch (o.t) {
       case 'new': return tr`เปิดงาน|log`;
-      case 'cfg': { const a = s.was[o.id] || {}, show = (key, v) => key === 'levels' ? '' : key === 'pct' ? v?.join('/') : key === 'seats' && !v ? tr`ไม่จำกัด` : key === 'lateLv' && !v ? tr`ไม่ปิด` : MODE[v] ? tr(MODE[v]) : typeof v === 'number' ? num(v) : v;
-        return tr`แก้ตั้งค่า: ${Object.keys(o.set).map(key => key === 'levels' ? tr(CFG[key]) : `${tr(CFG[key])} ${show(key, a[key])} → ${show(key, o.set[key])}`).join(', ')}`; }
+      case 'cfg': { const a = s.was[o.id] || {}, show = (key, v) => typeof v === 'boolean' ? (v ? tr`เปิด|สวิตช์` : tr`ปิด|สวิตช์`) : key === 'pct' ? v?.join('/') : (key === 'seats' || key === 'max') && !v ? tr`ไม่จำกัด` : key === 'lateLv' && !v ? tr`ไม่ปิด` : MODE[v] ? tr(MODE[v]) : typeof v === 'number' ? num(v) : v;
+        return tr`แก้ตั้งค่า: ${Object.keys(o.set).map(key => key === 'levels' || key === 'note' ? tr(CFG[key]) : `${tr(CFG[key])} ${show(key, a[key])} → ${show(key, o.set[key])}`).join(', ')}`; }
       case 'add': return tr`เพิ่มผู้เล่น ${o.name}`;
       case 'name': return tr`เปลี่ยนชื่อ ${s.was[o.id]} เป็น ${o.name}`;
       case 'del': return tr`เอา ${n} ออกจากรายชื่อ`;
@@ -164,6 +182,7 @@ export function liveUI({ h, root, openDialog, closeDialog, settings, goHome }) {
       case 'wait': return tr`${n} ต่อคิว`;
       case 'leave': return tr`${n} ออกจากคิว`;
       case 'bust': return tr`${n} ตกรอบ`;
+      case 'bird': return tr`ให้นก early bird กับ ${n}`;
       case 'clk': return o.do === 'go' ? tr`เดินนาฬิกา` : o.do === 'stop' ? tr`หยุดนาฬิกา` : o.do === 'time' ? (o.v > 0 ? tr`เพิ่มเวลา ${o.v / 60000} นาที` : tr`ลดเวลา ${-o.v / 60000} นาที`) : tr`ข้ามไป ${rowName(o.v)}`;
       case 'done': return o.v ? tr`จบงาน|log` : tr`เปิดงานให้แก้ต่อ`;
       case 'undo': return tr`ย้อนกลับ: ${s.byId[o.x] ? say(s.byId[o.x]) : '?'}`;
@@ -228,24 +247,24 @@ export function liveUI({ h, root, openDialog, closeDialog, settings, goHome }) {
   // ---------- ผู้เล่น ----------
 
   function addPlayer() {
-    const input = h('input', { maxlength: 24, autocomplete: 'off', placeholder: tr`ชื่อผู้เล่น` }), error = h('p', { class: 'error', role: 'alert' }), buy = h('input', { type: 'checkbox', role: 'switch', checked: true }), quick = h('div', { class: 'quick' }), count = h('p', { class: 'hint' }), tour = doc.kind === 'tour', way = h('div', { class: 'stackv' });
-    let how = 'buy';
+    const input = h('input', { maxlength: 24, autocomplete: 'off', placeholder: tr`ชื่อผู้เล่น` }), error = h('p', { class: 'error', role: 'alert' }), early = r.n > 0 && !r.list.some(x => x.bought), buy = h('input', { type: 'checkbox', role: 'switch', checked: !early }), quick = h('div', { class: 'quick' }), count = h('p', { class: 'hint' }), tour = doc.kind === 'tour', way = h('div', { class: 'stackv' });
+    let how = 'buy', chose = early ? 'none' : 'buy'; // มีชื่ออยู่แล้วแต่ยังไม่มีใครซื้อ แปลว่ากำลังรวมรายชื่อก่อนวันงาน
     const taken = n => s.players.some(p => p.name.toLowerCase() === n.toLowerCase());
     const add = n => {
       n = n.replace(/\s+/g, ' ').trim(); error.textContent = '';
       if (!n) return;
       if (taken(n)) { error.textContent = tr`มีชื่อ ${n} อยู่แล้ว`; return; }
-      const p = newId();
-      act(op('add', { p, name: n }), ...((tour ? how === 'buy' : buy.checked) ? [buyOp(p)] : how === 'wait' ? [op('wait', { p })] : []));
+      const x = r.list.find(y => !y.id && y.name.toLowerCase() === n.toLowerCase()) || { id: null, name: n }, pre = known(x), p = x.id; // สมัครผ่านลิงก์ไว้แล้วก็ใช้คนเดิม
+      act(...pre, ...((tour ? how === 'buy' : buy.checked) ? [buyOp(p)] : how === 'wait' ? [op('wait', { p })] : []));
       input.value = ''; draw();
     };
     let names = load('poker-live-names', []);
     const draw = () => {
-      count.textContent = tr`ตอนนี้มี ${s.players.length} คน`;
+      count.textContent = tr`ตอนนี้มี ${r.n} คน` + (r.full ? tr` ครบ ${r.max} แล้ว คนต่อไปเป็นสำรองจนกว่าจะซื้อเข้า` : r.max ? tr` รับ ${r.max}` : '');
       if (tour) { // เลือกให้เองหลังเพิ่มทุกคน: ที่เต็มหรือมีคนรออยู่ คนต่อไปเข้าคิว
-        const shut = closed(); how = shut ? 'none' : t.free === 0 || t.queue.length ? 'wait' : 'buy';
-        way.replaceChildren(h('p', { class: 'hint' }, shut ? closedText() : how === 'buy' ? tr`ซื้อ 1 buy-in ${baht(s.cfg.buyIn)} ได้ ${num(s.cfg.stack)} ชิป` : t.free === 0 ? tr`โต๊ะเต็ม ${s.cfg.seats} ที่ คนต่อไปเข้าคิว` : tr`มีคนรอคิวอยู่ คนต่อไปเข้าคิว`),
-          seg(tr`เพิ่มแล้วทำอะไรต่อ`, 'live-how', [['buy', tr`ซื้อเข้าเลย`], ['wait', tr`ต่อคิว|สั้น`], ['none', tr`แค่ใส่ชื่อ`]], how, v => { how = v; }));
+        const shut = closed(); how = shut ? 'none' : t.free === 0 || t.queue.length ? 'wait' : chose;
+        way.replaceChildren(h('p', { class: 'hint' }, shut ? closedText() : how === 'buy' ? tr`ซื้อ 1 buy-in ${baht(s.cfg.buyIn)} ได้ ${num(s.cfg.stack)} ชิป` : how === 'none' ? tr`ใส่ชื่อไว้ก่อน กดซื้อเข้าทีหลังได้` : t.free === 0 ? tr`โต๊ะเต็ม ${s.cfg.seats} ที่ คนต่อไปเข้าคิว` : tr`มีคนรอคิวอยู่ คนต่อไปเข้าคิว`),
+          seg(tr`เพิ่มแล้วทำอะไรต่อ`, 'live-how', [['buy', tr`ซื้อเข้าเลย`], ['wait', tr`ต่อคิว|สั้น`], ['none', tr`แค่ใส่ชื่อ`]], how, v => { how = v; if (v !== 'wait') chose = v; }));
       }
       quick.replaceChildren(...names.filter(n => !taken(n)).map(n => btn(n, () => add(n), 'small')));
     };
@@ -258,16 +277,67 @@ export function liveUI({ h, root, openDialog, closeDialog, settings, goHome }) {
   const duePill = p => !p.cost ? null : p.due > 0
     ? (canEdit() ? btn(tr`ค้าง ${baht(p.due)}`, () => act(op('pay', { p: p.id, baht: p.due })), 'small due', { title: tr`กดเมื่อรับเงินแล้ว` }) : h('span', { class: 'pill due' }, tr`ค้าง ${baht(p.due)}`))
     : h('span', { class: 'pill' }, tr`จ่ายแล้ว`);
-  const nameBtn = (p, sub) => h('button', { type: 'button', class: 'pname', onclick: () => person(p.id) }, h('b', {}, p.name), h('small', {}, sub));
+  const nameBtn = (p, sub) => h('button', { type: 'button', class: 'pname', onclick: () => p.id ? person(p.id) : applicant(p) }, h('b', {}, p.bird && bird(), p.name), h('small', {}, sub));
+  const bird = () => h('span', { class: 'bird', role: 'img', 'aria-label': 'early bird' }, '🐤');
   const addBtn = () => canEdit() && btn(tr`+ เพิ่มผู้เล่น`, addPlayer, 'primary wide');
   const empty = text => h('p', { class: 'hint empty' }, text);
+
+  // ---------- ประกาศและรายชื่อสมัคร ----------
+
+  // ลิงก์กดได้ เลขยาว (เลขบัญชี พร้อมเพย์) แตะแล้วคัดลอกเฉพาะตัวเลข
+  function noteBox() {
+    if (!s.cfg.note) return null;
+    const part = x => /^https?:/.test(x) ? h('a', { href: x, target: '_blank', rel: 'noopener noreferrer' }, x)
+      : x.replace(/\D/g, '').length > 8 && /^[\d -]+$/.test(x) ? h('button', { type: 'button', class: 'copynum', title: tr`แตะเพื่อคัดลอก`, onclick: async () => { const n = x.replace(/\D/g, ''); try { await navigator.clipboard.writeText(n); toast(tr`คัดลอก ${n} แล้ว`); } catch { toast(n); } } }, x) : x;
+    return h('section', { class: 'notice' }, h('h2', {}, tr`ประกาศ`), h('p', {}, s.cfg.note.split(/(https?:\/\/[^\s]+|\d[\d -]{7,}\d)/).map(part)));
+  }
+  // คนที่สมัครไว้แต่ยังไม่อยู่ใน log ต้องใส่ชื่อก่อนถึงจะจดอย่างอื่นได้
+  const known = x => { if (x.id) return []; x.id = newId(); return [op('add', { p: x.id, name: x.name, ...(x.pid && { u: x.pid }) })]; };
+  const flip = x => { const l = s.log.filter(o => o.t === 'bird' && o.p === x.id && !s.dead.has(o.id)); if (l.length) undo(...l); else act(...known(x), op('bird', { p: x.id })); };
+  const signTime = at => new Date(at).toLocaleString(locale(), { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  const signSub = x => x.signed ? tr`สมัคร ${signTime(x.at)}` : mine() ? tr`คุณใส่ชื่อให้` : tr`เจ้าของงานใส่ชื่อให้`;
+  async function busy(b, job) { b.disabled = true; try { await job(); return true; } catch (e) { toast(e.message); b.disabled = false; return false; } }
+  const kick = (x, b) => busy(b, async () => { if (x.signed) { await cloud.unsignLive(id, x.pid); signs = signs.filter(y => y.pid !== x.pid); save(); } if (x.id) act(op('del', { p: x.id })); else { compute(); render(); } closeDialog(); });
+
+  // คนที่เปิดลิงก์มา: สมัคร ดูลำดับ หรือถอนชื่อ
+  function signBox() {
+    if (mine() || s.done || gone || !s.cfg.join || !signs) return null;
+    const x = r.list.find(y => y.pid === cloud.me.pid) || r.list.find(y => y.name.toLowerCase() === cloud.me.name.toLowerCase()), box = (...kids) => h('section', { class: 'signbox' }, kids);
+    if (x?.bought) return null;
+    if (x?.wait) return box(h('b', {}, tr`คุณอยู่ในคิวรอที่นั่ง`));
+    if (x && !x.signed) return box(h('b', {}, tr`คุณมีชื่อแล้ว ลำดับที่ ${x.no}`), h('p', {}, tr`เจ้าของงานใส่ชื่อให้ ถ้ามาไม่ได้ให้บอกเจ้าของงาน`));
+    if (x) return box(h('b', {}, x.spare ? tr`คุณเป็นสำรองลำดับที่ ${x.spare}` : tr`คุณสมัครแล้ว ลำดับที่ ${x.no}`), h('p', {}, x.spare ? tr`มีคนถอนชื่อเมื่อไร ลำดับเลื่อนขึ้นให้เอง` : tr`มาไม่ได้แล้วกดถอนชื่อ คนอื่นจะได้ที่แทน`), btn(tr`ถอนชื่อ`, askLeave, 'small'));
+    if (doc.kind === 'tour' && closed()) return box(h('b', {}, closedText()));
+    const b = btn(r.full ? tr`สมัครเป็นสำรอง` : tr`สมัครเข้างานนี้`, () => busy(b, async () => { await cloud.signLive(id); await readSigns(); }), 'primary wide');
+    return box(r.full && h('p', {}, tr`ครบ ${r.max} คนแล้ว สมัครเป็นสำรองไว้ได้ มีคนถอนเมื่อไรเลื่อนขึ้นให้เอง`), b);
+  }
+  function askLeave() {
+    const b = btn(tr`ถอนชื่อ`, () => busy(b, async () => { await cloud.unsignLive(id); await readSigns(); closeDialog(); }), 'wide danger');
+    openDialog(h('h2', {}, tr`ถอนชื่อจากงานนี้ไหม`), h('p', {}, tr`สมัครใหม่ได้ แต่จะไปต่อท้ายคนอื่น`), b);
+  }
+  // ทุกคนที่มีชื่อแต่ยังไม่ได้ซื้อเข้า เรียงตามลำดับที่สมัคร
+  function signList() {
+    const l = r.list.filter(x => !x.bought && !x.wait), edit = canEdit(), ask = edit && s.cfg.join, tour = doc.kind === 'tour';
+    if (!l.length && !ask && !(s.cfg.join && signs && !s.done && !r.n)) return null;
+    return h('section', { class: 'queue' }, h('h2', {}, r.max ? tr`สมัครแล้ว ${r.n}/${r.max} คน` : tr`สมัครแล้ว ${r.n} คน`, h('small', {}, r.spares > 0 && tr` · สำรอง ${r.spares}`, l.length > 0 && l.length < r.n && tr` · ยังไม่ซื้อเข้า ${l.length}`)),
+      ask && (signs === false ? h('p', { class: 'warnbox' }, tr`เพื่อนยังสมัครเองไม่ได้ ผู้ดูแลต้องวางกฎใหม่ใน Firebase ก่อน (ดู FIREBASE.md) ระหว่างนี้เพิ่มชื่อเองได้`) : btn(tr`ส่งลิงก์สมัคร`, share, 'wide')),
+      rows(l.filter(x => !x.spare)), r.spares > 0 && h('h3', {}, tr`สำรอง`), rows(l.filter(x => x.spare)), !l.length && empty(tr`ยังไม่มีคนสมัคร`));
+    function rows(list) { return list.length > 0 && h('ol', { class: 'people' }, list.map(x => h('li', {}, nameBtn(x, `${x.spare || x.no}. ${signSub(x)}`),
+        edit && h('div', { class: 'acts end' }, tour && btn('🐤', () => flip(x), 'small birdbtn', { 'aria-pressed': String(x.bird), 'aria-label': tr`นก early bird ให้ ${x.name}`, title: 'Early bird' }), btn('+ Buy', () => buyIn(x), 'small'))))); }
+  }
+  // แตะชื่อคนที่สมัครผ่านลิงก์และยังไม่ได้จดอะไร
+  function applicant(x) {
+    const drop = canEdit() && btn(tr`เอาชื่อออก`, () => kick(x, drop), 'wide danger');
+    openDialog(h('h2', {}, x.name), h('p', {}, tr`สมัครผ่านลิงก์ ${signTime(x.at)}`), canEdit() && h('div', { class: 'stackv' }, btn(tr`ซื้อเข้า`, () => { closeDialog(); buyIn(x); }, 'primary wide'), doc.kind === 'tour' && btn(tr`ให้นก early bird`, () => { closeDialog(); flip(x); }, 'wide'), drop));
+  }
 
   function cashWho() {
     const row = p => h('li', { class: p.left ? 'left' : '' }, nameBtn(p, p.buys ? tr`${p.buys} buy · ${baht(p.cost)} · ${num(p.chips)} ชิป` : tr`ยังไม่ได้ซื้อ`), p.left ? h('span', { class: 'pill ' + (p.net < 0 ? 'bad' : 'good') }, signed(p.net)) : duePill(p),
       h('div', { class: 'acts' }, p.left && h('small', {}, tr`คืน ${num(p.out)} ชิป = ${baht(p.back)}`), canEdit() && btn(p.left ? tr`ซื้อใหม่` : '+ Buy', () => act(buyOp(p.id)), 'small'), canEdit() && p.playing && btn('Cash out', () => cashOut(p.id), 'small')));
-    return [stats([[tr`เงินซื้อรวม`, baht(t.soldBaht)], [tr`ชิปที่ขายไป`, num(t.sold)], [tr`ควรอยู่บนโต๊ะ`, num(t.left), tr`ชิป|หน่วย`]]),
-      h('p', { class: 'hint' }, tr`1 buy-in ${baht(s.cfg.baht)} ได้ ${num(s.cfg.chips)} ชิป`), addBtn(),
-      t.players.length ? h('ul', { class: 'people' }, [...t.players].sort((a, b) => a.left - b.left).map(row)) : empty(tr`ยังไม่มีผู้เล่น`)];
+    const inn = t.players.filter(p => p.buys);
+    return [noteBox(), signBox(), stats([[tr`เงินซื้อรวม`, baht(t.soldBaht)], [tr`ชิปที่ขายไป`, num(t.sold)], [tr`ควรอยู่บนโต๊ะ`, num(t.left), tr`ชิป|หน่วย`]]),
+      h('p', { class: 'hint' }, tr`1 buy-in ${baht(s.cfg.baht)} ได้ ${num(s.cfg.chips)} ชิป`), addBtn(), signList(),
+      inn.length ? h('ul', { class: 'people' }, inn.sort((a, b) => a.left - b.left).map(row)) : !r.n && !s.cfg.join && empty(tr`ยังไม่มีผู้เล่น`)].filter(Boolean);
   }
 
   // ---------- คิวของทัวร์ ----------
@@ -275,30 +345,30 @@ export function liveUI({ h, root, openDialog, closeDialog, settings, goHome }) {
   const closed = () => lateClosed(s, cloud.now());
   const closedText = () => tr`ปิดรับแล้ว งานนี้รับถึงจบ level ${s.cfg.lateLv}`;
   // ซื้อเข้า: ถามก่อนถ้าปิดรับแล้วหรือที่นั่งเต็ม คนที่นั่งอยู่แล้วซื้อเพิ่มไม่กินที่
-  function buyIn(pid) {
-    const p = t.players.find(x => x.id === pid), go = () => act(buyOp(pid)), shut = closed();
-    if (!shut && (p.alive || t.free !== 0)) return go();
+  function buyIn(p) {
+    const go = () => act(...known(p), buyOp(p.id)), shut = doc.kind === 'tour' && closed();
+    if (doc.kind === 'cash' || !shut && (p.alive || t.free !== 0)) return go();
     openDialog(h('h2', {}, shut ? tr`ปิดรับแล้ว` : tr`โต๊ะเต็ม ${s.cfg.seats} ที่`), h('p', {}, shut ? tr`งานนี้รับถึงจบ level ${s.cfg.lateLv} ถ้าตกลงกันแล้วหรือลืมจด ให้ ${p.name} ซื้อได้` : tr`ให้ ${p.name} ต่อคิวไว้ก่อน หรือซื้อเข้าเกินจำนวนที่นั่ง`),
-      h('div', { class: 'stackv' }, !shut && !p.wait && btn(tr`ต่อคิว`, () => { closeDialog(); act(op('wait', { p: pid })); }, 'primary wide'), btn(tr`ซื้อเข้าเลย`, () => { closeDialog(); go(); }, 'wide')));
+      h('div', { class: 'stackv' }, !shut && !p.wait && btn(tr`ต่อคิว`, () => { closeDialog(); act(...known(p), op('wait', { p: p.id })); }, 'primary wide'), btn(tr`ซื้อเข้าเลย`, () => { closeDialog(); go(); }, 'wide')));
   }
   function queueBox() {
     const q = t.queue, shut = closed(), head = q[0], open = !shut && t.free !== 0;
     if (!q.length) return null;
     return h('section', { class: 'queue' }, h('h2', {}, tr`รอคิว ${q.length} คน`), shut && h('p', { class: 'hint' }, closedText()),
-      canEdit() && open && h('div', { class: 'callup' }, h('p', {}, h('b', {}, t.free ? tr`ว่าง ${t.free} ที่` : tr`คนต่อไป`), t.players.some(p => p.bust) && h('small', {}, tr`ถามคนที่เพิ่งตกรอบก่อน ว่าจะซื้อใหม่ไหม`)), btn(tr`ให้ ${head.name} ซื้อเข้า`, () => buyIn(head.id), 'primary wide')),
+      canEdit() && open && h('div', { class: 'callup' }, h('p', {}, h('b', {}, t.free ? tr`ว่าง ${t.free} ที่` : tr`คนต่อไป`), t.players.some(p => p.bust) && h('small', {}, tr`ถามคนที่เพิ่งตกรอบก่อน ว่าจะซื้อใหม่ไหม`)), btn(tr`ให้ ${head.name} ซื้อเข้า`, () => buyIn(head), 'primary wide')),
       h('ol', { class: 'people' }, q.map((p, i) => h('li', {}, nameBtn(p, tr`คิวที่ ${i + 1} · รอตั้งแต่ ${new Date(p.waitAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`),
-        canEdit() && h('div', { class: 'acts end' }, open && i > 0 && btn(tr`ซื้อเข้า`, () => buyIn(p.id), 'small'), btn(tr`ออกจากคิว|สั้น`, () => act(op('leave', { p: p.id })), 'small'))))));
+        canEdit() && h('div', { class: 'acts end' }, open && i > 0 && btn(tr`ซื้อเข้า`, () => buyIn(p), 'small'), btn(tr`ออกจากคิว|สั้น`, () => act(op('leave', { p: p.id })), 'small'))))));
   }
 
   function tourWho() {
     ref.closed = closed();
     const row = p => h('li', { class: p.bust ? 'left' : '' }, nameBtn(p, p.buys ? tr`${p.buys} buy · ${baht(p.cost)}` + (p.addons ? ' · add-on' : '') : tr`ยังไม่ได้ซื้อ`), p.bust || p.place ? h('span', { class: 'pill' + (p.prize ? ' good' : '') }, tr`ที่ ${p.place}|อันดับ`, p.prize ? ' · ' + baht(p.prize) : '') : duePill(p),
-      canEdit() && h('div', { class: 'acts' }, p.bust > 0 && p.due > 0 && duePill(p), p.wait ? h('small', {}, tr`รอคิวที่ ${t.queue.indexOf(p) + 1}`) : btn(p.bust ? tr`ซื้อใหม่` : '+ Buy', () => buyIn(p.id), 'small'), !p.alive && !p.wait && !ref.closed && (t.free === 0 || t.queue.length > 0) && btn(tr`ต่อคิว|สั้น`, () => act(op('wait', { p: p.id })), 'small'), s.cfg.addonCost > 0 && p.alive && btn('+ Add-on', () => act(op('addon', { p: p.id, baht: s.cfg.addonCost, chips: s.cfg.addonStack })), 'small'), p.alive && !t.over && btn(tr`ตกรอบ`, () => act(op('bust', { p: p.id })), 'small')));
-    const order = t.players.filter(p => p.buys || !p.wait).sort((a, b) => (a.place || 0) - (b.place || 0));
+      canEdit() && h('div', { class: 'acts' }, p.bust > 0 && p.due > 0 && duePill(p), p.wait ? h('small', {}, tr`รอคิวที่ ${t.queue.indexOf(p) + 1}`) : btn(p.bust ? tr`ซื้อใหม่` : '+ Buy', () => buyIn(p), 'small'), !p.alive && !p.wait && !ref.closed && (t.free === 0 || t.queue.length > 0) && btn(tr`ต่อคิว|สั้น`, () => act(op('wait', { p: p.id })), 'small'), s.cfg.addonCost > 0 && p.alive && btn('+ Add-on', () => act(op('addon', { p: p.id, baht: s.cfg.addonCost, chips: s.cfg.addonStack })), 'small'), p.alive && !t.over && btn(tr`ตกรอบ`, () => act(op('bust', { p: p.id })), 'small')));
+    const order = t.players.filter(p => p.buys).sort((a, b) => (a.place || 0) - (b.place || 0));
     ref.mini = h('button', { type: 'button', class: 'mini-clock', onclick: () => { tab = 'clock'; render(); } });
-    return [ref.mini, stats([[tr`เหลือ`, `${t.alive}/${t.n}`, tr`คน|หน่วย`], ['Buy-in', num(t.buys), t.addons ? `+${t.addons} add-on` : ''], [tr`กองรางวัล`, baht(t.pool)]]),
-      h('p', { class: 'hint' }, [tr`1 buy-in ${baht(s.cfg.buyIn)} ได้ ${num(s.cfg.stack)} ชิป`, s.cfg.seats > 0 && tr`${s.cfg.seats} ที่นั่ง`, s.cfg.lateLv > 0 && (ref.closed ? tr`ปิดรับแล้ว` : tr`รับถึงจบ level ${s.cfg.lateLv}`)].filter(Boolean).join(' · ')), addBtn(), queueBox(), t.over && h('p', { class: 'champ' }, tr`แชมป์: ${t.players.find(p => p.place === 1).name}`),
-      t.players.length ? h('ul', { class: 'people' }, order.map(row)) : !t.queue.length && empty(tr`ยังไม่มีผู้เล่น`)];
+    return [noteBox(), signBox(), ref.mini, stats([[tr`เหลือ`, `${t.alive}/${t.n}`, tr`คน|หน่วย`], ['Buy-in', num(t.buys), t.addons ? `+${t.addons} add-on` : ''], [tr`กองรางวัล`, baht(t.pool)]]),
+      h('p', { class: 'hint' }, [tr`1 buy-in ${baht(s.cfg.buyIn)} ได้ ${num(s.cfg.stack)} ชิป`, s.cfg.seats > 0 && tr`${s.cfg.seats} ที่นั่ง`, s.cfg.lateLv > 0 && (ref.closed ? tr`ปิดรับแล้ว` : tr`รับถึงจบ level ${s.cfg.lateLv}`), s.cfg.birdStack > 0 && tr`early bird แถม ${num(s.cfg.birdStack)} ชิป`].filter(Boolean).join(' · ')), addBtn(), queueBox(), signList(), t.over && h('p', { class: 'champ' }, tr`แชมป์: ${t.players.find(p => p.place === 1).name}`),
+      order.length ? h('ul', { class: 'people' }, order.map(row)) : !r.n && !s.cfg.join && empty(tr`ยังไม่มีผู้เล่น`)].filter(Boolean);
   }
 
   function cashOut(pid) {
@@ -316,9 +386,10 @@ export function liveUI({ h, root, openDialog, closeDialog, settings, goHome }) {
     if (!p) return closeDialog();
     const again = () => person(pid), cash = doc.kind === 'cash', edit = canEdit(), log = logNow().filter(o => o.p === pid || (o.t === 'undo' && s.byId[o.x]?.p === pid)).reverse();
     const amount = nIn('', 1, 1e7, { placeholder: String(cash ? s.cfg.baht : s.cfg.buyIn) }), hint = h('p', { class: 'hint' }), get = () => Math.round((+amount.value || 0) * s.cfg.chips / s.cfg.baht);
+    const drop = !p.buys && !p.paid && !p.out && btn(tr`เอาออกจากรายชื่อ`, () => kick(r.list.find(x => x.id === pid) || { id: pid }, drop), 'wide danger');
     const name = h('input', { maxlength: 24, value: p.name, required: true, 'aria-label': tr`ชื่อผู้เล่น` }), error = h('p', { class: 'error', role: 'alert' });
     if (cash) { const draw = () => { hint.textContent = amount.value ? tr`ได้ ${num(get())} ชิป` : tr`ซื้อไม่เต็ม buy-in ใส่จำนวนเงินเองได้`; }; amount.addEventListener('input', draw); draw(); }
-    openDialog(h('h2', {}, p.name),
+    openDialog(h('h2', {}, p.bird && bird(), p.name),
       h('ul', { class: 'sumlist' }, h('li', {}, tr`ซื้อ|รวม`, h('b', {}, `${p.buys} buy · ${baht(p.cost)}`)), cash && p.out > 0 && h('li', {}, tr`คืนชิป`, h('b', {}, baht(p.back))), !cash && p.prize > 0 && h('li', {}, tr`รางวัล`, h('b', {}, baht(p.prize))),
         h('li', {}, tr`จ่ายแล้ว`, h('b', {}, baht(p.paid))), h('li', {}, settleWord(p.settle), h('b', {}, baht(Math.abs(p.settle))))),
       edit && h('div', { class: 'stackv' }, p.due > 0 && btn(tr`รับเงินแล้ว ${baht(p.due)}`, () => { act(op('pay', { p: pid, baht: p.due })); again(); }, 'primary wide'),
@@ -328,7 +399,7 @@ export function liveUI({ h, root, openDialog, closeDialog, settings, goHome }) {
           if (s.players.some(x => x.id !== pid && x.name.toLowerCase() === n.toLowerCase())) { error.textContent = tr`มีชื่อ ${n} อยู่แล้ว`; return; }
           if (n && n !== p.name) act(op('name', { p: pid, name: n })); again();
         } }, field(tr`ชื่อผู้เล่น`, name), h('button', { class: 'btn' }, tr`เปลี่ยนชื่อ`)), error,
-        !p.buys && !p.paid && !p.out && btn(tr`เอาออกจากรายชื่อ`, () => { act(op('del', { p: pid })); closeDialog(); }, 'wide danger')),
+        !cash && btn(p.bird ? tr`เอานก early bird ออก` : tr`ให้นก early bird`, () => { flip(p); again(); }, 'wide'), drop),
       h('h3', {}, tr`ประวัติ`), h('ul', { class: 'llog' }, log.map(o => logRow(o, again))));
   }
   const settleWord = n => n < 0 ? tr`ต้องจ่าย` : n > 0 ? tr`รับจริง` : tr`ไม่มียอดค้าง`;
@@ -442,7 +513,7 @@ export function liveUI({ h, root, openDialog, closeDialog, settings, goHome }) {
     const line = q.length > 0 && h('section', { class: 'tvq' }, h('h2', {}, tr`รอคิว ${q.length} คน`), h('ol', {}, q.map((p, i) => h('li', {}, `${i + 1}. ${p.name}`))), s.cfg.lateLv > 0 && h('small', {}, tr`รับถึงจบ level ${s.cfg.lateLv}`));
     const lost = t.players.filter(p => p.bust && !p.prize).sort((a, b) => a.place - b.place).slice(0, 8);
     const prize = () => [h('h2', {}, tr`กองรางวัล ${baht(t.pool)}`), h('ol', { class: 'prizes' }, t.prizes.map((x, i) => h('li', {}, h('span', {}, tr`ที่ ${i + 1}|อันดับ`), h('b', {}, t.players.find(p => p.place === i + 1)?.name || ''), h('strong', {}, baht(x))))), lost.length > 0 && t.prizes.length < 8 && h('h2', {}, tr`ตกรอบล่าสุด`), lost.length > 0 && t.prizes.length < 8 && h('ul', { class: 'tvwho one fade' }, lost.map(p => h('li', {}, h('b', {}, p.name), h('small', {}, tr`ที่ ${p.place}|อันดับ`))))].filter(Boolean);
-    const who = () => [h('h2', {}, tr`เหลือ ${t.alive} คน`), h('ul', { class: 'tvwho' }, [...t.players].filter(p => p.buys).sort((a, b) => (a.bust ? 1 : 0) - (b.bust ? 1 : 0) || (a.place || 0) - (b.place || 0)).map(p => h('li', { class: p.bust ? 'left' : '' }, h('b', {}, p.name), h('small', {}, p.place ? tr`ที่ ${p.place}|อันดับ` : `${p.buys} buy`))))];
+    const who = () => [h('h2', {}, tr`เหลือ ${t.alive} คน`), h('ul', { class: 'tvwho' }, [...t.players].filter(p => p.buys).sort((a, b) => (a.bust ? 1 : 0) - (b.bust ? 1 : 0) || (a.place || 0) - (b.place || 0)).map(p => h('li', { class: p.bust ? 'left' : '' }, h('b', {}, p.bird && bird(), p.name), h('small', {}, p.place ? tr`ที่ ${p.place}|อันดับ` : `${p.buys} buy`))))];
     ref.sound = btn(tr`แตะเพื่อเปิดเสียง`, () => { setPref('sound', true); setPref('sBlind', true); setTimeout(() => play('blindup'), 80); }, 'small primary');
     return h('div', { class: 'tvgrid' }, h('header', {}, h('h1', {}, s.cfg.name || 'The Final Table', ' ', h('i', { class: 'neon' }, 'LIVE!')), h('div', { class: 'acts' }, ref.sound, document.fullscreenEnabled && !document.fullscreenElement && btn(tr`เต็มจอ`, () => document.documentElement.requestFullscreen().catch(() => {}), 'small'), btn(tr`ออกจากจอ TV`, () => goTv(false), 'small'))),
       h('aside', { class: 'left' }, h('h2', {}, tr`ตาราง blind`), h('div', { class: 'fade' }, structTable(Math.max(0, c.i - 1), short))), clockMain(),
@@ -484,6 +555,8 @@ export function liveUI({ h, root, openDialog, closeDialog, settings, goHome }) {
     tick();
     const wait = tv ? 5000 : mine() ? 15000 : 30000;
     if (document.visibilityState === 'visible' && Date.now() - readAt > wait && !gone) { pull(); if (pending.length) flush(); }
+    // รายชื่อสมัคร: คนเปิดงานเห็นคนใหม่ใน 1 นาที คนอื่น 2 นาที เริ่มเล่นแล้วคนอื่นไม่ต้องอ่านซ้ำ
+    if (doc && s.cfg.join && !s.done && !tv && !gone && (!signAt || document.visibilityState === 'visible' && Date.now() - signAt > (signs === false ? 3e5 : mine() ? 6e4 : s.clock?.begun ? Infinity : 12e4))) readSigns();
   }, 200);
 
   // แก้ตาราง: level ที่ผ่านแล้วและที่กำลังเล่นแก้ไม่ได้
@@ -519,13 +592,13 @@ export function liveUI({ h, root, openDialog, closeDialog, settings, goHome }) {
   }
 
   function editMain() {
-    const cash = doc.kind === 'cash', name = h('input', { maxlength: 40, value: s.cfg.name }), f = cash ? cashFields(s.cfg, s.players.some(p => p.chips)) : tourFields(s.cfg);
-    openDialog(h('h2', {}, tr`ตั้งค่างาน`), h('form', { class: 'stackv', onsubmit: e => { e.preventDefault(); saveCfg(cleanCfg(doc.kind, { ...s.cfg, ...f.read(), name: name.value })); closeDialog(); } }, field(tr`ชื่องาน`, name), f.els.filter(Boolean),
+    const cash = doc.kind === 'cash', name = h('input', { maxlength: 40, value: s.cfg.name }), about = aboutFields(s.cfg), f = cash ? cashFields(s.cfg, s.players.some(p => p.chips)) : tourFields(s.cfg);
+    openDialog(h('h2', {}, tr`ตั้งค่างาน`), h('form', { class: 'stackv', onsubmit: e => { e.preventDefault(); saveCfg(cleanCfg(doc.kind, { ...s.cfg, ...about.read(), ...f.read(), name: name.value })); closeDialog(); } }, field(tr`ชื่องาน`, name), about.els, f.els.filter(Boolean),
       !cash && h('p', { class: 'hint' }, tr`ราคาใหม่ใช้กับการซื้อครั้งต่อไป รายการที่จดไปแล้วไม่เปลี่ยน`), h('button', { class: 'btn primary wide' }, tr`บันทึก`)));
   }
   function share() {
     const at = location.origin + location.pathname, row = (title, hint, url) => { const input = h('input', { readonly: true, value: url, 'aria-label': title, onfocus: () => input.select() }), b = btn(tr`คัดลอก`, async () => { try { await navigator.clipboard.writeText(url); b.textContent = tr`คัดลอกแล้ว`; } catch { input.select(); } }); return [h('h3', {}, title), h('p', { class: 'hint' }, hint), h('div', { class: 'joinrow' }, input, b)]; };
-    openDialog(h('h2', {}, tr`แชร์ลิงก์`), ...row(tr`ลิงก์ให้เพื่อนดู`, tr`เพื่อนต้องเข้าสู่ระบบก่อน ดูได้อย่างเดียว ข้อมูลอัปเดตเองทุกครึ่งนาที`, at + '#live-' + id), ...(doc.kind === 'tour' ? row(tr`ลิงก์จอ TV / iPad`, tr`เปิดในเครื่องที่ต่อจอ แล้วสั่งนาฬิกาจากมือถือของคนเปิดงานได้ ตามกันภายในราว 5 วินาที`, at + '#tv-' + id) : []));
+    openDialog(h('h2', {}, tr`แชร์ลิงก์`), ...row(s.cfg.join && !s.done ? tr`ลิงก์สมัครและดูงาน` : tr`ลิงก์ให้เพื่อนดู`, s.cfg.join && !s.done ? tr`เพื่อนเข้าสู่ระบบแล้วกดสมัครเองได้ คนที่ไม่มีบัญชีให้คุณเพิ่มชื่อเอง ใช้ลิงก์เดียวกันดูงานตอนแข่ง` : tr`เพื่อนต้องเข้าสู่ระบบก่อน ดูได้อย่างเดียว ข้อมูลอัปเดตเองทุกครึ่งนาที`, `${at}?${outside}=1#live-${id}`), ...(doc.kind === 'tour' ? row(tr`ลิงก์จอ TV / iPad`, tr`เปิดในเครื่องที่ต่อจอ แล้วสั่งนาฬิกาจากมือถือของคนเปิดงานได้ ตามกันภายในราว 5 วินาที`, at + '#tv-' + id) : []));
   }
   function menu() {
     openDialog(h('h2', {}, tr`เมนู`), h('div', { class: 'stackv' }, btn(tr`แชร์ลิงก์`, share, 'wide'), doc.kind === 'tour' && btn(tr`เปิดจอ TV / iPad`, () => { closeDialog(); goTv(true); }, 'wide'),
