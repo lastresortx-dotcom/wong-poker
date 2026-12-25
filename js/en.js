@@ -1193,6 +1193,7 @@ export const EN = {
   '{0} จาก {1} เปิดได้': '{0} is an open from {1}',
   '{0} จาก {1} ยังอ่อนไป': '{0} is too weak to open from {1}',
   'สูตรลัด: outs {0} ใบ คูณ {1} ได้ราว {2}%': 'Shortcut: {0} outs times {1} is about {2}%',
+  'สูตรลัด: outs {0} ใบ (เกิน 9) คูณ {1} บวก {2} ได้ราว {3}%': 'Shortcut: {0} outs (over 9) times {1} plus {2} is about {3}%',
   '{0} ใบ จากที่เหลือ 44 ใบ คือ {1}': (a, b) => `${n(a, 'card')} out of the 44 left is ${b}`,
   'คุณชนะ {0}': 'You win {0}',
   'คุณชนะราว {0}%': 'You win about {0}%',

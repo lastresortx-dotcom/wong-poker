@@ -156,7 +156,7 @@ export function trainUI({ h, card, tiny, openDialog, closeDialog }) {
   const openWhy = () => [done.result !== 'edge' && (done.best === 'play' ? tr`${HANDS[spot.hand]} จาก ${spot.seats[spot.me]} เปิดได้` : tr`${HANDS[spot.hand]} จาก ${spot.seats[spot.me]} ยังอ่อนไป`)];
   function oddsWhy() {
     const { kind, chance, board } = spot, pc = x => (x * 100).toFixed(1) + '%', s = shortcut(spot);
-    const quick = s && tr`สูตรลัด: outs ${s.outs} ใบ คูณ ${s.times} ได้ราว ${s.guess}%`;
+    const quick = s && (s.add ? tr`สูตรลัด: outs ${s.outs} ใบ (เกิน 9) คูณ ${s.times} บวก ${s.add} ได้ราว ${s.guess}%` : tr`สูตรลัด: outs ${s.outs} ใบ คูณ ${s.times} ได้ราว ${s.guess}%`);
     if (kind === 'outs') return [tr`${spot.right} ใบ จากที่เหลือ 44 ใบ คือ ${pc(chance)}`, quick];
     if (kind === 'chance') return [board.length ? tr`คุณชนะ ${pc(chance)}` : tr`คุณชนะราว ${Math.round(chance * 100)}%`, quick];
     return [tr`จ่าย ${num(spot.bet)} ลุ้นกองรวม ${num(spot.pot + 2 * spot.bet)} ต้องชนะอย่างน้อย ${pc(spot.need)}`, tr`มือนี้ชนะ ${pc(chance)}`,

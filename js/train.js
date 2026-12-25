@@ -199,11 +199,13 @@ export function oddsSpot(opts = ODDS, rand = Math.random) {
     return { ...base, chance, pot, bet, need, ev: chance * (pot + 2 * bet) - bet, right: chance > need, choices: null };
   }
 }
-// สูตรลัดที่ใช้คิดในหัว: outs คูณ 2 ถ้าเหลือไพ่ใบเดียว คูณ 4 ถ้าเหลือสองใบ (ใช้ตอนที่ยังตามอยู่)
+// สูตรลัดที่ใช้คิดในหัว (ใช้ตอนที่ยังตามอยู่): เหลือไพ่ใบเดียว outs คูณ 2 เหลือสองใบ outs คูณ 4
+// เหลือสองใบและ outs เกิน 9 คูณ 4 จะสูงเกินจริง ใช้คูณ 3 บวก 9 แทน (13 outs: 48% ของจริงราว 47%)
 export function shortcut({ cards, other, board }) {
   if (board.length < 3 || fastScore([...cards, ...board].map(toInt)) >= fastScore([...other, ...board].map(toInt))) return null;
-  const outs = outsOf(cards, other, board).win.length, times = board.length === 4 ? 2 : 4;
-  return outs && outs * times < 60 ? { outs, times, guess: outs * times } : null;
+  const outs = outsOf(cards, other, board).win.length, many = board.length === 3 && outs > 9;
+  const times = many ? 3 : board.length === 3 ? 4 : 2, add = many ? 9 : 0, guess = outs * times + add;
+  return outs && guess < 60 ? { outs, times, add, guess } : null;
 }
 export function oddsCheck(spot, answer) {
   const right = answer === spot.right;

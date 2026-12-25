@@ -104,8 +104,13 @@ test('ฝึก odds: นับ outs และสูตรลัด', () => {
   // flush draw กับ overcard สองใบ เจอคู่ 9: ดอกโพดำ 9 ใบ + A อีก 3 + K อีก 3
   const spot = { cards: ['As', 'Ks'], other: ['9h', '9d'], board: ['2s', '7s', 'Jd', '4c'] }, { win, tie } = outsOf(spot.cards, spot.other, spot.board);
   assert.equal(win.length, 15); assert.equal(tie.length, 0);
-  assert.deepEqual(shortcut(spot), { outs: 15, times: 2, guess: 30 });
+  assert.deepEqual(shortcut(spot), { outs: 15, times: 2, add: 0, guess: 30 });
   assert.equal(shortcut({ ...spot, cards: spot.other, other: spot.cards }), null); // นำอยู่แล้วไม่ต้องนับ
+  // เหลือสองใบ: ไม่เกิน 9 คูณ 4 เกินนั้นคูณ 3 บวก 9
+  assert.deepEqual(shortcut({ ...spot, board: ['2s', '7s', 'Jd'] }), { outs: 15, times: 3, add: 9, guess: 54 });
+  assert.deepEqual(shortcut({ cards: ['As', '3s'], other: ['Kh', 'Kd'], board: ['2s', '7s', 'Jd'] }), { outs: 12, times: 3, add: 9, guess: 45 });
+  assert.deepEqual(shortcut({ cards: ['5s', '3s'], other: ['Kh', 'Kd'], board: ['Qs', '8s', 'Jd'] }), { outs: 9, times: 4, add: 0, guess: 36 });
+  assert.deepEqual(shortcut({ cards: ['9c', 'Th'], other: ['Ah', 'Ad'], board: ['8s', '7d', '2c'] }), { outs: 8, times: 4, add: 0, guess: 32 });
 });
 
 test('ฝึก: จดผล ติดกัน และจุดที่พลาดบ่อย', () => {
