@@ -6,7 +6,7 @@ const int = (...a) => Math.round(num(...a));
 const sum = (list, f) => list.reduce((a, x) => a + f(x), 0);
 export const money = x => Math.round(x * 100) / 100; // บาท ละเอียดสุดเป็นสตางค์
 
-export const ROUNDS = [1, 10, 20, 50, 100, 500], WARNS = [0, 30, 60, 120, 300], MAX_ROWS = 60, MAX_ITM = 10, MAX_NOTE = 500;
+export const ROUNDS = [1, 10, 20, 50, 100, 500], WARNS = [0, 30, 60, 120, 300], MAX_ROWS = 60, MAX_ITM = 10, MAX_NOTE = 500, MAX_TABLES = 20;
 
 // ---------- ตาราง blind: แถว level = { s, b, a, m } แถวพัก = { r: true, m } (m = นาที) ----------
 
@@ -57,12 +57,12 @@ export function cleanCfg(kind, c = {}) {
   // ประกาศถึงคนสมัคร, สมัครเองผ่านลิงก์ได้ไหม และรับสูงสุดกี่คน (0 = ไม่จำกัด)
   const about = { note: String(c.note ?? '').replace(/\r/g, '').replace(/\n{3,}/g, '\n\n').trim().slice(0, MAX_NOTE), join: !!c.join, max: int(c.max, 0, 500, 0) };
   if (kind === 'cash') return { name, ...about, baht: int(c.baht, 1, 1e7, 500), chips: int(c.chips, 1, 1e9, 1000) };
-  const buyIn = int(c.buyIn, 0, 1e7, 500), stack = int(c.stack, 1, 1e9, 20000);
+  const buyIn = int(c.buyIn, 0, 1e7, 500), stack = int(c.stack, 1, 1e9, 20000), tables = int(c.tables, 0, MAX_TABLES, 0), per = int(c.per, 2, 10, 9);
   return {
     name, ...about, buyIn, stack, addonCost: int(c.addonCost, 0, 1e7, 0), addonStack: int(c.addonStack, 1, 1e9, stack), birdStack: int(c.birdStack, 0, 1e9, 0),
     rakeMode: ['pct', 'baht'].includes(c.rakeMode) ? c.rakeMode : 'off', rakePct: Math.round(num(c.rakePct, 0, 50, 5) * 2) / 2, rakeBaht: int(c.rakeBaht, 0, 1e7, 0),
     payMode: c.payMode === 'own' && pctOk(c.pct) ? 'own' : 'auto', pct: pctOk(c.pct) ? [...c.pct] : PAY[3], round: ROUNDS.includes(c.round) ? c.round : 10,
-    warn: WARNS.includes(c.warn) ? c.warn : 60, seats: int(c.seats, 0, 200, 0), lateLv: int(c.lateLv, 0, MAX_ROWS, 0), levels: cleanLevels(c.levels),
+    warn: WARNS.includes(c.warn) ? c.warn : 60, tables, per, seats: tables ? tables * per : int(c.seats, 0, 200, 0), lateLv: int(c.lateLv, 0, MAX_ROWS, 0), levels: cleanLevels(c.levels),
   };
 }
 
@@ -89,13 +89,15 @@ export const lateClosed = (s, now) => s.cfg.lateLv > 0 && clockAt(s, now).no > s
 
 // ---------- คิดสถานะจาก log ----------
 
-export const UNDO = new Set(['add', 'buy', 'addon', 'pay', 'out', 'rake', 'bust', 'wait', 'leave', 'bird']);
+export const UNDO = new Set(['add', 'buy', 'addon', 'pay', 'out', 'rake', 'bust', 'wait', 'leave', 'bird', 'draw', 'seat']);
 
 export function fold(kind, log) {
   const dead = new Set(), byId = {};
   for (const o of log) { byId[o.id] = o; if (o.t === 'undo') dead.add(o.x); }
-  let cfg = cleanCfg(kind), clock = null, done = false, rake = 0, busts = 0, waits = 0;
+  let cfg = cleanCfg(kind), clock = null, done = false, rake = 0, busts = 0, waits = 0, draw = null;
   const ps = new Map(), names = {}, nth = {}, was = {};
+  // ที่นั่ง = [โต๊ะ, ที่] นอกจำนวนโต๊ะหรือจำนวนที่ต่อโต๊ะตอนนี้ถือว่าไม่มี
+  const inside = v => Array.isArray(v) && v[0] >= 1 && v[0] <= cfg.tables && v[1] >= 1 && v[1] <= cfg.per, holder = v => [...ps.values()].find(q => q.seat && q.seat[0] === v[0] && q.seat[1] === v[1]);
   for (const o of log) {
     if (o.t === 'undo' || (dead.has(o.id) && UNDO.has(o.t))) { if (o.t === 'add') names[o.p] = o.name; continue; }
     const p = ps.get(o.p);
@@ -107,8 +109,10 @@ export function fold(kind, log) {
         else if (clock.i >= next.levels.length) clock = { ...clock, i: next.levels.length - 1 };
       }
       was[o.id] = cfg; cfg = next;
-    } else if (o.t === 'add') { names[o.p] = o.name; if (!p) ps.set(o.p, { id: o.p, name: o.name, u: o.u || null, at: o.at, bird: false, buys: 0, addons: 0, cost: 0, chips: 0, paid: 0, out: 0, left: false, bust: 0, wait: 0, waitAt: 0 }); }
+      for (const q of ps.values()) if (q.seat && !inside(q.seat)) q.seat = null; // ลดโต๊ะหรือลดที่ คนที่หลุดต้องได้ที่ใหม่
+    } else if (o.t === 'add') { names[o.p] = o.name; if (!p) ps.set(o.p, { id: o.p, name: o.name, u: o.u || null, at: o.at, bird: false, pre: false, seat: null, buys: 0, addons: 0, cost: 0, chips: 0, paid: 0, out: 0, left: false, bust: 0, wait: 0, waitAt: 0 }); }
     else if (o.t === 'done') done = !!o.v;
+    else if (o.t === 'draw') { draw = { id: o.id, at: o.at, who: o.who === 'in' ? 'in' : 'all' }; for (const q of ps.values()) q.seat = null; for (const q of ps.values()) { const v = o.v?.[q.id]; if (inside(v) && !holder(v)) q.seat = v; } }
     else if (o.t === 'rake') rake = money(rake + num(o.baht, 0, 1e9, 0));
     else if (o.t === 'clk' && clock) {
       clock = runClock(clock, cfg.levels, o.at);
@@ -122,18 +126,23 @@ export function fold(kind, log) {
     else if (o.t === 'buy' || o.t === 'addon') {
       if (o.t === 'buy') { nth[o.id] = ++p.buys; p.left = false; p.bust = p.wait = 0; } else p.addons++;
       p.cost = money(p.cost + num(o.baht, 0, 1e9, 0)); p.chips += int(o.chips, 0, 1e12, 0);
+      if (o.pre) { p.paid = money(p.paid + num(o.baht, 0, 1e9, 0)); p.pre = p.bird = true; } // โอนมาก่อนวันงาน: จ่ายแล้วและได้ early bird
     } else if (o.t === 'pay') p.paid = money(p.paid + num(o.baht, -1e9, 1e9, 0));
     else if (o.t === 'out') { p.out += int(o.chips, 0, 1e12, 0); p.left = true; }
-    else if (o.t === 'bust') p.bust = ++busts;
-    else if (o.t === 'bird') p.bird = true;
+    else if (o.t === 'bust') { p.bust = ++busts; p.seat = null; }
+    else if (o.t === 'bird') p.bird = o.v !== false;
+    else if (o.t === 'seat') { // ระบบจับให้เอง (auto) ไม่ย้ายคนที่มีที่แล้ว และไม่ไล่คนที่ยังแข่งอยู่
+      const q = inside(o.v) && holder(o.v);
+      if (inside(o.v) && q !== p && !(o.auto && (p.seat || (q && q.buys && !q.bust)))) { if (q) q.seat = null; p.seat = o.v; }
+    }
     else if (o.t === 'wait') { if (!p.wait && (!p.buys || p.bust)) { p.wait = ++waits; p.waitAt = o.at; } }
     else if (o.t === 'leave') { if (p.buys || p.paid) p.wait = 0; else ps.delete(o.p); } // ไม่เคยซื้อก็ไม่ต้องค้างอยู่ในรายชื่อ
   }
-  return { kind, cfg, clock, done, rake, players: [...ps.values()], names, nth, was, dead, byId, log };
+  return { kind, cfg, clock, done, rake, draw, players: [...ps.values()], names, nth, was, dead, byId, log };
 }
 
 // ย้อนรายการนี้ได้ไหม: คนที่มีรายการอื่นอยู่ ต้องย้อนรายการพวกนั้นก่อน
-export const canUndo = (s, o) => UNDO.has(o.t) && !s.dead.has(o.id) && (o.t !== 'leave' || !s.players.some(p => p.id !== o.p && p.name === s.names[o.p])) && (o.t !== 'add' || !s.log.some(x => x.p === o.p && x.id !== o.id && UNDO.has(x.t) && !s.dead.has(x.id)));
+export const canUndo = (s, o) => UNDO.has(o.t) && !o.auto && !s.dead.has(o.id) && (o.t !== 'leave' || !s.players.some(p => p.id !== o.p && p.name === s.names[o.p])) && (o.t !== 'add' || !s.log.some(x => x.p === o.p && x.id !== o.id && x.t !== 'seat' && UNDO.has(x.t) && !s.dead.has(x.id)));
 
 // ---------- รายชื่อสมัคร ----------
 
@@ -145,12 +154,54 @@ export function roster(s, signs) {
     const x = match(p);
     if (x) rest.delete(x.pid);
     else if (p.u && signs && !p.buys && !p.wait) continue; // สมัครเองแล้วถอนชื่อไป
-    all.push({ id: p.id, pid: x?.pid || p.u, name: p.name, at: x?.at ?? p.at, bird: p.bird, signed: !!x, bought: p.buys > 0, wait: p.wait > 0 });
+    all.push({ id: p.id, pid: x?.pid || p.u, name: p.name, at: x?.at ?? p.at, bird: p.bird, signed: !!x, bought: p.buys > 0, pre: p.pre, wait: p.wait > 0, bust: p.bust > 0, seat: p.seat });
   }
-  for (const x of rest.values()) all.push({ id: null, pid: x.pid, name: x.name, at: x.at, bird: false, signed: true, bought: false, wait: false });
+  for (const x of rest.values()) all.push({ id: null, pid: x.pid, name: x.name, at: x.at, bird: false, signed: true, bought: false, pre: false, wait: false, bust: false, seat: null });
   all.sort((a, b) => b.bought - a.bought || a.at - b.at);
   const max = s.cfg.max, n = all.length;
   return { list: all.map((x, i) => ({ ...x, no: i + 1, spare: max && i >= max && !x.bought ? i - max + 1 : 0 })), n, max, full: max > 0 && n >= max, spares: max ? Math.max(0, n - max) : 0 };
+}
+
+// ---------- โต๊ะและที่นั่ง ----------
+
+const mix = (a, rnd) => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+const upto = n => Array.from({ length: n }, (_, i) => i + 1);
+// ใครควรมีที่นั่ง: คนที่ยังแข่งอยู่ และ (ถ้าสุ่มให้ทุกคนที่สมัคร) คนที่ยังไม่จ่ายแต่ไม่ใช่สำรอง
+export const canSit = (x, who) => !x.bust && !x.wait && (x.bought || (!x.spare && who !== 'in'));
+
+// ผังตอนนี้: ใครนั่งไหน และใครยังไม่มีที่ คนที่ถอนชื่อหรือตกรอบไม่อยู่ใน r แล้ว ที่จึงว่างเอง
+export function seating(s, r) {
+  if (!s.draw || !s.cfg.tables) return null;
+  const tables = upto(s.cfg.tables).map(no => ({ no, n: 0, birds: 0, seats: Array(s.cfg.per).fill(null) })), need = [];
+  for (const x of r.list) {
+    if (!canSit(x, s.draw.who)) continue;
+    if (!x.seat) { need.push(x); continue; }
+    const t = tables[x.seat[0] - 1];
+    t.seats[x.seat[1] - 1] = x; t.n++; if (x.bird) t.birds++;
+  }
+  return { tables, need, who: s.draw.who };
+}
+
+// สุ่มใหม่ทั้งหมด: แต่ละโต๊ะต่างกันไม่เกิน 1 คน คนเกินที่ คนที่ซื้อแล้วได้ก่อน
+export function drawSeats(list, tables, per, rnd = Math.random) {
+  const sit = mix([...list].sort((a, b) => b.bought - a.bought).slice(0, tables * per), rnd), order = mix(upto(tables), rnd), free = order.map(() => mix(upto(per), rnd));
+  return Object.fromEntries(sit.map((x, i) => [x.id, [order[i % tables], free[i % tables].pop()]]));
+}
+
+// คนที่ยังไม่มีที่: สุ่มที่ว่างในโต๊ะที่คนน้อยสุด ที่เต็มแล้วคนที่ซื้อเข้าได้ที่ของคนที่ยังไม่จ่าย (คนสมัครหลังสุดก่อน)
+export function lateSeats(m, rnd = Math.random) {
+  const tables = m.tables.map(t => ({ no: t.no, seats: [...t.seats] })), out = [], n = t => t.seats.filter(Boolean).length;
+  for (const x of [...m.need].sort((a, b) => b.bought - a.bought)) {
+    let t = mix(tables.filter(y => n(y) < y.seats.length), rnd).sort((a, b) => n(a) - n(b))[0], i;
+    if (t) i = mix(t.seats.map((y, k) => y ? -1 : k).filter(k => k >= 0), rnd)[0];
+    else {
+      const last = x.bought && tables.flatMap(y => y.seats).filter(y => y && !y.bought).sort((a, b) => b.no - a.no)[0];
+      if (!last) continue;
+      t = tables.find(y => y.seats.includes(last)); i = t.seats.indexOf(last);
+    }
+    t.seats[i] = x; out.push({ x, v: [t.no, i + 1] });
+  }
+  return out;
 }
 
 // cash: เงินที่แต่ละคนต้องจ่ายหรือรับ และชิปขาดเกิน

@@ -1,7 +1,7 @@
 // งาน onsite: ยอดเงิน ชิปขาดเกิน รางวัล นาฬิกา และการย้อนรายการ
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fold, clockAt, cashTotals, tourTotals, roster, lateClosed, canUndo, cleanCfg, splitPool, suggestPay, payFor, pctOk, buildLevels, cleanLevels, fromPreset, MAX_ITM } from '../js/live.js';
+import { fold, clockAt, cashTotals, tourTotals, roster, lateClosed, canUndo, cleanCfg, splitPool, suggestPay, payFor, pctOk, seating, drawSeats, lateSeats, buildLevels, cleanLevels, fromPreset, MAX_ITM } from '../js/live.js';
 
 let n = 0;
 const op = (t, more = {}, at = 0) => ({ id: 'o' + ++n, at, by: 'A', dev: 'pc', t, ...more });
@@ -97,6 +97,57 @@ test('onsite early bird: ชิปแถมนับครั้งเดีย�
   assert.deepEqual([see(buy('a')).gross, see(buy('a')).avg, who(see(), 'a').bird, who(see(), 'b').bird], [500, 1200, true, false]);
   const s = fold('tour', log);
   assert.deepEqual([canUndo(s, log[3]), canUndo(s, log[1]), who(see(op('undo', { x: log[3].id })), 'a').bird], [true, false, false]);
+});
+
+test('onsite โอนก่อนได้ early bird: จ่ายครบ ได้ที่แน่นอน ชิปแถมครั้งเดียว ซื้อหน้างานไม่ได้ และเอานกออกได้', () => {
+  const log = [op('new', { set: { stack: 1000, birdStack: 200, max: 1 } }), ...add('a', 'b')], pre = op('buy', { p: 'b', baht: 500, chips: 1000, pre: true }), see = (...more) => { const s = fold('tour', [...log, ...more]); return { s, t: tourTotals(s), r: roster(s, null) }; };
+  const x = see(pre, buy('a')), b = who(x.t, 'b'), a = who(x.t, 'a');
+  assert.deepEqual([b.paid, b.due, b.bird, b.pre, a.due, a.bird, a.pre, x.t.chips, x.t.pool], [500, 0, true, true, 500, false, false, 2200, 1000]);
+  assert.deepEqual(see(pre).r.list.map(p => [p.id, p.spare]), [['b', 0], ['a', 1]]); // คนโอนแล้วได้ที่ก่อนคนที่ยังไม่จ่าย
+  assert.deepEqual([who(see(pre, op('undo', { x: pre.id })).t, 'b')].map(p => [p.paid, p.buys, p.bird]), [[0, 0, false]]);
+  const off = op('bird', { p: 'b', v: false });
+  assert.deepEqual([who(see(pre, off).t, 'b').bird, who(see(pre, off).t, 'b').paid, who(see(pre, off, op('bird', { p: 'b', v: true })).t, 'b').bird], [false, 500, true]);
+});
+
+test('onsite สุ่มที่นั่ง: โต๊ะต่างกันไม่เกิน 1 ไม่ซ้ำที่ ไม่เกินจำนวน และเกินที่คนซื้อแล้วได้ก่อน', () => {
+  for (let i = 1; i <= 40; i++) for (const [tables, per] of [[1, 9], [2, 9], [3, 8], [4, 10]]) {
+    const v = Object.values(drawSeats(Array.from({ length: i }, (_, k) => ({ id: 'p' + k, bought: k % 3 === 0 })), tables, per)), size = Array(tables).fill(0);
+    for (const [t, k] of v) { size[t - 1]++; assert.ok(t >= 1 && t <= tables && k >= 1 && k <= per); }
+    assert.deepEqual([v.length, new Set(v.map(String)).size, Math.max(...size) - Math.min(...size) <= 1], [Math.min(i, tables * per), v.length, true]);
+  }
+  const l = Array.from({ length: 12 }, (_, k) => ({ id: 'p' + k, bought: k > 5 })), got = drawSeats(l, 1, 9);
+  assert.ok(l.slice(6).every(x => got[x.id]));
+  const seen = new Set(); for (let i = 0; i < 300; i++) seen.add(String(drawSeats([{ id: 'a' }], 2, 5).a)); assert.equal(seen.size, 10); // ทุกที่มีโอกาสโดน
+});
+
+test('onsite ที่นั่ง: คนมาทีหลังได้ที่เอง ตกรอบแล้วที่ว่าง ลดโต๊ะแล้วได้ที่ใหม่ คนถอนชื่อไม่ค้างที่', () => {
+  const sign = (name, at) => ({ pid: 'u' + name, name, at }), map = m => m.tables.map(t => t.seats.map(x => x?.name || '-').join('')).join(' ');
+  const see = (signs, ...ops) => { const s = fold('tour', ops), r = roster(s, signs); return { s, r, m: seating(s, r) }; };
+  const set = { tables: 2, per: 3 }, start = [op('new', { set }), ...add('A', 'B', 'C'), buy('A'), buy('B')], draw = op('draw', { who: 'all', v: { A: [1, 1], B: [2, 2], C: [1, 3], x: [9, 9] } });
+  assert.deepEqual([see(null, ...start).m, see(null, ...start).s.cfg.seats, map(see(null, ...start, draw).m)], [null, 6, 'A-C -B-']);
+  const late = see([sign('D', 9)], ...start, draw), [got] = lateSeats(late.m);
+  assert.deepEqual([late.m.need.map(x => x.name), got.v[0], [1, 3].includes(got.v[1])], [['D'], 2, true]); // โต๊ะที่คนน้อยกว่า และไม่ทับใคร
+  assert.equal(map(see(null, ...start, op('draw', { who: 'in', v: { A: [1, 1], B: [2, 2], C: [1, 3] } })).m), 'A-- -B-'); // สุ่มเฉพาะคนที่ซื้อแล้ว
+  const out = op('bust', { p: 'A' });
+  assert.equal(map(see(null, ...start, draw, out).m), '--C -B-');
+  assert.equal(map(see(null, ...start, draw, out, op('undo', { x: out.id })).m), 'A-C -B-');
+  assert.deepEqual(see(null, ...start, draw, out, buy('A')).m.need.map(x => x.name), ['A']); // ซื้อใหม่ต้องได้ที่ใหม่
+  const one = see(null, ...start, draw, op('cfg', { set: { tables: 1 } }));
+  assert.deepEqual([map(one.m), one.m.need.map(x => x.name), lateSeats(one.m)[0].v], ['A-C', ['B'], [1, 2]]);
+  const u = op('add', { p: 'W', name: 'W', u: 'uW' }), w = [...start, u, draw, op('seat', { p: 'W', v: [2, 1], auto: true })];
+  assert.deepEqual([map(see([sign('W', 1)], ...w).m), map(see([], ...w).m), map(see([], ...w, op('seat', { p: 'C', v: [2, 1], auto: false })).m)], ['A-C WB-', 'A-C -B-', 'A-- CB-']);
+  const s = see(null, ...w).s;
+  assert.deepEqual([canUndo(s, w.at(-1)), canUndo(s, u), canUndo(s, draw)], [false, true, true]);
+});
+
+test('onsite ที่นั่ง: จับให้เองไม่ไล่คนที่แข่งอยู่ ไม่ย้ายคนที่มีที่แล้ว และเต็มแล้วคนซื้อเข้าได้ที่ของคนที่ยังไม่จ่าย', () => {
+  const log = [op('new', { set: { tables: 1, per: 2 } }), ...add('A', 'B', 'C'), buy('A'), op('draw', { who: 'all', v: { A: [1, 1], B: [1, 2] } })], at = (...ops) => fold('tour', [...log, ...ops]).players.map(p => p.seat ? p.seat[1] : 0).join('');
+  const auto = (p, k) => op('seat', { p, v: [1, k], auto: true }), move = (p, k) => op('seat', { p, v: [1, k] });
+  assert.deepEqual([at(auto('C', 1)), at(auto('C', 2)), at(auto('A', 2)), at(move('A', 2)), at(move('A', 7)), at(move('B', 1))], ['120', '102', '120', '200', '120', '010']);
+  const s = fold('tour', [...log, buy('C')]), m = seating(s, roster(s, null));
+  assert.deepEqual(lateSeats(m).map(o => [o.x.id, o.v]), [['C', [1, 2]]]);
+  const f = fold('tour', [...log, buy('B'), buy('C')]);
+  assert.deepEqual(lateSeats(seating(f, roster(f, null))), []);
 });
 
 test('onsite ปิดรับ: รับถึงพักเบรกหลัง level ที่ตั้ง แล้วปิดตอนขึ้น level ถัดไป', () => {

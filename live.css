@@ -54,6 +54,19 @@
 .signbox { border-color: var(--line); background: var(--field); } .signbox b { font-size: 1.12rem; } .signbox .btn.small { justify-self: start; }
 .bird { display: inline-block; margin-right: .3em; }
 .birdbtn { filter: grayscale(1); opacity: .6; } .birdbtn[aria-pressed=true] { filter: none; opacity: 1; border-color: var(--gold); background: var(--field); }
+/* ผังที่นั่ง: สองข้างกับหัวท้ายวางทับขอบผ้าโต๊ะ */
+.tmaps { display: grid; gap: 18px; min-width: 0; }
+.tmap { position: relative; isolation: isolate; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, .86fr) minmax(0, 1fr); gap: 8px 6px; min-height: 252px; }
+.tmap::before { content: ""; position: absolute; z-index: -1; inset: 4px 12%; border-radius: 90px; border: 6px solid var(--rim); background: var(--feltimg), radial-gradient(closest-side, var(--felt2), var(--felt)); }
+.tcol { display: flex; flex-direction: column; justify-content: space-evenly; gap: 8px; min-width: 0; } .tcol.up { flex-direction: column-reverse; }
+.tmid { flex: 1; display: grid; place-content: center; justify-items: center; text-align: center; color: var(--onfelt); padding: 6px 0; } .tmid h3 { font-size: 1.15em; line-height: 1.3; }
+.sit { position: relative; width: 100%; min-height: 48px; display: flex; align-items: center; gap: 5px; padding: 4px 6px; border: 1.5px solid var(--edge); border-radius: 10px; background: var(--paper); color: var(--ink); font: inherit; text-align: left; }
+button.sit { cursor: pointer; }
+.sit i { font-style: normal; font-weight: 700; font-variant-numeric: tabular-nums; opacity: .65; }
+.sit b { min-width: 0; font-weight: 600; font-size: .95em; line-height: 1.25; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.sit .bird { position: absolute; top: -.62em; right: -.2em; margin: 0; font-size: 1.35em; line-height: 1; }
+.sit.free { background: var(--field); border-color: var(--line); justify-content: center; } .sit.unpaid { border-style: dashed; } .sit.unpaid b { opacity: .7; }
+.sit.mysit { border-color: var(--gold); box-shadow: 0 0 0 2px var(--gold); }
 .callup { display: grid; gap: 8px; } .callup small { display: block; }
 .pill { font-size: .88rem; font-weight: 600; padding: 4px 10px; border-radius: 8px; background: var(--field); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .pill.good, .pos, .verdict.good b { color: var(--good); }
@@ -146,6 +159,12 @@
 .tvq { grid-column: 1 / -1; min-width: 0; display: flex; align-items: baseline; gap: 1.2em; background: var(--paper); color: var(--ink); border-radius: 14px; padding: .5em 1em; }
 .tvq h2 { font-size: 1.35em; } .tvq :is(h2, small) { white-space: nowrap; }
 .tvq ol { flex: 1; min-width: 0; list-style: none; margin: 0; padding: 0; font-size: 1.35em; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .tvq li { display: inline; margin-right: 1.1em; }
+/* จอ TV หน้าที่นั่ง: ผังกินที่ของตาราง blind กับนาฬิกา นาฬิกาย่อไปอยู่ข้างขวา */
+.tvseats .tmaps { grid-area: 2 / 1 / 3 / 3; grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); grid-auto-rows: minmax(0, 1fr); gap: 1.6vh 1.6vw; padding: .5em .3em 0; min-height: 0; overflow: auto; font-size: 1.2em; }
+.tvseats .tmaps[data-n="1"] { font-size: 1.6em; } .tvseats .tmaps[data-n="9"] { font-size: 1em; }
+.tvseats .tmap { min-height: 0; } .tvseats .sit { min-height: 0; padding: .35em .5em; } .tvseats .right { grid-area: 2 / 3; }
+.tvseats .mini-clock { cursor: auto; font-size: 1.2em; } .tvseats .mini-clock b { font-size: 2.2em; }
+.tvseats .right .ctl { display: grid; grid-template-columns: 1fr 1fr; } .tvseats .right .ctl .btn { min-width: 0; } .tvseats .right .ctl .go { order: -1; }
 .fade { flex: 0 1 auto; min-height: 0; overflow: hidden; } .left .fade { flex: 1; -webkit-mask: linear-gradient(#000 calc(100% - 2.4em), transparent); mask: linear-gradient(#000 calc(100% - 2.4em), transparent); }
 .tvwho { overflow: hidden; columns: 2; column-gap: 1em; } .tvwho.one { columns: 1; }
 .tvwho li { break-inside: avoid; display: flex; justify-content: space-between; gap: .4em; padding: .35em 0; border-bottom: 1px solid var(--line); min-width: 0; }
@@ -156,6 +175,8 @@
   .tvgrid { grid-template: auto minmax(0, 62fr) minmax(0, 38fr) / 1fr 1fr; --u: min(1.55vw, 1.1vh); }
   .tvgrid .main { grid-area: 2 / 1 / 3 / -1; }
   .tvgrid .left { grid-area: 3 / 1; } .tvgrid .right { grid-area: 3 / 2; }
+  .tvgrid.tvseats { grid-template-rows: auto minmax(0, 1fr) auto; } .tvseats .tmaps { grid-area: 2 / 1 / 3 / -1; } .tvseats .right { grid-area: 3 / 1 / 4 / -1; } .tvseats .right :is(h2, .prizes, .tvwho) { display: none; }
+  .tvseats .right .ctl { grid-template-columns: repeat(5, 1fr); } .tvseats .right .ctl .go { grid-column: auto; order: 0; min-height: 0; }
 }
 /* จอเตี้ย: รางวัลหลายอันดับต้องเห็นครบ จึงย่อแถว แบ่งสองคอลัมน์ และตัดรายชื่อตกรอบ */
 @media (min-width: 561px) and (max-aspect-ratio: 11/10), (max-height: 500px) and (min-aspect-ratio: 11/10) {
@@ -168,9 +189,10 @@
   #live.tv { height: auto; min-height: 100dvh; overflow: visible; }
   .tvgrid { height: auto; grid-template: none / minmax(0, 1fr); font-size: 15px; padding: 12px; gap: 10px; }
   .tvgrid :is(.main, .left, .right) { grid-area: auto; } .tvgrid .right { order: 1; } .tvgrid .left { order: 2; }
+  .tvgrid.tvseats { grid-template-rows: none; } .tvseats .tmaps { grid-area: auto; grid-template-columns: minmax(0, 1fr); grid-auto-rows: auto; overflow: visible; font-size: 1em !important; } .tvseats .tmap { min-height: 252px; } .tvseats .right { grid-area: auto; }
   .tvgrid header { grid-template-columns: minmax(0, 1fr); } .tvgrid .ctl { display: grid; } .tvgrid .ctl .btn { min-width: 0; } .tvgrid .ctl .go { order: -1; } .left .fade { -webkit-mask: none; mask: none; }
   .tvgrid .clock { padding: 12px; gap: 8px; } .tvgrid .time { font-size: calc(var(--w) * 50); } .tvgrid .time.long { font-size: calc(var(--w) * 40); } .tvgrid .ticks { height: 24px; }
   .tvgrid .four { grid-template-columns: 1fr 1fr; } .tvgrid .two b { font-size: 2.2em; }
   .tvq { flex-wrap: wrap; gap: 2px 12px; padding: 10px 14px; } .tvq ol { flex: 1 0 100%; order: 1; white-space: normal; }
 }
-@media (max-height: 500px) and (min-aspect-ratio: 11/10) { .tvgrid { font-size: 11.5px; } .tvgrid .btn.small { min-height: 30px; font-size: 12px; } .tvgrid .lv { font-size: 1.3em; } .tvgrid .note { font-size: 1.1em; } .tvgrid .two b { font-size: 2.7em; } .tvgrid .four b { font-size: 1.7em; } .tvgrid :is(.two, .four) > div { padding: .25em; } .tvgrid .time { font-size: min(var(--w) * 52, var(--h) * 62); } .tvgrid .ticks { height: 10px; } }
+@media (max-height: 500px) and (min-aspect-ratio: 11/10) { .tvseats .right :is(h2, .prizes, .tvwho) { display: none; } .tvseats .tcol { gap: 3px; } .tvseats .sit { padding: 1px 6px; } .tvseats .tmid { padding: 0; } .tvseats .tmaps { gap: 6px 10px; } .tvseats .tmaps:not([data-n="1"]) { font-size: 1em; } .tvgrid { font-size: 11.5px; } .tvgrid .btn.small { min-height: 30px; font-size: 12px; } .tvgrid .lv { font-size: 1.3em; } .tvgrid .note { font-size: 1.1em; } .tvgrid .two b { font-size: 2.7em; } .tvgrid .four b { font-size: 1.7em; } .tvgrid :is(.two, .four) > div { padding: .25em; } .tvgrid .time { font-size: min(var(--w) * 52, var(--h) * 62); } .tvgrid .ticks { height: 10px; } }
