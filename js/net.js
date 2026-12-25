@@ -52,6 +52,7 @@ function sendLeft() {
 export class Host {
   constructor({ code, cfg, saved, desk, startAt, startMin, token, name, face = '', onView, onStatus, onSay, onHistory, onSeason, onRecap, onChat, onFace }) {
     Object.assign(this, { code, token, name, onView, onStatus, onSay, onHistory, onSeason, onRecap, onChat, onFace, isHost: true });
+    this.looks = new Map(); // token -> โต๊ะที่กดดูอยู่ (ทัวร์สองโต๊ะ)
     this.said = new Map(); // token -> เวลาที่ส่งข้อความล่าสุด
     this.faces = new Map([[token, face]]); this.shownFaces = new Map(); // รูปโปรไฟล์ตาม token เก็บแค่ในแท็บนี้ ต่อกลับมาแล้วเครื่องเพื่อนส่งให้ใหม่
     this.conns = new Map(); // conn -> { token, name, last }
@@ -61,8 +62,7 @@ export class Host {
       this.table.shift(now - saved.savedAt); // เวลาไม่เดินระหว่างที่ปิดหน้าไป
       for (const p of [...this.table.s.players, ...this.table.s.queue]) p.conn = p.token === token;
       // ให้เวลาเพื่อนต่อกลับเข้ามาก่อนนับเวลาตานี้ใหม่
-      const st = this.table.s;
-      if (st.turn) { st.bankOn = false; st.turnMs = st.cfg.turnSec * 1000 + 15000; st.deadline = (st.pausedAt ?? now) + st.turnMs; }
+      for (const { s: st } of this.table.tables) if (st.turn) { st.bankOn = false; st.turnMs = st.cfg.turnSec * 1000 + 15000; st.deadline = (st.pausedAt ?? now) + st.turnMs; }
     } else {
       sendLeft();
       this.table = Table.create(cfg);
@@ -247,6 +247,7 @@ export class Host {
   command(token, m, name = this.name) {
     const t = this.table, now = Date.now(), p = t.byToken(token), id = p?.id, host = this.isBoss(token), here = token === this.token;
     let ok = false;
+    if (m.t === 'look') { if (m.tb == null) this.looks.delete(token); else this.looks.set(token, +m.tb ? 1 : 0); return this.showTo(token, now); }
     if (m.t === 'history') return this.sendHistory(token, t.historyFor(id));
     if (host && m.t === 'clearseason') t.clearSeason();
     if (m.t === 'season' || (host && m.t === 'clearseason')) return this.sendSeason(token);
@@ -267,7 +268,7 @@ export class Host {
     else if (host && m.t === 'bomb') ok = t.callBomb(m.on);
     else if (!p) return;
     // turnNo กันกดซ้ำแล้วไปโดนตาถัดไป
-    else if (m.t === 'act') ok = m.turnNo === t.s.turnNo && t.act(id, m.a, m.amt, now);
+    else if (m.t === 'act') ok = m.turnNo === t.at(p).s.turnNo && t.act(id, m.a, m.amt, now);
     else if (m.t === 'leave') ok = t.leave(id, now);
     else if (m.t === 'sitout') ok = t.sitOut(id, !!m.on, now);
     else if (m.t === 'rebuy') ok = t.rebuy(id, now);
@@ -338,11 +339,19 @@ export class Host {
   }
 
   viewOf(token, now) {
-    const t = this.table, v = t.viewFor(t.byToken(token)?.id, now, token);
+    const t = this.table, p = t.byToken(token), { s } = t.at(p);
+    if (p && (s.turn === p.id || (s.vote && p.inHand && !p.folded))) this.looks.delete(token); // ต้องตัดสินใจแล้ว กลับมาโต๊ะตัวเอง
+    const v = t.viewFor(p?.id, now, token, this.looks.get(token));
     return { ...v, boss: this.isBoss(token), ...(t.s.desk && token === this.token && { canSeat: false, canQueue: false }) };
   }
 
   show(conn, info, now = Date.now()) { this.send(conn, { t: 'view', v: this.viewOf(info.token, now), n: info.n }); }
+
+  // ส่งภาพให้คนเดียว
+  showTo(token, now) {
+    if (token === this.token) return this.onView(this.viewOf(token, now));
+    for (const [c, i] of this.conns) if (i.token === token) { i.n = (i.n || 0) + 1; this.show(c, i, now); }
+  }
 
   publish() {
     if (this.closed) return;

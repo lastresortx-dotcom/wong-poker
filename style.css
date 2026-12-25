@@ -342,6 +342,16 @@ dialog .eta { top: -20px; }
 .gone td { opacity: .5; }
 .rest td { text-align: center !important; font-size: .88rem; font-weight: 600; }
 
+/* ทัวร์สองโต๊ะ: แท็บเลือกโต๊ะ จอตั้งเต็มแถว จอกว้างอยู่แถวเดียวกับปุ่มเมนู */
+#tables { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3px; padding: 3px; border-radius: 10px; background: var(--field); grid-row: 2; grid-column: 1 / -1; }
+#tables[hidden] { display: none; }
+#tables button { border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; min-height: 34px; padding: 2px 4px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.2; }
+#tables button[aria-pressed="true"] { background: var(--call); color: #fff; }
+#tables button:disabled { opacity: .45; cursor: default; }
+#tables small { margin-left: 7px; font-size: .8rem; }
+.wide .twotab header { grid-template-columns: minmax(0, 1fr) auto auto; }
+.wide #tables { grid-row: 1; grid-column: 2; }
+.wide #tables button { padding-inline: 12px; }
 #stat .left { padding: 0 8px; border-radius: 6px; background: var(--gold); color: #231a12; }
 #stat { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 0 14px; font-size: calc(.82rem * var(--zt)); line-height: 1.35; font-variant-numeric: tabular-nums; }
 #table > #stat { position: absolute; left: 50%; top: 62.8%; translate: -50%; width: max-content; display: grid; grid-template-columns: auto auto; gap: 0 12px; font-size: calc(.74rem * min(var(--zt), 1.05)); line-height: 1.4; color: var(--onfelt); opacity: .8; pointer-events: none; }
@@ -547,6 +557,12 @@ dialog .eta { top: -20px; }
   .champ ol { margin: 2px 0 6px; }
   #table { grid-area: 2 / 1; max-width: none; --cw: 34px; --sw: 78px; --c: 14px; --f: 34px; }
   #bar { grid-area: 1 / 2 / 3 / 3; min-height: 0; border-top: 0; border-left: 1.5px solid var(--edge); }
+  /* หัวจอแคบ: แท็บโต๊ะไปอยู่บนแถบขวา ถึงตาเราแล้วหลบให้ปุ่ม */
+  .wide .twotab header { grid-template-columns: minmax(0, 1fr) auto; }
+  .wide #tables { position: fixed; z-index: 1; top: max(7px, env(safe-area-inset-top)); right: max(8px, env(safe-area-inset-right)); width: 234px; }
+  .wide #tables.busy { display: none; }
+  #tables small { display: block; margin: 0; line-height: 1.1; }
+  .twotab:not(.busy) #bar { padding-top: 54px; }
   #felt { border-width: 7px; }
   #say { font-size: .9rem; max-width: 220px; }
   .presets { flex-wrap: wrap; }
@@ -634,4 +650,5 @@ th { white-space: nowrap; }
 @media (max-height: 700px) {
   :where(:root:not(.wide)) .odds { height: 15px; padding: 0 5px; font-size: .7rem; line-height: 15px; }
 }
+@media (max-width: 374px) { #tables small { display: block; margin: 0; font-size: .74rem; line-height: 1.1; } }
 @media (max-width: 340px) { :root:not(.wide) #potText span { display: block; font-size: .8rem; line-height: 1.1; } }

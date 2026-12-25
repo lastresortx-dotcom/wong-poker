@@ -7,8 +7,9 @@ import { room, until } from './line.mjs';
 async function quick(fn, cfg) {
   const real = { ...LINK };
   Object.assign(LINK, { ping: 100, weak: 260, dead: 600 });
+  const web = globalThis.fetch; globalThis.fetch = async () => ({ ok: true }); // เน็ตเครื่องนี้ปกติเสมอ ผลจึงไม่ขึ้นกับว่าเครื่องที่ทดสอบช้าแค่ไหน
   const r = await room(cfg);
-  try { await fn(r, r.host.table); } finally { r.stop(); Object.assign(LINK, real); }
+  try { await fn(r, r.host.table); } finally { r.stop(); Object.assign(LINK, real); globalThis.fetch = web; }
 }
 const hostActs = (r, a) => r.host.do({ t: 'act', a, turnNo: r.host.table.s.turnNo });
 const friendActs = (r, a) => r.client.do({ t: 'act', a, turnNo: r.seen.v.turnNo });
@@ -67,3 +68,22 @@ test('เน็ตสะดุด: ต่อใหม่แล้วคำทั
     assert.ok(lost >= 1); assert.equal(r.seen.status.at(-1), 'ok'); assert.equal(t.s.players.length, 2);
   }
 }));
+
+test('สองโต๊ะผ่านสาย: กดดูอีกโต๊ะได้ ไม่เห็นไพ่ ถึงตาแล้วกลับเอง และคำสั่งไปถูกโต๊ะ', () => quick(async (r, t) => {
+  for (let i = 0; i < 10; i++) t.join('bot' + i, 'B' + i, Date.now());
+  assert.equal(t.s.queue.length + t.s.players.length, 12);
+  const me = () => t.byToken('c'.repeat(20)), own = () => t.at(me()), other = () => t.tables[1 - me().tb];
+  const step = x => { if (x.s.turn) x.act(x.s.turn, x.options(x.byId(x.s.turn)).toCall ? 'call' : 'check', 0, Date.now()); else if (x.s.nextAt != null) x.s.nextAt = 0; t.s.calm &&= 1; };
+  assert.ok(await until(() => { if (t.tables.length < 2) step(t); return r.seen.v.tb != null && t.tables.every(x => x.midHand); }, 9000) < Infinity, 'ไม่แยกโต๊ะ');
+  assert.equal(r.seen.v.tb, me().tb); assert.deepEqual(r.seen.v.tables, [6, 6]);
+  assert.ok(await until(() => { if (own().s.turn === me().id) step(own()); return own().s.turn !== me().id; }, 3000) < Infinity);
+  r.host.publish(); r.client.do({ t: 'look', tb: 1 - me().tb });
+  assert.ok(await until(() => r.seen.v.tb === 1 - me().tb, 3000) < Infinity, 'กดดูแล้วไม่เปลี่ยน');
+  assert.ok(r.seen.v.players.every(p => !p.cards.some(Boolean))); assert.equal(r.seen.v.mine, me().tb); assert.equal(r.seen.host.tb, t.byToken('h'.repeat(20)).tb); // คนอื่นไม่เปลี่ยนตาม
+  assert.ok(await until(() => { if (own().s.turn !== me().id) { step(own()); if (own().s.turn === me().id) r.host.publish(); } return r.seen.v.opts; }, 6000) < Infinity, 'ถึงตาแล้วไม่กลับ');
+  assert.equal(r.seen.v.tb, me().tb);
+  const no = own().s.turnNo, far = other().s.turnNo;
+  r.client.do({ t: 'look', tb: 1 - me().tb }); await until(() => false, 60); assert.equal(r.seen.v.tb, me().tb); // ถึงตาอยู่ ยังไปไหนไม่ได้
+  friendActs(r, r.seen.v.opts.toCall ? 'call' : 'check');
+  assert.ok(await until(() => own().s.turnNo !== no, 3000) < Infinity, 'คำสั่งไม่ถึงโต๊ะ'); assert.equal(other().s.turnNo, far);
+}, { mode: 'tournament', split: true, lateUntil: 5, levelMin: 60, stack: 10000 }));

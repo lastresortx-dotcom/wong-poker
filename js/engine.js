@@ -3,7 +3,7 @@
 import { GHOSTS } from './ghosts.js';
 import { line } from './lang.js';
 
-export const MAX_SEATS = 10;
+export const MAX_SEATS = 10, MAX_TABLES = 2; // ทัวร์ที่คนเกินหนึ่งโต๊ะแยกได้สองโต๊ะ
 const SUITS = 'shdc';
 const RANKS = '23456789TJQKA';
 // ความเร็วทัวร์: min = นาทีต่อ level, bbs = ชิปเริ่มต้นกี่ BB, mult = small blind แต่ละ level เป็นกี่เท่าของ level 1
@@ -21,6 +21,7 @@ export const antesFor = (speed, sb) => (SPEEDS[speed].ant || []).map(m => Math.r
 export const MAX_ENTRIES = 30; // คนลงทัวร์รวมทั้งหมด รวมคนที่ตกรอบและคืนที่นั่งไปแล้ว
 const SEAT_MS = 60000; // คนชิปหมดที่ยังซื้อใหม่ได้ กันที่นั่งไว้ได้นานเท่านี้เมื่อมีคนรอ
 const ADDON_MS = 60000, WAIT_MS = 30000; // เวลาตัดสินใจ add-on และเวลารอคนซื้อใหม่เมื่อเหลือคนเดียว
+const CALM_MS = 6000; // แยกหรือรวมโต๊ะแล้วเว้นให้ทุกคนเห็นที่ใหม่ก่อนแจก
 const STREETS = ['pre', 'flop', 'turn', 'river'];
 const HISTORY = 40; // เก็บมือย้อนหลังกี่มือ
 
@@ -125,6 +126,7 @@ function cleanTour(c, sb) {
     antes: list.map((_, i) => clamp(Array.isArray(antes) ? antes[i] : 0, 0, 1e9, 0)), // ยอดต่อคนแบบ all แต่ละ level (0 = คิดให้)
     breakEvery: clamp(c.breakEvery, 0, MAX_LEVELS, 0), breakMin: clamp(c.breakMin, 1, 60, 5),
     lateUntil: clamp(c.lateUntil, 0, MAX_LEVELS, 0),
+    split: !!c.split, // เกินหนึ่งโต๊ะแล้วแยกเป็นสองโต๊ะ ปิด = ต่อคิว
     earlyPct: clamp(c.earlyPct, 0, 100, 0), // โบนัสชิปของคนที่มาก่อนเริ่ม
     rebuyMax: clamp(c.rebuyMax, 0, 20, 0), rebuyUntil: clamp(c.rebuyUntil, 1, MAX_LEVELS, 6),
     addonAt: clamp(c.addonAt, 0, MAX_LEVELS, 0), addonStack: clamp(c.addonStack, 1, 10000000, clamp(c.stack, sb * 20, 10000000, sb * 200)),
@@ -232,6 +234,9 @@ export function estimate(c, n) {
   return estimateLeft(c, n, chips, 0, c.levelMin * 60000);
 }
 
+// ห้องนี้นั่งพร้อมกันได้กี่คน
+export const maxSeats = c => MAX_SEATS * (c.mode === 'tournament' && c.split ? MAX_TABLES : 1);
+
 // กติกาเสริม เปลี่ยนระหว่างเล่นได้ (0/false = ปิด)
 export function cleanRules(c = {}, cash = true) {
   return {
@@ -266,15 +271,44 @@ const RUNOUT_MS = 2400; // all-in แล้วเว้นก่อนเปิ�
 const START_MAX = 30 * 86400000; // ตั้งเวลาเริ่มล่วงหน้าได้ไม่เกิน 30 วัน
 const GO_MS = 30000; // คนครบแล้วนับถอยหลังเท่านี้ก่อนเริ่มเอง ให้ทันตั้งตัว
 
+// แบ่งคนเป็นสองโต๊ะให้ชิปเฉลี่ยใกล้กันที่สุด คืนลำดับของคนที่ไปโต๊ะ 2 (ถ้าดีเท่ากันหลายแบบ สุ่มเอา)
+export function halves(chips) {
+  const n = chips.length, k = n >> 1, order = chips.map((_, i) => i), want = sum(chips, x => x) * k / n, cur = [];
+  for (let i = n - 1; i > 0; i--) { const j = randomInt(i + 1); [order[i], order[j]] = [order[j], order[i]]; }
+  let best = Infinity, pick = [];
+  const go = (from, left, total) => {
+    if (!left) { const d = Math.abs(total - want); if (d < best - 1e-6) { best = d; pick = [...cur]; } return; }
+    for (let j = from; j <= n - left && best > 1e-6; j++) { cur.push(order[j]); go(j + 1, left - 1, total + chips[order[j]]); cur.pop(); }
+  };
+  go(0, k, 0);
+  return new Set(pick);
+}
+
+// ของแต่ละโต๊ะ นอกนั้นเป็นของทั้งทัวร์ (คน คิว เงิน นาฬิกา blind) โต๊ะแรกเก็บไว้ใน state ตรงๆ โต๊ะสองอยู่ใน state.side
+const freshSide = s => ({
+  handNo: 0, street: null, board: [], board2: null, deck: [], btn: null, sbSeat: null, bbSeat: null, sb: 0, bb: 0, curBet: 0, minRaise: 0,
+  turn: null, turnNo: 100000, deadline: null, turnMs: 0, backNo: null, nextAt: null, result: null, vote: null, runs: 0, bankOn: false, acts: [],
+  ante: 0, each: 0, handLevel: s.handLevel, runAt: null, bomb: false, log: [], shuffleAt: null, shuffleLv: s.level, shuffled: 0,
+});
+const OWN = new Set(Object.keys(freshSide({})));
+
 export class Table {
-  constructor(state) {
+  constructor(state, main = null) {
+    this.main = main || this; this.no = main ? 1 : 0;
+    if (main) {
+      this.s = new Proxy({}, {
+        get: (_, k) => OWN.has(k) ? main.s.side[k] : main.s[k],
+        set: (_, k, v) => { (OWN.has(k) ? main.s.side : main.s)[k] = v; return true; },
+      });
+      return;
+    }
     // เติมช่องที่ห้องซึ่งเซฟไว้ก่อนอัปเดตยังไม่มี
     this.s = { bomb: false, bombNext: false, board2: null, vote: null, runs: 0, bankOn: false, newRules: null, acts: [], history: [],
       ante: 0, each: 0, handLevel: state.level, breakDue: null, breakEnds: null, addonOpen: false, addonOnly: false, waitEnds: null, outNo: 100, queue: [], deal: null, dealAsk: null, dealHand: null, dealt: null, season: { no: 0, rows: {} },
-      runAt: null, rec: null, reel: null, recap: null, chat: [], shuffleAt: null, shuffleLv: 0, shuffled: 0, rake: 0, accounts: {}, statsOn: null, desk: false, startAt: null, startLate: false, startMin: null, startGo: null, ...state }; // rec = สถิติของเกมนี้, reel = จดไว้ทำไฮไลต์, recap = ไฮไลต์ของทัวร์ล่าสุด, accounts = token -> บัญชี
+      runAt: null, rec: null, reel: null, recap: null, chat: [], shuffleAt: null, shuffleLv: 0, shuffled: 0, rake: 0, accounts: {}, statsOn: null, desk: false, startAt: null, startLate: false, startMin: null, startGo: null, side: null, calm: null, round: null, ...state }; // rec = สถิติของเกมนี้, reel = จดไว้ทำไฮไลต์, recap = ไฮไลต์ของทัวร์ล่าสุด, calm = เพิ่งจัดโต๊ะใหม่ แจกได้เมื่อไร, round = มือที่แจกพร้อมกันสองโต๊ะตอนใกล้ได้เงิน, accounts = token -> บัญชี
     this.s.cfg = cleanConfig({ payTable: OLD_PAY, ...this.s.cfg });
     for (const p of this.s.players) {
-      p.bank ??= this.s.cfg.bankSec * 1000; p.straddle ??= false;
+      p.tb ??= 0; p.bank ??= this.s.cfg.bankSec * 1000; p.straddle ??= false;
       p.head ??= 0; p.won ??= 0; p.kos ??= 0; p.buys ??= 0; p.keepTill ??= null; p.addon ??= null; p.noRebuy ??= false;
       if (p.out === undefined) p.out = p.place > 1 ? 100 - p.place : null;
       if (p.tops === undefined) { p.tops = 0; if (this.cash) p.buys = Math.max(0, Math.floor(p.bought / this.s.cfg.stack) - 1); } // ห้องเก่าไม่ได้นับไว้ ประมาณจากยอดที่ซื้อ
@@ -294,7 +328,12 @@ export class Table {
   get midHand() { return STREETS.includes(this.s.street); }
   byId(id) { return this.s.players.find(p => p.id === id); }
   byToken(t) { return this.s.players.find(p => p.token === t); }
-  seated() { return this.s.players.filter(p => p.seat != null).sort((a, b) => a.seat - b.seat); }
+  get tables() { const { main } = this; return main.s.side ? [main, main.pair ??= new Table(null, main)] : [main]; }
+  at(p) { return this.tables[p?.tb] || this.main; } // โต๊ะที่คนนี้นั่ง
+  here() { return this.s.players.filter(p => p.tb === this.no); }
+  sitting() { return this.s.players.filter(p => p.seat != null); } // ทุกโต๊ะ
+  seated() { return this.here().filter(p => p.seat != null).sort((a, b) => a.seat - b.seat); }
+  get idle() { return this.s.street === null && this.s.nextAt == null; }
   alive() { return this.seated().filter(p => p.inHand && !p.folded); }
   blindsAt(level) {
     const { cfg } = this.s;
@@ -303,36 +342,40 @@ export class Table {
     return { sb, bb: sb * 2, ante: anteAt(cfg, level) };
   }
   log(text) { this.s.log.push(text); if (this.s.log.length > 40) this.s.log.shift(); }
+  tell(text) { for (const t of this.tables) t.log(text); } // เรื่องของทั้งทัวร์
 
   // เลื่อนเวลาทุกตัว (ใช้ตอนเลิกพัก หรือเจ้าห้องรีเฟรชหน้า)
   shift(ms) {
-    for (const k of ['pausedAt', 'deadline', 'nextAt', 'levelEnds', 'breakEnds', 'waitEnds', 'shuffleAt']) if (this.s[k] != null) this.s[k] += ms;
+    for (const k of ['pausedAt', 'levelEnds', 'breakEnds', 'waitEnds', 'calm']) if (this.s[k] != null) this.s[k] += ms;
+    for (const t of this.tables) for (const k of ['deadline', 'nextAt', 'shuffleAt']) if (t.s[k] != null) t.s[k] += ms;
     for (const p of this.s.players) if (p.keepTill != null) p.keepTill += ms;
     if (this.s.deal) { this.s.deal.at += ms; this.s.deal.ends += ms; }
   }
 
   // ---------- คนเข้าออก ----------
 
-  // ช่วงเข้าสาย/ซื้อใหม่นับตาม level ของมือล่าสุด จึงยังเปิดอยู่จนกว่าจะแจกมือแรกของ level ถัดไป
-  get lateOpen() { return !this.cash && this.s.phase === 'playing' && this.s.handLevel < this.s.cfg.lateUntil; }
-  get rebuyOpen() { const { cfg } = this.s; return !this.cash && this.s.phase === 'playing' && cfg.rebuyMax > 0 && this.s.handLevel < cfg.rebuyUntil; }
+  // ช่วงเข้าสาย/ซื้อใหม่นับตาม level ของมือล่าสุด จึงยังเปิดอยู่จนกว่าจะแจกมือแรกของ level ถัดไป (ครบทุกโต๊ะ)
+  get dealtLevel() { return Math.min(...this.tables.map(t => t.s.handLevel)); }
+  get lateOpen() { return !this.cash && this.s.phase === 'playing' && this.dealtLevel < this.s.cfg.lateUntil; }
+  get rebuyOpen() { const { cfg } = this.s; return !this.cash && this.s.phase === 'playing' && cfg.rebuyMax > 0 && this.dealtLevel < cfg.rebuyUntil; }
   canSeatNew() { return this.s.phase === 'lobby' || (this.cash && this.s.phase === 'playing') || this.lateOpen; }
 
   join(token, name, now = 0) {
     const p = this.byToken(token), q = this.s.queue.find(x => x.token === token);
     if (q) { q.conn = true; q.name = cleanName(name); }
     if (p) { p.name = cleanName(name); p.conn = true; return p; }
-    if (!this.canEnter(token) || this.waiting().length) return null; // มีคนต่อคิวอยู่ ห้ามแซง
-    const free = this.takeSeat(now);
-    return free == null ? null : this.addPlayer(token, name, free);
+    const spot = this.canEnter(token) && !this.waiting().length ? this.takeSeat(now) : null; // มีคนต่อคิวอยู่ ห้ามแซง
+    if (spot) return this.addPlayer(token, name, spot);
+    if (this.canSplit && this.s.phase === 'playing') this.enqueue(token, name, now); // จบมือนี้แล้วแยกโต๊ะ จะได้นั่งเอง
+    return null;
   }
 
-  addPlayer(token, name, free) {
+  addPlayer(token, name, spot) {
     const s = this.s, p = {
-      id: 'p' + s.nextId++, token, name: cleanName(name), seat: free, conn: true, straddle: false, ...this.freshEntry(),
+      id: 'p' + s.nextId++, token, name: cleanName(name), ...spot, conn: true, straddle: false, ...this.freshEntry(),
     };
     s.players.push(p);
-    this.log(line`${p.name} เข้าโต๊ะ`);
+    this.tell(line`${p.name} เข้าโต๊ะ`);
     this.rank();
     return p;
   }
@@ -357,7 +400,7 @@ export class Table {
 
   // ที่ว่างแบบสุ่ม เลือกเองไม่ได้
   freeSeat() {
-    const taken = new Set(this.s.players.map(p => p.seat)), free = Array.from({ length: MAX_SEATS }, (_, i) => i).filter(i => !taken.has(i));
+    const taken = new Set(this.here().map(p => p.seat)), free = Array.from({ length: MAX_SEATS }, (_, i) => i).filter(i => !taken.has(i));
     return free.length ? free[randomInt(free.length)] : null;
   }
 
@@ -367,8 +410,8 @@ export class Table {
     for (let i = ps.length - 1; i > 0; i--) { const j = randomInt(i + 1); [ps[i], ps[j]] = [ps[j], ps[i]]; }
     ps.forEach((p, i) => { p.seat = Math.floor(i * MAX_SEATS / ps.length); });
     const next = ps.filter(p => this.canPlay(p) && p !== last);
-    s.bbSeat = next[randomInt(next.length)].seat - 1; // BB คือคนแรกที่นั่งถัดจากเลขนี้
-    s.shuffled = s.handNo + 1;
+    if (next.length) s.bbSeat = next[randomInt(next.length)].seat - 1; // BB คือคนแรกที่นั่งถัดจากเลขนี้
+    s.shuffled = -1; // มือถัดไป
   }
 
   shuffleDue(now) {
@@ -395,12 +438,20 @@ export class Table {
     return p ? p.seat == null && this.canReenter(p) : this.lateOpen && this.s.players.length < MAX_ENTRIES;
   }
 
-  // ที่ว่าง หรือที่ของคนตกรอบ: คนที่ซื้อใหม่ไม่ได้แล้วคืนก่อน คนที่ยังไม่ตัดสินใจมีเวลา SEAT_MS
+  // ที่นั่งในโต๊ะที่คนน้อยกว่า { tb, seat } ก่อนเริ่มทัวร์ ถ้าโต๊ะแรกเต็มก็เปิดโต๊ะสองเลย
   takeSeat(now) {
+    if (this.canSplit && this.s.phase === 'lobby' && this.freeSeat() == null) this.split();
+    const list = this.tables.map(t => [t, t.living().length]).sort((a, b) => a[1] - b[1]);
+    for (const [t] of list) { const seat = t.openSeat(now); if (seat != null) return { tb: t.no, seat }; }
+    return null;
+  }
+
+  // ที่ว่าง หรือที่ของคนตกรอบ: คนที่ซื้อใหม่ไม่ได้แล้วคืนก่อน คนที่ยังไม่ตัดสินใจมีเวลา SEAT_MS
+  openSeat(now) {
     const free = this.freeSeat();
     if (free != null || this.cash || this.s.phase !== 'playing') return free;
     const gone = p => !this.canReenter(p) || p.noRebuy;
-    const p = this.s.players.filter(x => x.seat != null && x.out != null && !x.inHand && (gone(x) || now >= x.keepTill))
+    const p = this.here().filter(x => x.seat != null && x.out != null && !x.inHand && (gone(x) || now >= x.keepTill))
       .sort((a, b) => gone(b) - gone(a) || a.out - b.out)[0];
     if (!p) return null;
     const { seat } = p;
@@ -439,12 +490,12 @@ export class Table {
     if (!before || s.phase === 'finished') return false;
     s.queue = s.queue.filter(q => this.canEnter(q.token));
     for (const q of this.waiting()) {
-      const seat = this.takeSeat(now), p = this.byToken(q.token);
-      if (seat == null) break;
+      const spot = this.takeSeat(now), p = this.byToken(q.token);
+      if (!spot) break;
       this.unqueue(q.token);
-      if (!p) { const x = this.addPlayer(q.token, q.name, seat); if (q.early) this.earlyBird(x); }
+      if (!p) { const x = this.addPlayer(q.token, q.name, spot); if (q.early) this.earlyBird(x); }
       else {
-        p.seat = seat; p.leaving = p.sitOut = false;
+        Object.assign(p, spot); p.leaving = p.sitOut = false;
         if (this.cash) this.log(line`${p.name} กลับเข้าโต๊ะ`); else this.reenter(p);
       }
     }
@@ -468,7 +519,7 @@ export class Table {
   leave(id, now) {
     const p = this.byId(id), s = this.s;
     if (!p || p.seat == null) return false;
-    if (s.phase === 'lobby') { s.players = s.players.filter(x => x !== p); return true; }
+    if (s.phase === 'lobby') { s.players = s.players.filter(x => x !== p); this.tidyLobby(); return true; }
     if (!this.cash) return this.sitOut(id, true, now);
     if (this.midHand && p.inHand) {
       p.leaving = true;
@@ -492,11 +543,11 @@ export class Table {
   }
 
   sitOut(id, on, now) {
-    const p = this.byId(id), s = this.s;
+    const p = this.byId(id), { s } = this.at(p);
     if (!p || p.seat == null || s.phase !== 'playing') return false;
     p.sitOut = !!on; p.timeouts = 0;
     if (s.turn === p.id && s.pausedAt == null) {
-      if (on) this.stopBank(now);
+      if (on) this.at(p).stopBank(now);
       if (on) s.deadline = Math.min(s.deadline, now + 1000);
     }
     return true;
@@ -522,7 +573,7 @@ export class Table {
     const { stack } = this.s.cfg;
     Object.assign(p, { stack, out: null, head: this.s.cfg.bounty, noRebuy: false, boo: null, sitOut: false, timeouts: 0, allIn: false });
     p.bought += stack; p.buys++;
-    this.log(line`${p.name} ซื้อใหม่ ${stack} (ครั้งที่ ${p.buys})`);
+    this.tell(line`${p.name} ซื้อใหม่ ${stack} (ครั้งที่ ${p.buys})`);
     this.rank();
     return true;
   }
@@ -541,7 +592,7 @@ export class Table {
     const p = this.byId(id), n = this.s.cfg.addonStack;
     if (!this.canAddon(p)) return false;
     p.addon = !!yes;
-    if (yes) { p.stack += n; p.bought += n; this.log(line`${p.name} ซื้อ add-on ${n}`); }
+    if (yes) { p.stack += n; p.bought += n; this.tell(line`${p.name} ซื้อ add-on ${n}`); }
     return true;
   }
 
@@ -594,7 +645,7 @@ export class Table {
 
   canDeal(p) {
     const s = this.s;
-    return !this.cash && s.phase === 'playing' && s.cfg.buyIn > 0 && !!p && p.out == null && this.closed && this.live.length > 1
+    return !this.cash && s.phase === 'playing' && !s.side && s.cfg.buyIn > 0 && !!p && p.out == null && this.closed && this.live.length > 1
       && !s.deal && !s.dealAsk && (s.dealHand == null || s.handNo >= s.dealHand + 3); // ถูกปฏิเสธแล้วเว้น 3 มือ
   }
 
@@ -666,13 +717,92 @@ export class Table {
     return true;
   }
 
-  // ระหว่างมือ: รอคนซื้อใหม่ พักเบรก จบทัวร์ หรือแจกมือถัดไป คืน true เมื่อมีอะไรเปลี่ยน
+  // ---------- ทัวร์สองโต๊ะ ----------
+
+  get canSplit() { const { s } = this; return !this.cash && s.cfg.split && !s.side; }
+  living() { return this.here().filter(p => p.out == null); } // คนที่ยังไม่ตกรอบในโต๊ะนี้
+  // โต๊ะเดียวแล้วมีคนรอจนเกินที่นั่ง
+  get crowded() { return this.canSplit && this.live.length + this.waiting().length > MAX_SEATS; }
+  // สองโต๊ะแล้วเหลือพอนั่งโต๊ะเดียว เผื่อที่ให้คนที่ยังมีเวลาตัดสินใจซื้อใหม่ เว้นแต่คนเหลือน้อยจนไม่ควรแยกต่อ
+  fits(now) {
+    const n = this.live.length;
+    return n <= MAX_SEATS && (n <= 6 || n + this.waiting().length + this.deciding().filter(p => now < p.keepTill).length <= MAX_SEATS);
+  }
+  // เหลืออีกคนเดียวก่อนติดเงิน
+  get onBubble() { return this.closed && this.live.length === 1 + (this.money()?.prizes.filter(x => x > 0).length ?? -9); }
+
+  // จัดคนใหม่เป็นสองโต๊ะ ให้จำนวนคนต่างกันไม่เกินหนึ่งและชิปเฉลี่ยใกล้กันที่สุด ที่นั่งสุ่ม
+  split() {
+    const s = this.s, live = this.live, two = halves(live.map(p => p.stack));
+    s.side ??= freshSide(s);
+    live.forEach((p, i) => { p.tb = two.has(i) ? 1 : 0; });
+    for (const t of this.tables) { t.dropGhosts(); t.shuffleSeats(); }
+  }
+
+  merge() {
+    const s = this.s, { handNo, handLevel } = s.side;
+    s.handNo = Math.max(s.handNo, handNo); s.handLevel = Math.max(s.handLevel, handLevel);
+    s.side = null;
+    for (const p of s.players) p.tb = 0;
+    this.dropGhosts(); this.shuffleSeats();
+  }
+
+  // คนตกรอบได้ที่ที่เหลือ คนตกทีหลังได้ก่อน นอกนั้นคืนที่นั่ง
+  dropGhosts() {
+    this.seated().filter(p => p.out != null).sort((a, b) => b.out - a.out).slice(MAX_SEATS - this.living().length).forEach(p => { p.seat = null; p.noRebuy = true; });
+  }
+
+  // ก่อนเริ่ม: คนออกจนพอนั่งโต๊ะเดียวหรือสองโต๊ะไม่เท่ากัน
+  tidyLobby() {
+    if (!this.s.side) return;
+    const [a, b] = this.tables.map(t => t.here().length);
+    if (a + b <= MAX_SEATS) this.merge(); else if (Math.abs(a - b) > 1) this.split();
+  }
+
+  // ย้ายทีละคนจนสองโต๊ะต่างกันไม่เกินหนึ่ง เลือกคนที่ย้ายแล้วชิปเฉลี่ยใกล้กันที่สุด ย้ายได้เฉพาะจากโต๊ะที่จบมือแล้ว
+  balance(now) {
+    let moved = false;
+    for (const chips = p => p.stack + p.total; this.s.side;) {
+      const [to, from] = [...this.tables].sort((a, b) => a.living().length - b.living().length), a = from.living(), b = to.living();
+      if (a.length - b.length < 2 || !from.idle) break;
+      const seat = to.openSeat(now), A = sum(a, chips), B = sum(b, chips);
+      if (seat == null) break;
+      const gap = p => Math.abs((A - p.stack) / (a.length - 1) - (B + p.stack) / (b.length + 1)), best = Math.min(...a.map(gap)), pick = a.filter(p => gap(p) === best), p = pick[randomInt(pick.length)];
+      Object.assign(p, this.blankHand(), { tb: to.no, seat });
+      this.tell(line`${p.name} ย้ายไปโต๊ะ ${to.no + 1}`);
+      moved = true;
+    }
+    return moved;
+  }
+
+  // แจกให้ทุกโต๊ะที่จบมือแล้ว
+  dealAll(now) {
+    let done = this.balance(now);
+    for (const t of this.tables) if (t.idle && t.startHand(now)) done = true;
+    return done;
+  }
+
+  // ระหว่างมือ: จัดโต๊ะ รอคนซื้อใหม่ พักเบรก จบทัวร์ หรือแจกมือถัดไป คืน true เมื่อมีอะไรเปลี่ยน
   between(now) {
     const s = this.s;
     if (s.newRules) this.applyRules(s.newRules);
     this.fill(now);
     if (this.cash) return this.startHand(now);
-    if (this.seated().filter(p => p.stack > 0).length < 2) {
+    if (s.calm != null) {
+      if (now < s.calm) return false;
+      s.calm = null;
+    }
+    if (!this.tables.every(t => t.idle)) {
+      if (s.breakDue || s.round || this.fits(now) || this.onBubble) return false; // รออีกโต๊ะจบมือ แล้วพัก รวมโต๊ะ หรือแจกพร้อมกัน
+      return this.dealAll(now);
+    }
+    if (s.side ? this.fits(now) : this.crowded) {
+      if (s.side) { this.merge(); this.log(line`รวมเป็นโต๊ะเดียว`); }
+      else { s.side = freshSide(s); this.fill(now); this.split(); this.tell(line`แยกเป็น 2 โต๊ะ`); }
+      s.round = null; s.calm = now + CALM_MS;
+      return true;
+    }
+    if (this.sitting().filter(p => p.stack > 0).length < 2) {
       const last = !this.deciding().length || (s.waitEnds != null && now >= s.waitEnds);
       if (last && !this.waiting().length) { this.finish(); return true; } // ยังมีคนในคิว: รอจนได้ที่นั่งหรือปิดรับ
       if (s.waitEnds != null) return false;
@@ -690,18 +820,19 @@ export class Table {
       s.breakDue = null;
       if (ms || addon) {
         s.breakEnds = now + Math.max(ms, addon ? ADDON_MS : 0); s.addonOpen = addon; s.addonOnly = !ms;
-        this.log(ms ? line`พักเบรก ${s.cfg.breakMin} นาที` : line`เปิดให้ซื้อ add-on`);
+        this.tell(ms ? line`พักเบรก ${s.cfg.breakMin} นาที` : line`เปิดให้ซื้อ add-on`);
         return true;
       }
       s.levelEnds = now + s.cfg.levelMin * 60000;
     }
     if (s.breakEnds != null) {
-      const answered = s.addonOnly && !this.deciding().length && !this.seated().some(p => this.canAddon(p) && p.conn && !p.sitOut);
+      const answered = s.addonOnly && !this.deciding().length && !this.sitting().some(p => this.canAddon(p) && p.conn && !p.sitOut);
       if (now < s.breakEnds && !answered) return false;
       s.breakEnds = null; s.addonOpen = s.addonOnly = false;
       s.levelEnds = now + s.cfg.levelMin * 60000;
     }
-    return this.startHand(now);
+    s.round = s.side && this.onBubble ? [] : null;
+    return this.dealAll(now);
   }
 
   finish() {
@@ -715,7 +846,7 @@ export class Table {
       p.head = 0;
     });
     this.score();
-    Object.assign(s, { deal: null, dealAsk: null, phase: 'finished', street: null, levelEnds: null, breakDue: null, breakEnds: null, addonOpen: false, waitEnds: null });
+    Object.assign(s, { deal: null, dealAsk: null, phase: 'finished', street: null, levelEnds: null, breakDue: null, breakEnds: null, addonOpen: false, waitEnds: null, calm: null, round: null });
     this.clearHand();
   }
 
@@ -723,21 +854,21 @@ export class Table {
 
   start(now) {
     const s = this.s;
-    if (s.phase !== 'lobby' || this.seated().filter(p => p.conn).length < 2) return false;
+    if (s.phase !== 'lobby' || this.sitting().filter(p => p.conn).length < 2) return false;
     if (!this.cash) {
       s.players = s.players.filter(p => p.conn); // คนที่หลุดไปก่อนเริ่มไม่นับ
+      this.tidyLobby();
       this.fill(now);
       for (const p of s.players) { p.head = s.cfg.bounty; this.earlyBird(p); }
       for (const q of s.queue) q.early = q.conn; // มาทันแต่โต๊ะเต็ม ได้โบนัสตอนได้นั่ง
-      if (s.cfg.earlyPct) this.log(line`Early bird: ทุกคนที่มาทันได้ชิปเพิ่ม ${s.cfg.earlyPct}%`);
+      if (s.cfg.earlyPct) this.tell(line`Early bird: ทุกคนที่มาทันได้ชิปเพิ่ม ${s.cfg.earlyPct}%`);
     }
     s.phase = 'playing'; Object.assign(s, { startAt: null, startLate: false, startMin: null, startGo: null });
     if (!this.cash) {
       s.level = 0; s.levelEnds = now + s.cfg.levelMin * 60000;
     }
-    s.shuffleAt = null; s.shuffleLv = 0;
-    this.shuffleSeats();
-    this.startHand(now);
+    if (s.side) this.split();
+    for (const t of this.tables) { t.s.shuffleAt = null; t.s.shuffleLv = 0; t.shuffleSeats(); t.startHand(now); }
     return true;
   }
 
@@ -745,7 +876,7 @@ export class Table {
   setStart(at, now, min = this.s.startMin) {
     const s = this.s;
     if (s.phase !== 'lobby' || (at != null && !(Number.isInteger(at) && at > now && at < now + START_MAX))) return false;
-    if (min != null && !(Number.isInteger(min) && min >= 2 && min <= MAX_SEATS)) return false;
+    if (min != null && !(Number.isInteger(min) && min >= 2 && min <= maxSeats(s.cfg))) return false;
     Object.assign(s, { startAt: at ?? null, startMin: min ?? null, startLate: false, startGo: null });
     return true;
   }
@@ -754,7 +885,7 @@ export class Table {
   startDue(now) {
     const s = this.s, timed = s.startAt != null;
     if ((!timed && !s.startMin) || (timed && now < s.startAt)) return false;
-    if (this.seated().filter(p => p.conn).length < (s.startMin || 2)) {
+    if (this.sitting().filter(p => p.conn).length < (s.startMin || 2)) {
       const changed = s.startGo != null || s.startLate !== timed;
       s.startGo = null; s.startLate = timed;
       return changed;
@@ -781,6 +912,7 @@ export class Table {
     const back = this.cash ? [] : s.players.filter(p => p.conn && p.seat == null).sort((a, b) => a.place - b.place).map(({ token, name, conn }) => ({ token, name, conn }));
     const fresh = Table.create(s.cfg).s;
     this.s = Object.assign(fresh, { players: keep, nextId: s.nextId, season: s.season, recap: s.recap, chat: s.chat, accounts: s.accounts, statsOn: s.statsOn, desk: s.desk, queue: [...back, ...s.queue.filter(q => !s.players.some(p => p.token === q.token))] });
+    if (s.side) { this.s.side = freshSide(this.s); this.tidyLobby(); }
     this.fill(0);
   }
 
@@ -791,14 +923,15 @@ export class Table {
     // เงินและค่าหัวแก้ได้ก่อนเริ่มเท่านั้น (bubble protection แก้ได้จนกว่าจะปิดรับ)
     if (!this.cash && s.phase !== 'lobby') for (const k of ['buyIn', 'addonCost', 'payout', 'payTable', 'bountyMode', 'bounty', 'feePct', 'earlyPct', ...(this.closed ? ['bubble'] : [])]) c[k] = s.cfg[k];
     const r = { ...cleanRules(c, this.cash), ...(!this.cash && cleanTour(c, s.cfg.sb)) };
-    if (this.midHand) s.newRules = r; else this.applyRules(r); // กลางมือให้มีผลมือถัดไป
-    this.log(this.midHand ? line`เจ้าห้องเปลี่ยนกติกา มีผลมือถัดไป` : line`เจ้าห้องเปลี่ยนกติกา`);
+    const busy = this.tables.some(t => t.midHand);
+    if (busy) s.newRules = r; else this.applyRules(r); // กลางมือให้มีผลมือถัดไป
+    this.tell(busy ? line`เจ้าห้องเปลี่ยนกติกา มีผลมือถัดไป` : line`เจ้าห้องเปลี่ยนกติกา`);
     return true;
   }
 
   applyRules(r) {
     const s = this.s;
-    if (r.shuffleEvery !== s.cfg.shuffleEvery || r.shuffleBy !== s.cfg.shuffleBy) { s.shuffleAt = null; s.shuffleLv = s.level; } // เริ่มนับใหม่
+    if (r.shuffleEvery !== s.cfg.shuffleEvery || r.shuffleBy !== s.cfg.shuffleBy) for (const t of this.tables) { t.s.shuffleAt = null; t.s.shuffleLv = s.level; } // เริ่มนับใหม่
     if (r.bankSec !== s.cfg.bankSec) for (const p of s.players) p.bank = r.bankSec * 1000;
     Object.assign(s.cfg, r);
     s.newRules = null;
@@ -833,7 +966,7 @@ export class Table {
     const s = this.s, w = mains[0]?.[0], paid = {};
     if (!s.cfg.sevenTwo || !w || !mains.every(m => m.length === 1 && m[0] === w) || !is72o(w.cards)) return null;
     w.show = true;
-    for (const p of s.players) {
+    for (const p of this.here()) {
       if (!p.inHand || p === w) continue;
       const n = Math.min(s.cfg.sevenTwo * s.bb, p.stack);
       if (n) { p.stack -= n; w.stack += n; paid[p.id] = n; }
@@ -853,7 +986,7 @@ export class Table {
   canPlay(p) { return p.stack > 0 && (!this.cash || (!p.sitOut && p.conn)); }
 
   clearHand() {
-    for (const p of this.s.players) Object.assign(p, this.blankHand());
+    for (const p of this.here()) Object.assign(p, this.blankHand());
     Object.assign(this.s, {
       street: null, board: [], board2: null, vote: null, runs: 0, bomb: false, acts: [], bankOn: false,
       turn: null, deadline: null, nextAt: null, curBet: 0, ante: 0, each: 0, result: null, runAt: null,
@@ -873,7 +1006,8 @@ export class Table {
     const at = k => ps[(bbI + k + ps.length * 2) % ps.length];
     const bbP = at(0), sbP = at(-1), btnP = ps.length === 2 ? sbP : at(-2);
     const { sb, bb, ante } = this.blindsAt(s.level);
-    Object.assign(s, { sb, bb, handLevel: s.level, btn: btnP.seat, handNo: s.handNo + 1, street: 'pre', deck: newDeck(), minRaise: bb });
+    Object.assign(s, { sb, bb, handLevel: s.level, btn: btnP.seat, handNo: Math.max(...this.tables.map(t => t.s.handNo)) + 1, street: 'pre', deck: newDeck(), minRaise: bb });
+    if (s.shuffled < 0) s.shuffled = s.handNo;
     for (const p of ps) {
       p.inHand = true; p.startStack = p.stack; p.cards = [s.deck.pop(), s.deck.pop()];
       p.bank = Math.min(s.cfg.bankSec * 1000, p.bank + 2000); // เวลาสำรองเติมคืนมือละ 2 วิ
@@ -959,6 +1093,7 @@ export class Table {
 
   act(id, type, amt, now) {
     const s = this.s, p = this.byId(id);
+    if (this.at(p) !== this) return this.at(p).act(id, type, amt, now);
     if (!p || s.turn !== id || s.pausedAt != null) return false;
     const o = this.options(p);
     if (type === 'fold') { p.folded = true; p.last = 'Fold'; }
@@ -988,12 +1123,20 @@ export class Table {
     while (!s.deal && s.levelEnds != null && now >= s.levelEnds) {
       s.level++; changed = true;
       const b = this.blindsAt(s.level), { breakEvery, addonAt } = s.cfg;
-      this.log(line`Blind ขึ้นเป็น ${b.sb}/${b.bb}${b.ante ? ` ante ${b.ante}` : ''} ตั้งแต่มือถัดไป`);
+      this.tell(line`Blind ขึ้นเป็น ${b.sb}/${b.bb}${b.ante ? ` ante ${b.ante}` : ''} ตั้งแต่มือถัดไป`);
       const rest = breakEvery > 0 && s.level % breakEvery === 0, addon = s.level === addonAt;
       // พักหลังจบมือนี้ นาฬิกา level หยุดรอจนเลิกพัก
       if (rest || addon) { s.breakDue = { rest, addon }; s.levelEnds = null; }
       else s.levelEnds += s.cfg.levelMin * 60000;
     }
+    let step = false;
+    for (const t of this.tables) if (!t.no || s.side) step = t.step(now) || step; // โต๊ะแรกจบมือแล้วอาจรวมโต๊ะไปแล้ว
+    return step || (this.tables.some(t => t.idle) && this.between(now)) || changed;
+  }
+
+  // หนึ่งจังหวะของโต๊ะนี้: หมดเวลาคิด หรือถึงเวลาเปิดไพ่ต่อ/จบมือ
+  step(now) {
+    const s = this.s;
     if (s.turn && now >= s.deadline) {
       const p = this.byId(s.turn), n = p.timeouts + 1;
       // หมดเวลาปกติแล้วใช้เวลาสำรองต่อให้เอง ยกเว้นคนที่ปล่อยหมดเวลามาแล้วตาก่อน
@@ -1012,14 +1155,13 @@ export class Table {
       else this.dealNext(now);
       return true;
     }
-    if (s.street === null && s.nextAt == null) return this.between(now) || changed;
-    return changed;
+    return false;
   }
 
   dealNext(now) {
     const s = this.s;
     if (s.vote) { s.vote = null; s.runs = 1; }
-    for (const p of s.players) { p.bet = 0; p.acted = false; if (!p.folded && !p.allIn) p.last = ''; }
+    for (const p of this.here()) { p.bet = 0; p.acted = false; if (!p.folded && !p.allIn) p.last = ''; }
     s.curBet = 0; s.minRaise = s.bb;
     if (s.street === 'river') {
       if (!s.board2 || s.board2.length === 5) return this.settle(now);
@@ -1046,7 +1188,7 @@ export class Table {
 
   // แบ่งกองหลัก/กองข้างจากยอดที่แต่ละคนลง
   pots(amountOf = p => p.total) {
-    const all = this.s.players.filter(p => p.inHand), alive = all.filter(p => !p.folded);
+    const all = this.here().filter(p => p.inHand), alive = all.filter(p => !p.folded);
     const levels = [...new Set(alive.map(amountOf))].filter(x => x > 0).sort((a, b) => a - b);
     const pots = [];
     let prev = 0;
@@ -1078,7 +1220,7 @@ export class Table {
   settle(now) {
     const s = this.s, alive = this.alive(), showdown = alive.length > 1;
     // คืนส่วนที่ไม่มีใครตาม
-    const byTotal = s.players.filter(p => p.inHand).sort((a, b) => b.total - a.total);
+    const byTotal = this.here().filter(p => p.inHand).sort((a, b) => b.total - a.total);
     const [top, second] = byTotal;
     if (!top.folded && top.total > second.total) { top.stack += top.total - second.total; top.total = second.total; }
 
@@ -1117,17 +1259,17 @@ export class Table {
     if (bounty) this.log(line`${this.byId(bounty.id).name} ชนะด้วย 7-2 ได้เพิ่ม ${bounty.total}`);
 
     s.history.push({
-      no: s.handNo, bomb: s.bomb, bb: s.bb, board: [...s.board], board2: s.board2 && [...s.board2], pot, rake, bounty: bounty?.total || 0, each: s.each, acts: s.acts,
-      rows: s.players.filter(p => p.inHand).map(p => ({
+      no: s.handNo, ...(s.side && { tb: this.no }), bomb: s.bomb, bb: s.bb, board: [...s.board], board2: s.board2 && [...s.board2], pot, rake, bounty: bounty?.total || 0, each: s.each, acts: s.acts,
+      rows: this.here().filter(p => p.inHand).map(p => ({
         id: p.id, name: p.name, cards: p.cards, show: p.show || this.picked(p).every(Boolean), pick: this.picked(p), folded: p.folded, put: p.total + (p.seat === s.bbSeat ? s.ante : 0), net: p.stack - p.startStack, hand: hands[p.id]?.join(' / ') || '',
       })),
     });
-    if (s.history.length > HISTORY) s.history.shift();
+    if (s.history.length > HISTORY * this.tables.length) s.history.shift();
     s.ante = 0;
-    for (const p of s.players) { p.bet = 0; p.total = 0; p.allIn = p.allIn && p.stack === 0; }
+    for (const p of this.here()) { p.bet = 0; p.total = 0; p.allIn = p.allIn && p.stack === 0; }
 
     if (!this.cash) {
-      const out = s.players.filter(p => p.inHand && p.stack === 0).sort((a, b) => a.startStack - b.startStack); // ชิปน้อยกว่าถือว่าตกก่อน
+      const out = this.here().filter(p => p.inHand && p.stack === 0).sort((a, b) => a.startStack - b.startStack); // ชิปน้อยกว่าถือว่าตกก่อน
       const kos = [];
       for (const p of out) {
         const k = this.payKnockout(p, last[p.id] || []);
@@ -1136,27 +1278,32 @@ export class Table {
         const free = GHOSTS.map((_, i) => i).filter(i => !s.players.some(x => x.boo === i));
         p.boo = free.length ? free[randomInt(free.length)] : randomInt(GHOSTS.length);
       }
+      // แจกพร้อมกันสองโต๊ะแล้วตกรอบทั้งคู่ นับเหมือนตกในมือเดียวกัน: เริ่มมือด้วยชิปมากกว่าได้อันดับดีกว่า
+      if (s.round && out.length) {
+        s.round.push(...out.map(p => ({ id: p.id, n: p.startStack, out: p.out })));
+        const nos = s.round.map(x => x.out).sort((a, b) => a - b);
+        s.round.sort((a, b) => a.n - b.n).forEach((x, i) => { x.out = this.byId(x.id).out = nos[i]; });
+      }
       if (kos.length) s.result.kos = kos;
       if (out.length) s.result.out = out.map(p => ({ id: p.id, by: (last[p.id] || []).map(w => w.id), again: this.canReenter(p) }));
       for (const k of kos) this.log(line`${k.by.map(b => this.byId(b.id).name).join(', ')} น็อก ${this.byId(k.id).name} ได้ค่าหัว ${sum(k.by, b => b.cash)}`);
       this.rank();
-      for (const p of out) this.log(this.canReenter(p) ? line`${p.name} ชิปหมด ยังซื้อใหม่ได้` : line`${p.name} ตกรอบ อันดับ ${p.place}`);
+      for (const p of out) this.tell(this.canReenter(p) ? line`${p.name} ชิปหมด ยังซื้อใหม่ได้` : line`${p.name} ตกรอบ อันดับ ${p.place}`);
     }
-    this.onHand?.({ ...s.history.at(-1), pots, wins, showdown, runAt: s.runAt, out: s.result.out, full: this.runout() });
+    this.main.onHand?.({ ...s.history.at(-1), pots, wins, showdown, runAt: s.runAt, out: s.result.out, full: this.runout() });
     s.street = 'end'; s.turn = null; s.deadline = null;
-    s.nextAt = now + (showdown ? 7000 : 3500) + (runs.length > 1 ? 3000 : 0) + (bounty ? 2500 : 0) + (!showdown && s.players.some(p => p.inHand && this.picked(p).some(Boolean)) ? 1500 : 0);
+    s.nextAt = now + (showdown ? 7000 : 3500) + (runs.length > 1 ? 3000 : 0) + (bounty ? 2500 : 0) + (!showdown && this.here().some(p => p.inHand && this.picked(p).some(Boolean)) ? 1500 : 0);
   }
 
   endHand(now) {
-    const s = this.s;
-    for (const p of s.players) if (p.leaving) this.standUp(p);
+    for (const p of this.here()) if (p.leaving) this.standUp(p);
     this.clearHand();
-    this.between(now);
+    this.main.between(now);
   }
 
   // ต่อกลับมาระหว่างตาตัวเอง: มีเวลาคิดอย่างน้อย 12 วินาที (ไม่เกินเวลาปกติของตา) ให้ตาละครั้ง
   backInTurn(id, now) {
-    const s = this.s, ms = Math.min(12000, s.cfg.turnSec * 1000);
+    const { s } = this.at(this.byId(id)), ms = Math.min(12000, s.cfg.turnSec * 1000);
     if (s.turn !== id || s.pausedAt != null || s.bankOn || this.byId(id).sitOut || s.backNo === s.turnNo || s.deadline - now >= ms) return;
     s.backNo = s.turnNo; s.deadline = now + ms;
   }
@@ -1165,14 +1312,14 @@ export class Table {
 
   // เลือกใบที่จะโชว์ (i = 0, 1 หรือไม่ระบุ = ทั้งคู่) เลือกไว้ก่อนได้ เปิดจริงตอนจบมือ ระหว่างมือเปลี่ยนใจได้ เปิดแล้วเอาคืนไม่ได้
   showCards(id, i, on = true, now = 0) {
-    const p = this.byId(id), end = this.s.street === 'end';
-    if (!(end || this.midHand) || !p?.inHand || p.show || ![0, 1, undefined].includes(i) || (end && !on)) return false;
+    const p = this.byId(id), t = this.at(p), end = t.s.street === 'end';
+    if (!(end || t.midHand) || !p?.inHand || p.show || ![0, 1, undefined].includes(i) || (end && !on)) return false;
     const next = this.picked(p).map((x, k) => i === undefined || i === k ? !!on : x);
     if (next.join() === this.picked(p).join()) return false;
     p.pick = next;
     if (!end) return true;
-    if (this.s.nextAt != null) this.s.nextAt = Math.max(this.s.nextAt, now + 3500); // ให้เพื่อนดูทัน
-    const row = this.s.history.at(-1)?.rows.find(r => r.id === id);
+    if (t.s.nextAt != null) t.s.nextAt = Math.max(t.s.nextAt, now + 3500); // ให้เพื่อนดูทัน
+    const row = this.s.history.find(g => g.no === t.s.handNo)?.rows.find(r => r.id === id);
     if (row) { row.pick = next; row.show = next.every(Boolean); }
     return true;
   }
@@ -1180,14 +1327,19 @@ export class Table {
   // ---------- สิ่งที่ผู้เล่นแต่ละคนมีสิทธิ์เห็น ----------
 
   // มือย้อนหลัง ใหม่สุดอยู่ก่อน ไพ่คนอื่นเห็นเฉพาะที่เปิดแล้ว
+  // เล่นสองโต๊ะ: เห็นของโต๊ะที่นั่งอยู่ กับทุกมือที่ตัวเองได้ไพ่
   historyFor(id) {
-    return this.s.history.map(g => ({
+    const tb = this.byId(id)?.tb || 0;
+    return this.s.history.filter(g => (g.tb || 0) === tb || g.rows.some(r => r.id === id)).map(g => ({
       ...g, rows: g.rows.map(({ show, pick, ...r }) => ({ ...r, me: r.id === id, cards: show || r.id === id ? r.cards : pick?.some(Boolean) ? r.cards.map((c, i) => pick[i] ? c : null) : null })),
     })).reverse();
   }
 
-  viewFor(id, now, token = this.byId(id)?.token) {
-    const s = this.s, t = s.pausedAt ?? now, me = this.byId(id);
+  // look = ขอดูโต๊ะไหน ไม่ระบุคือโต๊ะที่ตัวเองนั่ง
+  viewFor(id, now, token = this.byId(id)?.token, look) {
+    const me = this.byId(id), at = this.tables[look] || this.at(me);
+    if (at !== this) return at.viewFor(id, now, token, at.no);
+    const s = this.s, t = s.pausedAt ?? now, two = !!s.side;
     const left = x => x == null ? null : Math.max(0, x - t);
     const money = this.money(), bonus = p => money && { prize: money.prize[p.id], won: p.won, head: s.cfg.bountyMode === 'mystery' ? 0 : p.head, kos: p.kos };
     const line = this.waiting(), pos = token ? line.findIndex(q => q.token === token) + 1 : 0;
@@ -1204,13 +1356,16 @@ export class Table {
       keepLeft: line.length && this.canReenter(me) && me.seat != null && !me.noRebuy ? left(me.keepTill) : null,
       money: money && { entries: money.entries, pool: money.pool, fee: money.fee, prizes: money.prizes, closed: this.closed }, dealt: s.dealt?.method,
       canDeal: this.canDeal(me), dealAsk: s.dealAsk, deal: s.deal && { ...s.deal, left: left(s.deal.ends), mine: me && me.id in s.deal.shares ? s.deal.yes.includes(me.id) || null : false },
+      // tb = โต๊ะที่กำลังดู, mine = โต๊ะที่นั่งอยู่, hold = จบมือแล้วแต่ต้องรออีกโต๊ะ, loose = ante ที่ไม่ได้อยู่กับใคร
+      ...(two && { tb: this.no, mine: me ? me.tb : null, tables: this.tables.map(x => x.living().length), hold: s.phase === 'playing' && this.idle && s.calm == null && s.breakEnds == null, bubble: !!s.round }),
+      calm: left(s.calm), soon: s.phase === 'playing' && this.crowded, loose: sum(this.tables, x => x.s.ante),
       stats: s.statsOn == null ? null : { on: s.statsOn, n: s.players.filter(p => p.seat != null && s.accounts[p.token]).length, mine: !!s.accounts[token] },
-      pot: sum(s.players, p => p.total) + s.ante, pots: this.pots(p => p.total - p.bet).map(p => p.amount),
+      pot: sum(this.here(), p => p.total) + s.ante, pots: this.pots(p => p.total - p.bet).map(p => p.amount),
       bomb: s.bomb, board2: s.board2, vote: s.vote && { yes: s.vote, left: left(s.nextAt) }, bankOn: s.bankOn, newRules: s.newRules,
       bombNext: s.bombNext, bombIn: !this.cash ? null : s.bombNext ? 1 : s.cfg.bombEvery ? s.cfg.bombEvery - s.handNo % s.cfg.bombEvery : null,
       rake: s.rake, result: s.result, recap: !!s.recap, shuffled: s.handNo > 0 && s.shuffled === s.handNo, log: s.log.slice(-15), opts: me && s.turn === me.id ? this.options(me) : null,
-      players: s.players.map(p => p.seat == null ? { // ไม่ได้นั่งอยู่: ส่งเท่าที่ใช้ในหน้าสรุป
-        id: p.id, name: p.name, seat: null, conn: p.conn, stack: p.stack, total: 0, bought: p.bought, place: p.place, buys: p.buys, ...(this.cash && { tops: p.tops }), addon: p.addon, noRebuy: p.noRebuy, boo: p.boo, cards: [], ...bonus(p),
+      players: s.players.map(p => p.seat == null || p.tb !== this.no ? { // ไม่ได้นั่งโต๊ะนี้: ส่งเท่าที่ใช้ในหน้าสรุป
+        id: p.id, name: p.name, seat: null, ...(two && p.seat != null && { tb: p.tb }), conn: p.conn, stack: p.stack, total: p.total, bought: p.bought, place: p.place, buys: p.buys, ...(this.cash && { tops: p.tops }), addon: p.addon, noRebuy: p.noRebuy, boo: p.boo, cards: [], ...bonus(p),
       } : ({
         id: p.id, name: p.name, seat: p.seat, conn: p.conn, stack: p.stack, bought: p.bought, sitOut: p.sitOut,
         place: p.place, inHand: p.inHand, folded: p.folded, allIn: p.allIn, bet: p.bet, total: p.total, last: p.last, show: p.show,

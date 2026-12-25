@@ -4,7 +4,7 @@ const nth = x => x + (x % 100 > 10 && x % 100 < 14 ? 'th' : ['th', 'st', 'nd', '
 
 export const EN = {
   // ---------- หน้าแรก ----------
-  'Texas Hold\'em โต๊ะเดียว ไม่เกิน 10 คน': 'Texas Hold\'em, one table, 10 seats',
+  'Texas Hold\'em โต๊ะละ 10 คน ทัวร์ได้ 2 โต๊ะ': 'Texas Hold\'em, 10 seats, 2 tables in tournaments',
   'ส่งลิงก์ให้เพื่อนแล้วเล่นได้เลย': 'Send your friends a link and play',
   'ชื่อที่ให้เพื่อนเห็น': 'Name your friends will see',
   'เข้าห้องเพื่อน': 'Join a friend\'s room',
@@ -1004,4 +1004,21 @@ export const EN = {
   'ยอดเงิน รายชื่อ และ log ทั้งหมดของงานนี้จะหายจากระบบ กู้คืนไม่ได้': 'All amounts, names and the log of this game will be gone. This cannot be undone',
   '{0} วินาที': '{0} sec',
   'อีก {0}': 'In {0}',
+  '{0} ย้ายไปโต๊ะ {1}': '{0} moves to table {1}',
+  'รวมเป็นโต๊ะเดียว': 'Tables merged into one',
+  'แยกเป็น 2 โต๊ะ': 'Split into 2 tables',
+  'คนเกิน 10 แล้วแยกให้เอง เหลือ 10 คนก็รวมกลับ ถ้าปิดไว้ คนที่ 11 ต้องต่อคิว': 'With more than 10 players the game splits, and merges again at 10. When off, player 11 has to queue',
+  'คนเกิน 10 แยกเป็น 2 โต๊ะ เหลือ 10 คนรวมกลับโต๊ะเดียว': 'More than 10 players split into 2 tables, back to one table at 10',
+  'รวมเป็นโต๊ะเดียว\nสุ่มที่นั่งใหม่': 'One table now\nSeats redrawn',
+  'แยกเป็น 2 โต๊ะ\nคุณอยู่โต๊ะ {0}': 'Split into 2 tables\nYou are at table {0}',
+  'ใกล้ได้เงินแล้ว\nแจกพร้อมกันสองโต๊ะ': 'Near the money\nDealing together',
+  'รออีกโต๊ะเล่นมือนี้จบ': 'Waiting for\nthe other table',
+  'เลือกโต๊ะที่จะดู': 'Choose a table to watch',
+  'โต๊ะ {0}': 'Table {0}',
+  ' มีคุณ': ' · you',
+  'คุณย้ายมาโต๊ะนี้ ให้สองโต๊ะคนใกล้เคียงกัน': 'You moved here to keep both tables even',
+  'จบมือนี้จะแยกเป็น 2 โต๊ะ แล้วคุณได้นั่งเลย': 'The game splits into 2 tables after this hand and you get a seat',
+  'กำลังดูโต๊ะ {0} ถึงตาคุณจะกลับเอง': 'Watching table {0}. You go back when it is your turn',
+  'กลับโต๊ะ {0}': 'Back to table {0}',
+  'ไปดูโต๊ะ {0}': 'Watch table {0}',
 };

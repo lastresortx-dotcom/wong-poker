@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>The Final Table · Texas Hold'em กับเพื่อน</title>
-<meta name="description" content="เปิดโต๊ะ Texas Hold'em เล่นกับเพื่อนสูงสุด 10 คน แค่ส่งลิงก์">
+<meta name="description" content="เปิดโต๊ะ Texas Hold'em เล่นกับเพื่อน โต๊ะละ 10 คน ทัวร์ได้ถึง 20 คน แค่ส่งลิงก์">
 <meta name="theme-color" content="#151619">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%231f2d5c'/><path d='M16 5C21 11 26 14 26 19a5 5 0 0 1-8 3l2 5h-8l2-5a5 5 0 0 1-8-3c0-5 5-8 10-14z' fill='white'/></svg>">
 <link rel="manifest" href="manifest.webmanifest">
@@ -28,7 +28,7 @@
   <div id="langBox"></div>
   <h1>The Final<br>Table <i class="neon" id="neon" hidden>LIVE!</i></h1>
   <div id="tabBox" hidden></div>
-  <p class="lead" id="lead">Texas Hold'em โต๊ะเดียว ไม่เกิน 10 คน<br>ส่งลิงก์ให้เพื่อนแล้วเล่นได้เลย</p>
+  <p class="lead" id="lead">Texas Hold'em โต๊ะละ 10 คน ทัวร์ได้ 2 โต๊ะ<br>ส่งลิงก์ให้เพื่อนแล้วเล่นได้เลย</p>
 
   <div id="account" class="stackv" hidden></div>
   <div id="onsite" hidden></div>
@@ -75,6 +75,7 @@
 <div id="room" hidden>
   <header>
     <button id="info" type="button"></button>
+    <div id="tables" role="group" hidden></div>
     <nav>
       <button class="btn small" id="inviteBtn">ชวนเพื่อน</button>
       <button class="btn small" id="scoreBtn">สรุป</button>

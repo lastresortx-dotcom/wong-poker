@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Table, bestHand, score5, newDeck, randomInt, cleanConfig, levelsFor, SPEEDS, estimate, estimateLeft, prizeList, dealShares, payoutFor, cleanPay, PAY_TABLE, positions, anteAt, antesFor, roundAnte } from '../js/engine.js';
+import { Table, bestHand, score5, newDeck, randomInt, cleanConfig, levelsFor, SPEEDS, estimate, estimateLeft, prizeList, dealShares, payoutFor, cleanPay, PAY_TABLE, positions, halves, maxSeats, anteAt, antesFor, roundAnte } from '../js/engine.js';
 import { fastScore, equity, tableOdds, newGame, recordHand, gameDoc, addCards } from '../js/stats.js';
 import { GHOSTS } from '../js/ghosts.js';
 import { recapOf, nicknames } from '../js/recap.js';
@@ -974,4 +974,154 @@ for (const mode of ['cash', 'tournament']) test(`จำลองสุ่ม ${m
   if (mode === 'cash') assert.ok(seen.votes && seen.twice && seen.bounty && seen.bomb, JSON.stringify(seen));
   else assert.ok(seen.ante && seen.each && seen.rest && seen.rebuy && seen.addon && seen.late && seen.wait && seen.queue && seen.ask && seen.dealt && seen.mystery, JSON.stringify(seen));
   assert.ok(docSize > 0 && docSize < 200000); assert.ok(recapSize < 12000, `ไฮไลต์ ${recapSize}`); console.log(`${mode}: สรุปเกมใหญ่สุด ${docSize} ตัวอักษร, ${hands} มือ ${JSON.stringify(seen)}`);
+});
+
+// ---------- ทัวร์สองโต๊ะ ----------
+
+const crowd = (n, o = {}) => { const t = Table.create({ mode: 'tournament', split: true, sb: 50, stack: 10000, turnSec: 30, levelMin: 5, ...o }); for (let i = 0; i < n; i++) assert.ok(t.join('t' + i, 'P' + i)); return t; };
+const sizes = t => t.tables.map(x => x.living().length).sort((a, b) => b - a);
+const seatsOk = t => { for (const x of t.tables) { const ps = x.seated(); assert.ok(ps.length <= 10); assert.equal(new Set(ps.map(p => p.seat)).size, ps.length); } };
+const passHand = (x, now) => { while (x.s.turn) assert.ok(x.act(x.s.turn, x.options(x.byId(x.s.turn)).toCall ? 'fold' : 'check', 0, now)); assert.equal(x.s.street, 'end'); }; // ทุกคนหมอบให้ BB
+const dropOut = (t, p) => { p.stack = 0; p.out = ++t.s.outNo; p.keepTill = 0; t.rank(); };
+
+test('แบ่งสองโต๊ะ: ชิปเฉลี่ยใกล้กันที่สุด และเท่ากันหมดก็สุ่ม', () => {
+  const gap = (c, two) => { const s = [0, 0], n = [0, 0]; c.forEach((x, i) => { s[+two.has(i)] += x; n[+two.has(i)]++; }); return Math.abs(s[0] / n[0] - s[1] / n[1]); };
+  for (let k = 0; k < 60; k++) {
+    const n = 11 + k % 4, c = Array.from({ length: n }, () => 100 * (1 + randomInt(300))), two = halves(c);
+    assert.equal(two.size, n >> 1);
+    let best = Infinity;
+    for (let m = 0; m < 1 << n; m++) { let b = 0; for (let x = m; x; x &= x - 1) b++; if (b === n >> 1) best = Math.min(best, gap(c, { has: i => !!(m >> i & 1) })); }
+    assert.ok(gap(c, two) < best + 1e-6);
+    if (k > 11) break;
+  }
+  const seen = new Set(); for (let k = 0; k < 30; k++) seen.add([...halves(Array(12).fill(500))].sort().join()); assert.ok(seen.size > 20);
+  const now = Date.now(); halves(Array.from({ length: 20 }, () => 1 + randomInt(1e6))); assert.ok(Date.now() - now < 400);
+  assert.deepEqual([maxSeats({ mode: 'tournament', split: true }), maxSeats({ mode: 'tournament' }), maxSeats({ mode: 'cash', split: true })], [20, 10, 10]);
+});
+
+test('สองโต๊ะ: เปิดเองเมื่อคนที่ 11 เข้า คนออกแล้วรวม ปิดไว้ก็ต่อคิวเหมือนเดิม', () => {
+  const t = crowd(10); assert.equal(t.tables.length, 1);
+  assert.ok(t.join('a', 'A')); assert.deepEqual(sizes(t), [6, 5]); seatsOk(t);
+  t.leave(t.byToken('a').id, 0); assert.equal(t.tables.length, 1); seatsOk(t);
+  const u = crowd(20); assert.deepEqual(sizes(u), [10, 10]); assert.equal(u.join('x', 'X'), null); assert.ok(u.enqueue('x', 'X', 0)); assert.equal(u.s.queue.length, 1);
+  for (const p of u.tables[0].living().slice(0, 4)) u.leave(p.id, 0);
+  assert.ok(sizes(u)[0] - sizes(u)[1] <= 1); seatsOk(u);
+  for (const o of [{ split: false }, { mode: 'cash' }]) { const w = Table.create({ mode: 'tournament', split: true, ...o }); for (let i = 0; i < 10; i++) w.join('t' + i, 'P'); assert.equal(w.join('x', 'X'), null); assert.equal(w.tables.length, 1); }
+  assert.ok(t.setStart(null, 0, 20)); assert.equal(t.setStart(null, 0, 21), false);
+});
+
+test('สองโต๊ะ: เริ่มพร้อมกัน เลขมือไม่ซ้ำ แต่ละโต๊ะเดินเอง และเซฟแล้วเปิดต่อได้', () => {
+  let t = crowd(13, { earlyPct: 20 }); P(t, 0).conn = false; assert.ok(t.start(0));
+  assert.deepEqual(sizes(t), [6, 6]); assert.deepEqual(t.tables.map(x => x.s.handNo), [1, 2]); assert.ok(t.tables.every(x => x.midHand)); assert.equal(chips(t) + t.tables[1].s.ante, 12 * 12000);
+  const [a, b] = t.tables; passHand(a, 1000); a.s.nextAt = 2000; t.tick(2000);
+  assert.deepEqual([a.s.handNo, b.s.handNo], [3, 2]); assert.equal(b.s.street, 'pre'); // โต๊ะ 1 แจกต่อได้ ไม่ต้องรอ
+  assert.ok(a.s.players === b.s.players && a.s.deck !== b.s.deck);
+  t = new Table(JSON.parse(JSON.stringify(t.s))); const [c, d] = t.tables;
+  assert.deepEqual([c.s.handNo, d.s.handNo, d.s.turn], [3, 2, b.s.turn]); assert.ok(t.act(d.s.turn, 'fold', 0, 2000)); // สั่งผ่านโต๊ะหลัก ไปถึงโต๊ะที่นั่ง
+  const due = d.s.deadline; t.pause(true, 3000); t.pause(false, 13000); assert.equal(d.s.deadline, due + 10000);
+});
+
+test('สองโต๊ะ: เห็นอีกโต๊ะได้แต่ไม่เห็นไพ่ในมือ', () => {
+  const t = crowd(14); t.start(0);
+  const p = t.tables[0].living()[0], own = t.viewFor(p.id, 0), other = t.viewFor(p.id, 0, p.token, 1);
+  assert.deepEqual([own.tb, own.mine, other.tb, other.mine], [0, 0, 1, 0]); assert.deepEqual(own.tables, [7, 7]);
+  assert.equal(own.players.find(x => x.id === p.id).cards.filter(Boolean).length, 2);
+  for (const v of [other, t.viewFor(undefined, 0, 'watch', 1)]) { assert.equal(v.players.filter(x => x.seat != null).length, 7); assert.ok(v.players.every(x => !x.cards.some(Boolean))); assert.equal(v.opts, null); assert.equal(v.players.length, 14); }
+  assert.equal(other.players.reduce((a, x) => a + x.stack + x.total, 0) + other.loose, 140000);
+  assert.ok(!/"deck"|"token"/.test(JSON.stringify([own, other])));
+  passHand(t.tables[1], 0); const q = t.tables[1].living()[0]; assert.ok(t.historyFor(q.id).length === 1 && t.historyFor(p.id).length === 0);
+});
+
+test('สองโต๊ะ: ย้ายคนเมื่อต่างกันสองคน เลือกคนที่ทำให้ชิปเฉลี่ยใกล้กันที่สุด', () => {
+  const t = crowd(14); t.start(0); const [a, b] = t.tables;
+  passHand(b, 0); b.clearHand(); for (const p of b.living().slice(0, 2)) dropOut(t, p); // เหลือ 7 กับ 5
+  b.living().forEach((p, i) => { p.stack = 9000 + i; });
+  passHand(a, 0); const ps = a.living(); a.clearHand(); ps.forEach((p, i) => { p.stack = [2000, 5000, 8000, 11000, 14000, 17000, 20000][i]; });
+  b.startHand(0); const wait = b.living().length; // โต๊ะ 2 กำลังเล่นอยู่ คนย้ายมานั่งรอมือถัดไป
+  const avg = l => l.reduce((x, p) => x + p.stack + p.total, 0) / l.length, gapIf = p => Math.abs(avg(ps.filter(x => x !== p)) - avg([...b.living(), p])), best = ps.reduce((x, p) => gapIf(p) < gapIf(x) ? p : x);
+  a.s.nextAt = null; t.tick(1); assert.equal(best.tb, 1); assert.equal(b.living().length, wait + 1); assert.equal(best.inHand, false); assert.ok(a.midHand); seatsOk(t);
+  assert.equal(t.viewFor(best.id, 1).mine, 1);
+});
+
+test('สองโต๊ะ: เหลือ 10 คนรออีกโต๊ะจบมือแล้วรวม เว้นให้ดูที่ใหม่ก่อนแจก', () => {
+  const t = crowd(12); t.start(0); const [a, b] = t.tables;
+  passHand(a, 0); a.clearHand(); a.s.nextAt = null; for (const p of a.living().slice(0, 2)) dropOut(t, p);
+  t.tick(1); assert.equal(a.s.street, null); assert.equal(t.viewFor(a.living()[0].id, 1).hold, true); assert.equal(t.tables.length, 2);
+  passHand(b, 2); t.tick(b.s.nextAt); assert.equal(t.tables.length, 1); assert.equal(t.living().length, 10); seatsOk(t);
+  assert.equal(t.s.street, null); assert.ok(t.viewFor('p1', t.s.calm - 2000).calm === 2000); t.tick(t.s.calm - 1); assert.equal(t.s.street, null); t.tick(t.s.calm); assert.equal(t.s.handNo, 3);
+  assert.ok(t.s.players.filter(p => p.out != null).every(p => p.seat == null)); // เต็มสิบ ผีไม่มีที่
+});
+
+test('สองโต๊ะ: เข้าสายคนที่ 11 รอจบมือแล้วแยก และซื้อใหม่ระหว่างเวลาตัดสินใจไม่ทำให้รวมก่อน', () => {
+  const t = crowd(10, { lateUntil: 3, rebuyMax: 1, rebuyUntil: 3 }); t.start(0);
+  assert.equal(t.join('late', 'สาย', 0), null); assert.equal(t.viewFor(undefined, 0, 'late').queue.pos, 1); assert.equal(t.viewFor('p1', 0).soon, true);
+  t.s.players.forEach((p, i) => { p.stack += i * 700; }); passHand(t, 0); t.tick(t.s.nextAt);
+  assert.deepEqual(sizes(t), [6, 5]); assert.equal(t.byToken('late').stack, 10000); assert.ok(t.s.calm); seatsOk(t);
+  const [x, y] = t.tables.map(k => { const l = k.living(); return l.reduce((s, p) => s + p.stack, 0) / l.length; }); assert.ok(Math.abs(x - y) < 300, `${x} ${y}`);
+  t.tick(t.s.calm); const [a, b] = t.tables; let now = 20000;
+  passHand(a, now); a.clearHand(); a.s.nextAt = null; const p = a.living()[0]; dropOut(t, p); p.keepTill = now + 60000;
+  t.tick(now); assert.ok(a.midHand); passHand(a, now); passHand(b, now); t.tick(now + 9000); assert.equal(t.tables.length, 2); // ยังมีเวลาซื้อใหม่
+  assert.ok(t.rebuy(p.id, now)); assert.equal(t.live.length, 11);
+  t.s.level = 3; passHand(a, now); t.tick(a.s.nextAt); assert.equal(a.s.handLevel, 3); assert.equal(t.lateOpen, true); // โต๊ะเดียวขึ้น level แล้ว อีกโต๊ะยัง
+});
+
+test('สองโต๊ะ: พักเบรกพร้อมกันเมื่อจบมือทั้งคู่', () => {
+  const t = crowd(12, { breakEvery: 1, breakMin: 5 }); t.start(0); const [a, b] = t.tables;
+  t.s.turnSec = 0; for (const x of [a, b]) x.s.deadline = 1e9; t.tick(300000); assert.ok(t.s.breakDue);
+  passHand(a, 300001); t.tick(a.s.nextAt); assert.equal(t.s.breakEnds, null); assert.equal(a.s.street, null);
+  passHand(b, 310000); t.tick(b.s.nextAt); assert.ok(t.s.breakEnds); t.tick(t.s.breakEnds); assert.ok(a.midHand && b.midHand);
+});
+
+test('สองโต๊ะใกล้ได้เงิน: แจกพร้อมกัน ตกรอบพร้อมกันนับชิปตอนเริ่มมือ', () => {
+  const pay = Array(10).fill(10), t = crowd(12, { buyIn: 100, payout: pay }); t.start(0); let [a, b] = t.tables;
+  for (const x of [a, b]) { passHand(x, 0); x.clearHand(); x.s.nextAt = null; }
+  dropOut(t, a.living()[0]); assert.ok(t.onBubble); t.tick(1); assert.ok(t.s.round && a.midHand && b.midHand);
+  passHand(a, 2); t.tick(a.s.nextAt); assert.equal(a.s.street, null); t.tick(9000); assert.equal(a.s.street, null); // รออีกโต๊ะ
+  passHand(b, 9000); t.tick(b.s.nextAt); assert.ok(a.midHand && b.midHand);
+  // ตกรอบโต๊ะละคนในรอบเดียวกัน: คนเริ่มมือด้วยชิปมากกว่าได้อันดับดีกว่า แม้ตกก่อน
+  const lose = (x, n, now) => { const p = x.living().find(q => !q.folded && x.s.turn !== q.id) || x.living()[0]; for (const q of x.living()) if (q !== p) q.stack += 0; p.startStack = n; p.folded = false; const w = x.living().find(q => q !== p);
+    for (const q of x.living()) if (q !== p && q !== w) q.folded = true;
+    p.cards = ['2c', '7d']; w.cards = ['As', 'Ad']; x.s.board = 'Ah Kc 9s 4d 3h'.split(' '); const back = p.stack; w.stack += back; p.stack = 0; p.total = w.total = Math.max(p.total, w.total); x.s.turn = null; x.settle(now); return p; };
+  const p = lose(a, 9000, 10000), q = lose(b, 4000, 11000);
+  assert.deepEqual([p.place, q.place], [10, 11]);
+});
+
+test('สุ่มเล่นทัวร์สองโต๊ะจนจบ: ชิปไม่หาย ไม่ค้าง โต๊ะไม่เหลื่อม', () => {
+  const seen = { split: 0, merge: 0, move: 0, late: 0, rebuy: 0, round: 0, rest: 0, hold: 0, big: 0, look: 0 }, enc = new TextEncoder();
+  for (let g = 0; g < 45; g++) {
+    const n = g % 3 ? 11 + randomInt(10) : 8 + randomInt(3), ten = g % 4 === 0, t = Table.create({ mode: 'tournament', split: true, sb: 5, stack: 400, turnSec: 10, levelMin: 1, bankSec: 0, anteFrom: randomInt(3), anteBy: ['bb', 'all'][g % 2],
+      breakEvery: randomInt(4), breakMin: 1, lateUntil: 3, rebuyMax: ten ? 0 : randomInt(3), rebuyUntil: 3, addonAt: randomInt(3), addonStack: 300, buyIn: 100, bountyMode: ['off', 'pko', 'mystery'][g % 3], bounty: 30, bubble: randomInt(2), earlyPct: 10, shuffleEvery: randomInt(3), ...(ten && { payout: Array(10).fill(10), lateUntil: 0, addonAt: 0 }) });
+    for (let i = 0; i < n; i++) assert.ok(t.join('t' + i, 'ผู้เล่น' + i));
+    const rec = newGame('g', 0); if (g % 9 === 0) t.onHand = x => recordHand(rec, x, id => t.byId(id).token);
+    let now = 0, last = t.tables.length, still = 0; assert.ok(t.start(now)); if (t.tables.length > 1) seen.split++;
+    const all = () => t.s.players.reduce((a, p) => a + p.stack + p.total, 0) + t.tables.reduce((a, x) => a + x.s.ante, 0);
+    let step = 0;
+    for (; step < 30000 && t.s.phase === 'playing'; step++) {
+      const { s } = t, r = randomInt(300), p = s.players[randomInt(s.players.length)], tb = s.players.map(x => x.tb).join('');
+      if (r < 2) t.sitOut(p.id, true, now); else if (r < 6) t.sitOut(p.id, false, now); else if (r === 7) p.conn = false; else if (r < 12) t.join(p.token, p.name, now);
+      else if (r < 40) { if (t.rebuy(p.id, now)) seen.rebuy++; } else if (r < 46) t.skipRebuy(p.id); else if (r === 47 && step < 900) { if (t.join('n' + step, 'N', now)) seen.late++; t.fill(now); }
+      else if (r === 48) t.takeAddon(p.id, true); else if (r === 49 && g % 5 === 0) { const j = JSON.parse(JSON.stringify(t.s)); const u = new Table(j); assert.equal(u.tables.length, t.tables.length); }
+      const x = t.tables[randomInt(t.tables.length)];
+      if (x.s.turn && randomInt(30)) {
+        const q = t.byId(x.s.turn), o = x.options(q), k = randomInt(10);
+        assert.equal(q.tb, x.no); assert.ok(o.canRaise && k < 3 ? t.act(q.id, 'raise', k ? o.minTo : o.maxTo, now) : o.toCall ? t.act(q.id, k < 7 ? 'fold' : 'call', 0, now) : t.act(q.id, 'check', 0, now));
+      } else {
+        const next = Math.min(...t.tables.flatMap(y => [y.s.deadline, y.s.nextAt]).filter(v => v != null), now + 700 + 400 * randomInt(20));
+        now = Math.max(now, next); t.tick(now);
+      }
+      if (t.s.players.map(y => y.tb).join('').slice(0, tb.length) !== tb && t.tables.length === last) seen.move++;
+      if (t.tables.length !== last) { t.tables.length > last ? seen.split++ : seen.merge++; last = t.tables.length; }
+      if (s.round) seen.round++; if (s.breakEnds != null) seen.rest++;
+      assert.equal(all(), t.s.players.reduce((a, y) => a + y.bought, 0)); seatsOk(t); balance(t);
+      assert.ok(t.s.players.every(y => y.stack >= 0 && (y.out != null || y.seat != null))); if (t.tables.length === 1) assert.ok(t.s.players.every(y => y.tb === 0));
+      for (const y of t.tables) assert.ok(t.s.phase !== 'playing' || y.idle || y.s.turn || y.s.nextAt != null, 'ค้าง');
+      still = t.tables.every(y => y.idle) && t.s.breakEnds == null && t.s.calm == null ? still + 1 : 0; assert.ok(still < 400, 'ไม่แจกต่อ');
+      if (!(step % 7)) { const v = t.viewFor(p.id, now, p.token, randomInt(3) - 1); if (v.hold) seen.hold++; if (v.tb !== v.mine) seen.look++; seen.big = Math.max(seen.big, enc.encode(JSON.stringify(v)).length); assert.equal(v.players.reduce((a, y) => a + y.stack + y.total, 0) + v.loose, all()); }
+    }
+    assert.equal(t.s.phase, 'finished', `ทัวร์ไม่จบ ${step}`); assert.equal(t.tables.length, 1);
+    assert.deepEqual(t.s.players.map(p => p.place).sort((a, b) => a - b), t.s.players.map((_, i) => i + 1));
+    if (rec.hands) assert.equal(rec.hands, t.s.handNo);
+    t.reset(); t.fill(0); seatsOk(t); assert.ok(t.start(now)); 
+  }
+  assert.ok(Object.values(seen).every(Boolean) && seen.big < 15000, JSON.stringify(seen)); console.log('สองโต๊ะ ' + JSON.stringify(seen));
 });
