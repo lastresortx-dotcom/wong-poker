@@ -15,6 +15,7 @@ const keep = (k, v) => { try { if (v == null) localStorage.removeItem(k); else l
 
 // { uid, pid, name, login, admin, refresh, token, exp } หรือ null ถ้ายังไม่ได้ login
 export let me = enabled ? load(KEY, null) : null;
+export let face; // รูปโปรไฟล์ที่เก็บไว้กับบัญชี ('' = ไม่มี, undefined = ยังไม่ได้อ่าน)
 const setMe = v => {
   if (v && !me && !/Firefox/.test(navigator.userAgent)) navigator.storage?.persist?.().catch(() => {}); // ขอไม่ให้เบราว์เซอร์ลบตอนที่ว่างไม่พอ (Firefox จะเด้งถามจึงข้าม)
   me = v; keep(KEY, v);
@@ -141,7 +142,7 @@ export async function signUp(name, pin, code) {
     put('players/' + pid, { uid, login, name, key, renamedAt: new Date(0) }, { exists: false, stamp: ['createdAt'] }),
     put('names/' + key, { pid, login }, { exists: false }),
   ], 'invite');
-  setMe({ ...s, pid, name, admin: false });
+  setMe({ ...s, pid, name, admin: false }); face = '';
 }
 
 export async function signIn(name, pin) {
@@ -150,7 +151,7 @@ export async function signIn(name, pin) {
   if (!n) fail('nobody');
   const s = session(await auth('signInWithPassword', { email: n.login, password: pin }));
   const [p, admin] = await Promise.all([get('players/' + n.pid, s.token), find('admins/' + s.uid, s.token)]);
-  setMe({ ...s, login: n.login, pid: n.pid, name: p.name, admin: !!admin });
+  setMe({ ...s, login: n.login, pid: n.pid, name: p.name, admin: !!admin }); face = p.face || '';
 }
 
 // ลืม PIN: ใช้รหัสจากผู้ดูแล ได้ตัวตนใหม่แต่ชื่อและสถิติเดิม
@@ -168,14 +169,14 @@ export async function claim(name, pin, code) {
   await sync();
 }
 
-export function signOut() { setMe(null); }
+export function signOut() { setMe(null); face = undefined; }
 
 // เช็กตอนเปิดหน้าเว็บ: ชื่ออาจถูกเปลี่ยนจากเครื่องอื่น หรือบัญชีถูกรีเซ็ตไปแล้ว
 export async function sync() {
   if (!me) return;
   const p = await get('players/' + me.pid, await token()).catch(e => { if (e.code === 'denied') setMe(null); throw e; });
   if (p.uid !== me.uid) return setMe(null);
-  setMe({ ...me, name: p.name, login: p.login });
+  setMe({ ...me, name: p.name, login: p.login }); face = p.face || '';
   flush();
 }
 
@@ -206,13 +207,18 @@ export async function changePin(old, pin) {
   if (r.idToken) setMe({ ...me, ...session({ ...r, localId: me.uid }) });
 }
 
+export async function saveFace(img) { await commit([put('players/' + me.pid, { face: img }, { only: ['face'], exists: true })], await token()); face = img; }
+// รูปของสมาชิกทุกคนในครั้งเดียว [{ id, key = ชื่อตัวเล็ก, face }]
+export const faces = () => members('key', 'face');
+
 // ---------- ผู้ดูแล ----------
 
 export async function becomeAdmin(code) {
   try { await commit([put('admins/' + me.uid, { code: code.trim() })], await token()); } catch (e) { fail(e.code === 'denied' ? 'admin' : e.code); }
   setMe({ ...me, admin: true });
 }
-export const players = () => query({ from: [{ collectionId: 'players' }], orderBy: [{ field: { fieldPath: 'key' }, direction: 'ASCENDING' }], limit: 100 });
+const members = (...only) => query({ from: [{ collectionId: 'players' }], select: { fields: only.map(fieldPath => ({ fieldPath })) }, orderBy: [{ field: { fieldPath: 'key' }, direction: 'ASCENDING' }], limit: 100 });
+export const players = () => members('name');
 export async function resetCode(pid) {
   const code = random(8, 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789');
   await commit([put('resets/' + pid, { code }, { stamp: ['at'] })], await token());
@@ -241,13 +247,16 @@ export const gameId = () => random(16);
 
 let skew = 0; // นาฬิกาเซิร์ฟเวอร์ลบนาฬิกาเครื่องนี้ ให้ทุกจอนับถอยหลังตรงกัน
 export const now = () => Math.round(Date.now() + skew);
-export async function newLive(kind, name, log) {
+export async function newLive(kind, name, log, img) {
   const id = random(16);
-  await commit([put('live/' + id, { pid: me.pid, kind, name, at: now(), done: false, log }, { exists: false })], await token());
+  await commit([put('live/' + id, { pid: me.pid, kind, name, at: now(), done: false, log }, { exists: false }), ...(img ? [put('qr/' + id, { img })] : [])], await token());
   return id;
 }
 // ต่อท้าย log เท่านั้น กฎของฐานข้อมูลไม่ยอมให้แก้ของเดิม
 export const addLive = async (id, log, { name, done }) => commit([put('live/' + id, { name, done }, { only: ['name', 'done'], exists: true, push: { log } })], await token());
+// รูป QR โอนเงิน อยู่นอก log เพราะต้องลบทิ้งได้จริง บันทึกพร้อมรายการ o ใน log ที่บอกทุกจอว่ารูปเปลี่ยนแล้ว img ว่าง = ลบ
+export const saveQr = async (id, img, o, { name, done }) => commit([img ? put('qr/' + id, { img }) : del('qr/' + id), put('live/' + id, { name, done }, { only: ['name', 'done'], exists: true, push: { log: [o] } })], await token());
+export const readQr = async id => (await find('qr/' + id, await token()))?.img || '';
 // since = เวลาแก้ล่าสุดที่มีอยู่แล้ว ถ้ายังไม่เปลี่ยนคืน null โดยไม่โหลด log ใหม่
 export async function readLive(id, since) {
   const name = `${ROOT}/live/${id}`, ask = async (...only) => {
@@ -262,7 +271,7 @@ export async function readLive(id, since) {
 export const myLives = async () => (await query({ from: [{ collectionId: 'live' }], select: { fields: ['kind', 'name', 'at', 'done'].map(fieldPath => ({ fieldPath })) }, where: { fieldFilter: { field: { fieldPath: 'pid' }, op: 'EQUAL', value: pack(me.pid) } }, limit: 200 })).sort((a, b) => b.at - a.at);
 export async function dropLive(id) {
   const tok = await token();
-  await commit([del('signups/' + id)], tok).catch(() => {}); // ลบก่อนตัวงาน เพราะกฎดูจากตัวงานว่าใครเป็นเจ้าของ
+  await Promise.all(['signups/', 'qr/'].map(x => commit([del(x + id)], tok).catch(() => {}))); // ลบก่อนตัวงาน เพราะกฎดูจากตัวงานว่าใครเป็นเจ้าของ
   await commit([del('live/' + id)], tok);
 }
 // คนที่สมัครผ่านลิงก์ อยู่ในใบเดียวต่องานเพื่อให้อ่านครั้งเดียวได้ครบ เรียงตามเวลาที่เซิร์ฟเวอร์ได้รับ

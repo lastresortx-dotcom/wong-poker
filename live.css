@@ -51,6 +51,11 @@
 .notice p { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 1.05rem; line-height: 1.55; }
 .notice a { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
 .copynum { border: 0; background: none; padding: 0; font: inherit; font-weight: 700; color: inherit; text-decoration: underline dotted; text-underline-offset: 4px; cursor: pointer; font-variant-numeric: tabular-nums; }
+.paybox { grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 14px; } .paybox p { font-size: .95rem; margin-top: 4px; }
+.qrbtn { border: 0; padding: 6px; border-radius: 10px; background: #fff; cursor: pointer; line-height: 0; } .qrbtn img { width: 116px; height: 116px; object-fit: contain; }
+.qrbig { display: block; max-width: 100%; max-height: 58vh; max-height: 58dvh; margin: 0 auto; background: #fff; border-radius: 10px; }
+.lbody > .qrsmall { justify-self: start; }
+.qrpick :is(img, .noface) { border-radius: 10px; } .qrpick img { object-fit: contain; background: #fff; }
 .signbox { border-color: var(--line); background: var(--field); } .signbox b { font-size: 1.12rem; } .signbox .btn.small { justify-self: start; }
 .bird { display: inline-block; margin-right: .3em; }
 .birdbtn { filter: grayscale(1); opacity: .6; } .birdbtn[aria-pressed=true] { filter: none; opacity: 1; border-color: var(--gold); background: var(--field); }
@@ -167,14 +172,25 @@ button.sit { cursor: pointer; }
 .tvseats .right .ctl { display: grid; grid-template-columns: 1fr 1fr; } .tvseats .right .ctl .btn { min-width: 0; } .tvseats .right .ctl .go { order: -1; }
 .fade { flex: 0 1 auto; min-height: 0; overflow: hidden; } .left .fade { flex: 1; -webkit-mask: linear-gradient(#000 calc(100% - 2.4em), transparent); mask: linear-gradient(#000 calc(100% - 2.4em), transparent); }
 .tvwho { overflow: hidden; columns: 2; column-gap: 1em; } .tvwho.one { columns: 1; }
-.tvwho li { break-inside: avoid; display: flex; justify-content: space-between; gap: .4em; padding: .35em 0; border-bottom: 1px solid var(--line); min-width: 0; }
-.tvwho li { align-items: baseline; } .tvwho small { white-space: nowrap; }
+.tvwho li { break-inside: avoid; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: .5em; padding: .35em 0; border-bottom: 1px solid var(--line); min-width: 0; line-height: 1.3; }
+.tvwho li .face { grid-row: 1 / 3; } .tvwho small { white-space: nowrap; } .tvwho .left .face { filter: grayscale(1); }
+/* รูปโปรไฟล์บนจอ TV: ขนาดคิดจากจอ (--u) เล็กสุดยังเห็นหน้า */
+.tvgrid .face { --f: max(28px, calc(var(--u) * 3.6)); position: static; translate: none; box-shadow: none; }
+.tvwho:is([data-size="big"], [data-size="mid"]) b { white-space: normal; overflow: visible; overflow-wrap: anywhere; line-height: 1.2; }
+.tvwho[data-size="big"] { columns: 1; font-size: 1.35em; } .tvwho[data-size="big"] .face { --f: max(38px, calc(var(--u) * 4.6)); }
+.tvwho[data-size="mid"] { font-size: 1.1em; }
+/* คนเยอะ: บรรทัดเดียวต่อคน "1 buy" ที่ทุกคนเหมือนกันไม่ต้องบอก เหลือที่ให้ชื่อ */
+.tvwho:is(.one, [data-size="row"], [data-size="least"]) li { grid-template-columns: auto minmax(0, 1fr) auto; padding: .2em 0; } .tvwho:is(.one, [data-size="row"], [data-size="least"]) .face { --f: max(20px, calc(var(--u) * 2)); grid-row: 1; border-width: 1px; }
+.tvwho:is([data-size="row"], [data-size="least"]) .once { display: none; }
+.tvwho[data-size="least"] { font-size: .92em; } .tvwho[data-size="least"] li { padding: .08em 0; } .tvwho[data-size="least"] .face { --f: max(16px, calc(var(--u) * 1.6)); }
+.prizes b .face { display: inline-grid; vertical-align: middle; margin: -4px calc(var(--f) * .28) -2px 0; } .tvgrid .prizes .face { --f: max(18px, calc(var(--u) * 1.9)); border-width: 1px; }
 .tvwho b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .tvwho .left { opacity: .55; }
+@supports (overflow: clip) { .tvwho b { overflow: clip visible; } } /* ตัดแค่ด้านข้าง สระบนล่างไม่โดนตัด */
 @media (max-width: 385px) { #live { padding-inline: 12px; } .lbody { padding: 14px 12px; } .ltable :is(td, th) { font-size: .86rem; padding-inline: 2px; } .ltable td:first-child { min-width: 0; } #live .grid .btn { padding-inline: 6px; } }
 @media (max-aspect-ratio: 11/10) {
   .tvgrid { grid-template: auto minmax(0, 62fr) minmax(0, 38fr) / 1fr 1fr; --u: min(1.55vw, 1.1vh); }
   .tvgrid .main { grid-area: 2 / 1 / 3 / -1; }
-  .tvgrid .left { grid-area: 3 / 1; } .tvgrid .right { grid-area: 3 / 2; }
+  .tvgrid .left { grid-area: 3 / 1; } .tvgrid .right { grid-area: 3 / 2; } .tvwho[data-size="least"] { columns: 3; }
   .tvgrid.tvseats { grid-template-rows: auto minmax(0, 1fr) auto; } .tvseats .tmaps { grid-area: 2 / 1 / 3 / -1; } .tvseats .right { grid-area: 3 / 1 / 4 / -1; } .tvseats .right :is(h2, .prizes, .tvwho) { display: none; }
   .tvseats .right .ctl { grid-template-columns: repeat(5, 1fr); } .tvseats .right .ctl .go { grid-column: auto; order: 0; min-height: 0; }
 }

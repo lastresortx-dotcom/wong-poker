@@ -62,9 +62,11 @@ test('เน็ตสะดุด: สายตายแล้วต่อให
 
 test('เน็ตสะดุด: ต่อใหม่แล้วคำทักทายหรือภาพแรกหาย ก็ยังกลับเข้าห้องได้', () => quick(async (r, t) => {
   for (const [side, kind] of [['client', 'hello'], ['host', 'view']]) {
-    const dead = r.client.conn, views = r.seen.views.length; let lost = 0;
+    const dead = r.client.conn; let lost = 0;
     r.net.lose = (from, m, conn) => conn === dead || conn === dead.other || (from === side && m.t === kind && !lost++);
-    assert.ok(await until(() => r.client.conn !== dead && r.seen.views.length > views, 6000) < Infinity, 'ค้างเพราะ ' + kind + ' หาย');
+    assert.ok(await until(() => r.client.conn !== dead, 6000) < Infinity, 'ไม่ต่อใหม่');
+    const views = r.seen.views.length; // นับหลังเปลี่ยนสาย ภาพที่ค้างส่งจากสายเก่าไม่เกี่ยว
+    assert.ok(await until(() => r.seen.views.length > views, 6000) < Infinity, 'ค้างเพราะ ' + kind + ' หาย');
     assert.ok(lost >= 1); assert.equal(r.seen.status.at(-1), 'ok'); assert.equal(t.s.players.length, 2);
   }
 }));

@@ -1,14 +1,15 @@
 // หน้าจองาน onsite: รายการงาน จดโต๊ะ cash จดทัวร์ นาฬิกา blind (จอ TV) สรุปเงิน และ log
 import * as cloud from './cloud.js';
 import { SPEEDS } from './engine.js';
-import { buildLevels, fromPreset, cleanCfg, fold, clockAt, cashTotals, tourTotals, roster, seating, canSit, drawSeats, lateSeats, lateClosed, canUndo, money, suggestPay, payFor, splitPool, pctOk, ROUNDS, WARNS, MAX_ITM, MAX_ROWS, MAX_NOTE, MAX_TABLES } from './live.js';
+import { buildLevels, fromPreset, cleanCfg, fold, clockAt, cashTotals, tourTotals, roster, memberOf, seating, canSit, drawSeats, lateSeats, lateClosed, canUndo, money, suggestPay, payFor, splitPool, pctOk, ROUNDS, WARNS, MAX_ITM, MAX_ROWS, MAX_NOTE, MAX_TABLES, MAX_QR, okQr } from './live.js';
+import { saveActs, fitPicture } from './picture.js';
 import { prefs, setPref, play, audioOn } from './prefs.js';
 import { tr, locale } from './lang.js';
 
 const profile = new URLSearchParams(location.search).get('p') || '';
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k + profile)) ?? d; } catch { return d; } };
 const keep = (k, v) => { try { if (v == null) localStorage.removeItem(k + profile); else localStorage.setItem(k + profile, JSON.stringify(v)); } catch { /* โหมดส่วนตัวหรือที่เต็ม */ } };
-const LIST = 'poker-lives', SAVE = 'poker-live-';
+const LIST = 'poker-lives', SAVE = 'poker-live-', QR = 'poker-live-qr';
 const num = n => Number(n).toLocaleString('en-US', { maximumFractionDigits: 2 }).replace('-', '−');
 const baht = n => (n < 0 ? '−' : '') + '\u0E3F' + num(Math.abs(n));
 const signed = n => (n > 0 ? '+' : '') + baht(n);
@@ -20,7 +21,7 @@ const DEVICES = { ipad: 'iPad', phone: 'มือถือ', pc: 'คอม' };
 
 export const liveRoute = () => { const m = /^#(live|tv)(?:-([a-z0-9]{16}))?$/.exec(location.hash); return m && { id: m[2] || null, tv: m[1] === 'tv' }; };
 
-export function liveUI({ h, root, openDialog, closeDialog, settings, goHome, outside }) {
+export function liveUI({ h, root, openDialog, closeDialog, settings, goHome, outside, face }) {
   let id = null, doc = null, pending = [], tab = '', tv = false, side = '', sideAt = false, s = null, t = null, trouble = '', gone = false;
   let sending = null, reading = false, readAt = 0, prev = null, ref = {}, flashEnd = 0, toastEnd = 0, wake = null, run = 0;
   let r = null, signs = null, signAt = 0; // r = รายชื่อรวม, signs = คนที่สมัครผ่านลิงก์ (null = ยังไม่รู้, false = ฐานข้อมูลยังไม่เปิดส่วนนี้)
@@ -61,17 +62,32 @@ export function liveUI({ h, root, openDialog, closeDialog, settings, goHome, out
     return h('form', { class: 'sheet', onsubmit: async e => {
       e.preventDefault(); error.textContent = ''; go.disabled = true;
       const set = cleanCfg(kind, { name: name.value, ...about.read(), ...(kind === 'cash' ? cash.read() : { ...tour.read(), levels: plan.read() }) });
-      try { location.hash = '#live-' + await cloud.newLive(kind, set.name, [op('new', { set })]); } catch (err) { error.textContent = err.code === 'denied' ? tr`ฐานข้อมูลยังไม่ได้เปิดส่วน onsite ผู้ดูแลต้องวางกฎใหม่ใน Firebase ก่อน (ดู FIREBASE.md)` : err.message; }
+      try { const img = await about.qr(); location.hash = '#live-' + await cloud.newLive(kind, set.name, [op('new', { set, ...(img && { qr: newId() }) })], img); } catch (err) { error.textContent = err.code === 'denied' ? tr`ฐานข้อมูลยังไม่ได้เปิดส่วน onsite ผู้ดูแลต้องวางกฎใหม่ใน Firebase ก่อน (ดู FIREBASE.md)` : err.message; }
       go.disabled = false;
     } }, h('h2', {}, tr`เปิดงานใหม่`),
     h('fieldset', { class: 'modes' }, h('legend', { class: 'sr' }, tr`รูปแบบเกม`), mode('cash', 'Cash', tr`จด buy-in ตรวจชิปตอนเลิก`), mode('tour', 'Tournament', tr`นาฬิกา blind จด buy-in คิดรางวัล`)),
     field(tr`ชื่องาน`, name), about.els, boxes.cash, boxes.tour, error, go);
   }
 
-  function aboutFields(c) {
-    const note = h('textarea', { rows: 4, maxlength: MAX_NOTE, placeholder: tr`เช่น เริ่ม 19:00 น. บ้านต้น โอนค่าเข้าที่ กสิกร xxx-x-xxxxx-x` }), join = h('input', { type: 'checkbox', role: 'switch', checked: c.join });
+  function aboutFields(c, has = '') {
+    const note = h('textarea', { rows: 4, maxlength: MAX_NOTE, placeholder: tr`เช่น เริ่ม 19:00 น. บ้านต้น โอนค่าเข้าที่ กสิกร xxx-x-xxxxx-x` }), join = h('input', { type: 'checkbox', role: 'switch', checked: c.join }), pay = qrField(has);
     note.value = c.note;
-    return { els: [field(tr`ประกาศ (เวลา สถานที่ เลขบัญชี)`, note), h('label', { class: 'switch' }, h('span', {}, tr`ให้เพื่อนสมัครเองผ่านลิงก์`), join)], read: () => ({ note: note.value, join: join.checked }) };
+    return { els: [field(tr`ประกาศ (เวลา สถานที่ เลขบัญชี)`, note), pay.el, h('label', { class: 'switch' }, h('span', {}, tr`ให้เพื่อนสมัครเองผ่านลิงก์`), join)], read: () => ({ note: note.value, join: join.checked }), qr: pay.read };
+  }
+  // เลือกรูป QR จากเครื่อง: has = รูปที่มีอยู่ (true = มีแต่ยังโหลดไม่ขึ้น) read() รอย่อรูปเสร็จแล้วคืนรูปใหม่, '' = ลบ, undefined = ไม่ได้เปลี่ยน
+  function qrField(has) {
+    let img = has, next, job = null, turn = 0;
+    const box = h('div', { class: 'picker qrpick' }), error = h('p', { class: 'error', role: 'alert' });
+    const file = h('input', { type: 'file', accept: 'image/*', hidden: true, onchange: () => {
+      const f = file.files[0], no = turn + 1;
+      file.value = ''; error.textContent = '';
+      if (f) { turn = no; job = fitPicture(f, 1200, MAX_QR).then(x => { if (no === turn) set(x); return true; }, () => { if (no === turn) error.textContent = tr`เปิดรูปนี้ไม่ได้ ลองรูปอื่น`; return false; }).finally(() => { if (no === turn) job = null; }); }
+    } });
+    const set = x => { img = x; next = !x && !has ? undefined : x; draw(); };
+    const draw = () => box.replaceChildren(typeof img === 'string' && img ? h('img', { src: img, alt: tr`รูป QR สำหรับโอนเงิน` }) : h('span', { class: 'noface' }, img ? '…' : tr`ไม่มีรูป`),
+      btn(img ? tr`เปลี่ยนรูป` : tr`เลือกรูป`, () => file.click()), ...(img ? [btn(tr`ลบรูป`, () => { turn++; job = null; set(''); })] : []));
+    draw();
+    return { el: h('div', { class: 'field' }, tr`รูป QR โอนเงิน (ไม่ใส่ก็ได้)`, box, file, error), read: async () => { if (await job === false) throw new Error(tr`เปิดรูปนี้ไม่ได้ ลองรูปอื่น`); return next; } };
   }
   const maxField = c => nIn(c.max, 0, 500), maxLabel = () => tr`รับสมัครสูงสุดกี่คน (0 = ไม่จำกัด)`;
 
@@ -177,7 +193,55 @@ export function liveUI({ h, root, openDialog, closeDialog, settings, goHome, out
     if (saved?.doc && saved.doc.pid === cloud.me.pid) { ({ doc, pending } = saved); signs = saved.signs || null; compute(); tab = ''; }
     root.hidden = false; render(); pull(true).then(flush); stayAwake();
   }
-  function close() { id = doc = s = t = r = sm = signs = null; signAt = 0; seen = stale = false; side = ''; pending = []; tab = ''; tv = false; ref = {}; root.hidden = toastBox.hidden = flashBox.hidden = true; root.replaceChildren(); wake?.release?.().catch(() => {}); wake = null; if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); }
+  // ---------- รูปโปรไฟล์บนจอ TV ----------
+
+  let members = null, faceAt = 0;
+  const pics = new Map(); // ใช้ element เดิมซ้ำ วาดจอใหม่รูปจะได้ไม่กะพริบ
+  // รูปของทุกคนมาในครั้งเดียว อ่านตอนเปิดจอ แล้วทุก 5 นาที เผื่อมีคนเพิ่งใส่รูป
+  async function readFaces() {
+    const at = id; faceAt = Date.now();
+    const l = await cloud.faces().catch(() => null);
+    if (at !== id || !l || JSON.stringify(l) === JSON.stringify(members)) return;
+    members = l; render();
+  }
+  function pic(p) {
+    const img = memberOf(p, members)?.face || '', old = pics.get(p.id);
+    if (old?.img === img && old.name === p.name) return old.el;
+    const el = face(p.name, Math.max(0, s.players.findIndex(x => x.id === p.id)), img);
+    pics.set(p.id, { img, name: p.name, el });
+    return el;
+  }
+
+  // ---------- รูป QR โอนเงิน ----------
+
+  let qr = null, qrTry = '', qrAt = 0; // qr = { v, img, el } ของงานที่เปิดอยู่ ใช้ได้เมื่อ v ตรงกับที่ log บอก รูปเก่าจึงไม่ค้างให้โอนผิดบัญชี
+  const holdQr = (v, img) => { qr = { v, img, el: h('img', { src: img, alt: tr`รูป QR สำหรับโอนเงิน` }) }; keep(QR, { id, v, img }); };
+  // โหลดครั้งเดียวต่อรูป แล้วเก็บไว้ในเครื่อง
+  async function readQr() {
+    const at = id, v = qrTry = s.qr, had = load(QR, null);
+    qrAt = Date.now();
+    const img = had?.id === id && had.v === v ? had.img : await cloud.readQr(id).catch(() => '');
+    if (at !== id || v !== s.qr || !okQr(img)) return;
+    holdQr(v, img); render();
+  }
+  const cost = () => doc.kind === 'cash' ? s.cfg.baht : s.cfg.buyIn;
+  // ยอดที่คนดูยังค้าง จบงานแล้วหักรางวัลหรือชิปที่คืนให้ด้วย
+  function owe(x) { const p = x?.id && t.players.find(y => y.id === x.id); return p ? Math.max(0, s.done ? -p.settle : p.due) : 0; }
+  // ยังไม่จ่ายและมีที่แล้วเห็นรูปเลย คนอื่นเป็นปุ่มเล็ก (เผื่อซื้อเพิ่มหรือให้เพื่อนสแกนจากจอนี้)
+  function payBox() {
+    if (!s.qr || qr?.v !== s.qr) return null;
+    const x = meIn(), due = owe(x);
+    if (mine() || s.done || (x ? x.bought || x.spare || x.wait : r.full || doc.kind === 'tour' && closed())) return btn(!mine() && due ? tr`QR โอนเงิน · ค้าง ${baht(due)}` : tr`QR โอนเงิน`, qrDialog, 'small qrsmall');
+    return h('section', { class: 'signbox paybox' }, h('button', { type: 'button', class: 'qrbtn', 'aria-label': tr`ขยายรูป QR`, onclick: qrDialog }, qr.el),
+      h('div', {}, h('b', {}, cost() ? tr`โอนค่า buy-in ${baht(cost())}` : tr`สแกนเพื่อโอนเงิน`), h('p', {}, tr`แตะรูปเพื่อขยายหรือบันทึก โอนแล้วรอเจ้าของงานยืนยัน`)));
+  }
+  function qrDialog() {
+    const x = meIn(), due = owe(x), blob = new Blob([Uint8Array.from(atob(qr.img.split(',')[1]), c => c.charCodeAt(0))], { type: 'image/jpeg' });
+    openDialog(h('h2', {}, tr`สแกนเพื่อโอนเงิน`), h('p', { class: 'big' }, mine() ? tr`ให้เพื่อนสแกนจากจอนี้ได้` : due ? tr`คุณค้าง ${baht(due)}` : cost() > 0 && !s.done && `1 buy-in ${baht(cost())}`),
+      h('img', { class: 'qrbig', src: qr.img, alt: tr`รูป QR สำหรับโอนเงิน` }), ...saveActs(h, blob, 'qr.jpg'));
+  }
+
+  function close() { id = doc = s = t = r = sm = signs = qr = null; qrTry = ''; signAt = faceAt = 0; pics.clear(); seen = stale = false; side = ''; pending = []; tab = ''; tv = false; ref = {}; root.hidden = toastBox.hidden = flashBox.hidden = true; root.replaceChildren(); wake?.release?.().catch(() => {}); wake = null; if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); }
   function leave(message) { close(); history.replaceState(null, '', location.pathname + location.search + '#live'); goHome(message); }
   async function stayAwake() { try { wake = await navigator.wakeLock?.request('screen'); } catch { /* ไม่รองรับก็ข้าม */ } }
   document.addEventListener('visibilitychange', () => { if (id && document.visibilityState === 'visible') { stayAwake(); pull(); flush(); } });
@@ -208,6 +272,7 @@ export function liveUI({ h, root, openDialog, closeDialog, settings, goHome, out
       case 'draw': return tr`สุ่มที่นั่ง ${Object.keys(o.v || {}).length} คน`;
       case 'seat': return o.auto ? tr`${n} ได้ที่นั่ง ${seatText(o.v)}` : tr`ย้าย ${n} ไป${seatText(o.v)}`;
       case 'clk': return o.do === 'go' ? tr`เดินนาฬิกา` : o.do === 'stop' ? tr`หยุดนาฬิกา` : o.do === 'time' ? (o.v > 0 ? tr`เพิ่มเวลา ${o.v / 60000} นาที` : tr`ลดเวลา ${-o.v / 60000} นาที`) : tr`ข้ามไป ${rowName(o.v)}`;
+      case 'qr': return o.v ? tr`ใส่รูป QR โอนเงิน` : tr`ลบรูป QR โอนเงิน`;
       case 'done': return o.v ? tr`จบงาน|log` : tr`เปิดงานให้แก้ต่อ`;
       case 'undo': return tr`ย้อนกลับ: ${s.byId[o.x] ? say(s.byId[o.x]) : '?'}`;
       default: return o.t;
@@ -253,6 +318,9 @@ export function liveUI({ h, root, openDialog, closeDialog, settings, goHome, out
   }
   // วัดกล่องนาฬิกาให้ CSS ใช้คิดขนาดเลข และย่อเลข blind ที่ยาวเกินช่อง (เลขหลักแสน หรือฟอนต์หลักโหลดไม่ขึ้น)
   function fit() {
+    // รายชื่อบนจอ TV: คนน้อยรูปใหญ่ คนเยอะย่อจนเห็นครบ
+    const who = root.querySelector('.tvwho:not(.one)'), over = e => e.scrollWidth > e.clientWidth + 1 || e.scrollHeight > e.clientHeight + 1;
+    if (who) for (const size of ['big', 'mid', 'row', 'least'].slice(who.children.length > 8 ? 1 : 0)) { who.dataset.size = size; if (!over(who)) break; }
     const box = root.querySelector('.clock');
     if (!box) return;
     const c = getComputedStyle(box), px = (...k) => k.reduce((n, x) => n + parseFloat(c[x]), 0);
@@ -367,7 +435,7 @@ export function liveUI({ h, root, openDialog, closeDialog, settings, goHome, out
     const row = p => h('li', { class: p.left ? 'left' : '' }, nameBtn(p, p.buys ? tr`${p.buys} buy · ${baht(p.cost)} · ${num(p.chips)} ชิป` : tr`ยังไม่ได้ซื้อ`), p.left ? h('span', { class: 'pill ' + (p.net < 0 ? 'bad' : 'good') }, signed(p.net)) : duePill(p),
       h('div', { class: 'acts' }, p.left && h('small', {}, tr`คืน ${num(p.out)} ชิป = ${baht(p.back)}`), canEdit() && btn(p.left ? tr`ซื้อใหม่` : '+ Buy', () => act(buyOp(p.id)), 'small'), canEdit() && p.playing && btn('Cash out', () => cashOut(p.id), 'small')));
     const inn = t.players.filter(p => p.buys);
-    return [noteBox(), signBox(), stats([[tr`เงินซื้อรวม`, baht(t.soldBaht)], [tr`ชิปที่ขายไป`, num(t.sold)], [tr`ควรอยู่บนโต๊ะ`, num(t.left), tr`ชิป|หน่วย`]]),
+    return [noteBox(), signBox(), payBox(), stats([[tr`เงินซื้อรวม`, baht(t.soldBaht)], [tr`ชิปที่ขายไป`, num(t.sold)], [tr`ควรอยู่บนโต๊ะ`, num(t.left), tr`ชิป|หน่วย`]]),
       h('p', { class: 'hint' }, tr`1 buy-in ${baht(s.cfg.baht)} ได้ ${num(s.cfg.chips)} ชิป`), addBtn(), signList(),
       inn.length ? h('ul', { class: 'people' }, inn.sort((a, b) => a.left - b.left).map(row)) : !r.n && !s.cfg.join && empty(tr`ยังไม่มีผู้เล่น`)].filter(Boolean);
   }
@@ -398,7 +466,7 @@ export function liveUI({ h, root, openDialog, closeDialog, settings, goHome, out
       canEdit() && h('div', { class: 'acts' }, p.bust > 0 && p.due > 0 && duePill(p), p.wait ? h('small', {}, tr`รอคิวที่ ${t.queue.indexOf(p) + 1}`) : btn(p.bust ? tr`ซื้อใหม่` : '+ Buy', () => buyIn(p), 'small'), !p.alive && !p.wait && !ref.closed && (t.free === 0 || t.queue.length > 0) && btn(tr`ต่อคิว|สั้น`, () => act(op('wait', { p: p.id })), 'small'), s.cfg.addonCost > 0 && p.alive && btn('+ Add-on', () => act(op('addon', { p: p.id, baht: s.cfg.addonCost, chips: s.cfg.addonStack })), 'small'), p.alive && !t.over && btn(tr`ตกรอบ`, () => act(op('bust', { p: p.id })), 'small')));
     const order = t.players.filter(p => p.buys).sort((a, b) => (a.place || 0) - (b.place || 0));
     ref.mini = h('button', { type: 'button', class: 'mini-clock', onclick: () => { tab = 'clock'; render(); } });
-    return [noteBox(), signBox(), ref.mini, stats([[tr`เหลือ`, `${t.alive}/${t.n}`, tr`คน|หน่วย`], ['Buy-in', num(t.buys), t.addons ? `+${t.addons} add-on` : ''], [tr`กองรางวัล`, baht(t.pool)]]),
+    return [noteBox(), signBox(), payBox(), ref.mini, stats([[tr`เหลือ`, `${t.alive}/${t.n}`, tr`คน|หน่วย`], ['Buy-in', num(t.buys), t.addons ? `+${t.addons} add-on` : ''], [tr`กองรางวัล`, baht(t.pool)]]),
       h('p', { class: 'hint' }, [tr`1 buy-in ${baht(s.cfg.buyIn)} ได้ ${num(s.cfg.stack)} ชิป`, s.cfg.tables > 1 ? tr`${s.cfg.tables} โต๊ะ โต๊ะละ ${s.cfg.per} ที่นั่ง` : s.cfg.seats > 0 && tr`${s.cfg.seats} ที่นั่ง`, s.cfg.lateLv > 0 && (ref.closed ? tr`ปิดรับแล้ว` : tr`รับถึงจบ level ${s.cfg.lateLv}`), s.cfg.birdStack > 0 && (ahead() ? tr`โอนก่อนเริ่มงาน ได้ early bird แถม ${num(s.cfg.birdStack)} ชิป` : tr`early bird แถม ${num(s.cfg.birdStack)} ชิป`)].filter(Boolean).join(' · ')), addBtn(), queueBox(), signList(), t.over && h('p', { class: 'champ' }, tr`แชมป์: ${t.players.find(p => p.place === 1).name}`),
       order.length ? h('ul', { class: 'people' }, order.map(row)) : !r.n && !s.cfg.join && empty(tr`ยังไม่มีผู้เล่น`)].filter(Boolean);
   }
@@ -600,8 +668,9 @@ export function liveUI({ h, root, openDialog, closeDialog, settings, goHome, out
     // แถบเดียวล่างจอ: ไม่แย่งที่รางวัล ชื่อที่เกินความกว้างถูกย่อ จำนวนทั้งหมดอยู่หน้าแถบ
     const line = q.length > 0 && h('section', { class: 'tvq' }, h('h2', {}, tr`รอคิว ${q.length} คน`), h('ol', {}, q.map((p, i) => h('li', {}, `${i + 1}. ${p.name}`))), s.cfg.lateLv > 0 && h('small', {}, tr`รับถึงจบ level ${s.cfg.lateLv}`));
     const lost = t.players.filter(p => p.bust && !p.prize).sort((a, b) => a.place - b.place).slice(0, 8);
-    const prize = () => [h('h2', {}, tr`กองรางวัล ${baht(t.pool)}`), h('ol', { class: 'prizes' }, t.prizes.map((x, i) => h('li', {}, h('span', {}, tr`ที่ ${i + 1}|อันดับ`), h('b', {}, t.players.find(p => p.place === i + 1)?.name || ''), h('strong', {}, baht(x))))), lost.length > 0 && t.prizes.length < 8 && h('h2', {}, tr`ตกรอบล่าสุด`), lost.length > 0 && t.prizes.length < 8 && h('ul', { class: 'tvwho one fade' }, lost.map(p => h('li', {}, h('b', {}, p.name), h('small', {}, tr`ที่ ${p.place}|อันดับ`))))].filter(Boolean);
-    const who = () => [h('h2', {}, tr`เหลือ ${t.alive} คน`), h('ul', { class: 'tvwho' }, [...t.players].filter(p => p.buys).sort((a, b) => (a.bust ? 1 : 0) - (b.bust ? 1 : 0) || (a.place || 0) - (b.place || 0)).map(p => h('li', { class: p.bust ? 'left' : '' }, h('b', {}, p.bird && bird(), p.name), h('small', {}, p.place ? tr`ที่ ${p.place}|อันดับ` : `${p.buys} buy`))))];
+    const won = no => { const p = t.players.find(x => x.place === no); return p ? [pic(p), p.name] : []; };
+    const prize = () => [h('h2', {}, tr`กองรางวัล ${baht(t.pool)}`), h('ol', { class: 'prizes' }, t.prizes.map((x, i) => h('li', {}, h('span', {}, tr`ที่ ${i + 1}|อันดับ`), h('b', {}, ...won(i + 1)), h('strong', {}, baht(x))))), lost.length > 0 && t.prizes.length < 8 && h('h2', {}, tr`ตกรอบล่าสุด`), lost.length > 0 && t.prizes.length < 8 && h('ul', { class: 'tvwho one fade' }, lost.map(p => h('li', {}, pic(p), h('b', {}, p.name), h('small', {}, tr`ที่ ${p.place}|อันดับ`))))].filter(Boolean);
+    const who = () => [h('h2', {}, tr`เหลือ ${t.alive} คน`), h('ul', { class: 'tvwho' }, [...t.players].filter(p => p.buys).sort((a, b) => (a.bust ? 1 : 0) - (b.bust ? 1 : 0) || (a.place || 0) - (b.place || 0)).map(p => h('li', { class: p.bust ? 'left' : '' }, pic(p), h('b', {}, p.bird && bird(), p.name), h('small', { class: p.place || p.buys > 1 ? '' : 'once' }, p.place ? tr`ที่ ${p.place}|อันดับ` : `${p.buys} buy`))))];
     ref.sound = btn(tr`แตะเพื่อเปิดเสียง`, () => { setPref('sound', true); setPref('sBlind', true); setTimeout(() => play('blindup'), 80); }, 'small primary');
     const head = h('header', {}, h('h1', {}, s.cfg.name || 'The Final Table', ' ', h('i', { class: 'neon' }, 'LIVE!')), h('div', { class: 'acts' }, ref.sound, document.fullscreenEnabled && !document.fullscreenElement && btn(tr`เต็มจอ`, () => document.documentElement.requestFullscreen().catch(() => {}), 'small'), btn(tr`ออกจากจอ TV`, () => goTv(false), 'small')));
     if (now === 'seat') {
@@ -649,6 +718,8 @@ export function liveUI({ h, root, openDialog, closeDialog, settings, goHome, out
     tick();
     const wait = tv ? 5000 : mine() ? 15000 : 30000;
     if (document.visibilityState === 'visible' && Date.now() - readAt > wait && !gone) { pull(); if (pending.length) flush(); }
+    if (doc && !tv && !gone && s.qr && qr?.v !== s.qr && (qrTry !== s.qr || Date.now() - qrAt > 3e4)) readQr();
+    if (tv && doc?.kind === 'tour' && (!faceAt || document.visibilityState === 'visible' && !s.done && Date.now() - faceAt > 3e5)) readFaces();
     // รายชื่อสมัคร: คนเปิดงานเห็นคนใหม่ใน 1 นาที คนอื่น 2 นาที เริ่มเล่นแล้วคนอื่นไม่ต้องอ่านซ้ำ
     if (doc && !gone && stale || doc && s.cfg.join && !s.done && (!tv || s.draw) && !gone && (!signAt || document.visibilityState === 'visible' && Date.now() - signAt > (signs === false ? 3e5 : mine() && !tv ? 6e4 : s.clock?.begun ? Infinity : 12e4))) readSigns();
   }, 200);
@@ -686,9 +757,27 @@ export function liveUI({ h, root, openDialog, closeDialog, settings, goHome, out
   }
 
   function editMain() {
-    const cash = doc.kind === 'cash', name = h('input', { maxlength: 40, value: s.cfg.name }), about = aboutFields(s.cfg), f = cash ? cashFields(s.cfg, s.players.some(p => p.chips)) : tourFields(s.cfg);
-    openDialog(h('h2', {}, tr`ตั้งค่างาน`), h('form', { class: 'stackv', onsubmit: e => { e.preventDefault(); saveCfg(cleanCfg(doc.kind, { ...s.cfg, ...about.read(), ...f.read(), name: name.value })); closeDialog(); } }, field(tr`ชื่องาน`, name), about.els, f.els.filter(Boolean),
-      !cash && h('p', { class: 'hint' }, tr`ราคาใหม่ใช้กับการซื้อครั้งต่อไป รายการที่จดไปแล้วไม่เปลี่ยน`), h('button', { class: 'btn primary wide' }, tr`บันทึก`)));
+    const cash = doc.kind === 'cash', name = h('input', { maxlength: 40, value: s.cfg.name }), about = aboutFields(s.cfg, s.qr && (qr?.v === s.qr ? qr.img : true)), f = cash ? cashFields(s.cfg, s.players.some(p => p.chips)) : tourFields(s.cfg), error = h('p', { class: 'error', role: 'alert' }), go = h('button', { class: 'btn primary wide' }, tr`บันทึก`);
+    const send = async e => {
+      e.preventDefault(); error.textContent = '';
+      const at = id;
+      let img, o;
+      go.disabled = true;
+      try { // รูปต้องถึงระบบก่อน เพื่อนถึงจะโหลดได้ ออฟไลน์จึงยังบันทึกไม่ได้
+        img = await about.qr();
+        if (at !== id) return;
+        if (img !== undefined) await cloud.saveQr(id, img, o = op('qr', { v: img && newId() }), { name: s.cfg.name, done: s.done });
+      } catch (err) { error.textContent = tr`บันทึกรูป QR ไม่ได้: ${err.message}`; go.disabled = false; return; }
+      if (at !== id) return;
+      if (o) {
+        if (img) holdQr(o.v, img); else { qr = null; keep(QR, null); }
+      }
+      const l = [...cfgOps(cleanCfg(doc.kind, { ...s.cfg, ...about.read(), ...f.read(), name: name.value })), ...(o ? [o] : [])];
+      if (l.length) act(...l);
+      closeDialog();
+    };
+    openDialog(h('h2', {}, tr`ตั้งค่างาน`), h('form', { class: 'stackv', onsubmit: send }, field(tr`ชื่องาน`, name), about.els, f.els.filter(Boolean),
+      !cash && h('p', { class: 'hint' }, tr`ราคาใหม่ใช้กับการซื้อครั้งต่อไป รายการที่จดไปแล้วไม่เปลี่ยน`), error, go));
   }
   function share() {
     const at = location.origin + location.pathname, row = (title, hint, url) => { const input = h('input', { readonly: true, value: url, 'aria-label': title, onfocus: () => input.select() }), b = btn(tr`คัดลอก`, async () => { try { await navigator.clipboard.writeText(url); b.textContent = tr`คัดลอกแล้ว`; } catch { input.select(); } }); return [h('h3', {}, title), h('p', { class: 'hint' }, hint), h('div', { class: 'joinrow' }, input, b)]; };
@@ -703,7 +792,7 @@ export function liveUI({ h, root, openDialog, closeDialog, settings, goHome, out
   function askDrop() {
     const error = h('p', { class: 'error', role: 'alert' }), go = btn(tr`ลบถาวร`, async () => {
       go.disabled = true;
-      try { await cloud.dropLive(id); keep(SAVE + id, null); const l = load(LIST, null); if (l) keep(LIST, { ...l, list: l.list.filter(x => x.id !== id) }); closeDialog(); leave(); } catch (e) { error.textContent = e.message; go.disabled = false; }
+      try { await cloud.dropLive(id); keep(SAVE + id, null); if (load(QR, null)?.id === id) keep(QR, null); const l = load(LIST, null); if (l) keep(LIST, { ...l, list: l.list.filter(x => x.id !== id) }); closeDialog(); leave(); } catch (e) { error.textContent = e.message; go.disabled = false; }
     }, 'wide danger');
     openDialog(h('h2', {}, tr`ลบงานนี้ถาวรไหม`), h('p', {}, tr`ยอดเงิน รายชื่อ และ log ทั้งหมดของงานนี้จะหายจากระบบ กู้คืนไม่ได้`), error, go);
   }

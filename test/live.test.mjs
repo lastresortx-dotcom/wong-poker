@@ -1,7 +1,7 @@
 // งาน onsite: ยอดเงิน ชิปขาดเกิน รางวัล นาฬิกา และการย้อนรายการ
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fold, clockAt, cashTotals, tourTotals, roster, lateClosed, canUndo, cleanCfg, splitPool, suggestPay, payFor, pctOk, seating, drawSeats, lateSeats, buildLevels, cleanLevels, fromPreset, MAX_ITM } from '../js/live.js';
+import { okQr, MAX_QR, fold, clockAt, cashTotals, tourTotals, roster, memberOf, lateClosed, canUndo, cleanCfg, splitPool, suggestPay, payFor, pctOk, seating, drawSeats, lateSeats, buildLevels, cleanLevels, fromPreset, MAX_ITM } from '../js/live.js';
 
 let n = 0;
 const op = (t, more = {}, at = 0) => ({ id: 'o' + ++n, at, by: 'A', dev: 'pc', t, ...more });
@@ -185,6 +185,25 @@ test('onsite นาฬิกา: เดินข้าม level เอง หย
   assert.deepEqual([c(clk('go', 0), clk('jump', 1, 2))(2).no, c(clk('go', 0), clk('jump', 1, 2))(2).left], [2, 9 * M]);
   const more = c(clk('go', 0), op('cfg', { set: { levels: [...levels, { s: 5, b: 10, a: 0, m: 20 }] } }, T + 3 * M));
   assert.deepEqual([more(3).left, more(26).no, more(26).left], [7 * M, 3, 19 * M]);
+});
+
+test('onsite รูปบนจอ TV: คนสมัครเองดูจากบัญชี คนที่พิมพ์ชื่อให้ดูจากชื่อ', () => {
+  const l = [{ id: 'p1', key: 'บีม', face: 'x' }, { id: 'p2', key: 'max' }];
+  assert.equal(memberOf({ name: 'บีม', u: null }, l).id, 'p1');
+  assert.equal(memberOf({ name: 'MAX', u: null }, l).id, 'p2');
+  assert.equal(memberOf({ name: 'ชื่อเก่า', u: 'p2' }, l).id, 'p2'); // เปลี่ยนชื่อหลังสมัคร
+  assert.equal(memberOf({ name: 'บีม', u: 'p2' }, l).id, 'p2');
+  assert.deepEqual([memberOf({ name: 'แขก', u: null }, l), memberOf({ name: 'บีม', u: null }, null)], [undefined, undefined]);
+});
+
+test('onsite QR โอนเงิน: ใส่ตอนเปิดงาน เปลี่ยน ลบ และไม่รับรูปแปลกๆ', () => {
+  const see = (...log) => fold('tour', log).qr, start = op('new', { set: { name: 'x' }, qr: 'abc12345' });
+  assert.deepEqual([see(op('new', { set: {} })), see(start), see(start, op('qr', { v: 'new1' })), see(start, op('qr', { v: '' }))], ['', 'abc12345', 'new1', '']);
+  assert.equal(see(start, op('cfg', { set: { max: 9 } })), 'abc12345'); // แก้ค่าอื่นรูปไม่หาย
+  assert.deepEqual([see(op('new', { set: {}, qr: { a: 1 } })), see(start, op('qr', { v: '<b>' })), see(start, op('qr'))], ['', '', '']);
+  const o = op('qr', { v: 'new1' }); assert.ok(!canUndo(fold('tour', [start, o]), o)); // รูปเก่าไม่อยู่แล้ว ย้อนไม่ได้
+  const J = 'data:image/jpeg;base64,';
+  assert.deepEqual([J + '/9j/4AA=', J, J + 'A"onerror=x', 'https://x.test/a.jpg', 'data:image/svg+xml;base64,AAAA', J + 'A'.repeat(MAX_QR), null].map(okQr), [true, false, false, false, false, false, false]);
 });
 
 test('onsite ตาราง blind: ลงตัวกับชิป ไม่ลดลง มีพัก และใช้ preset จากห้องออนไลน์ได้', () => {

@@ -111,9 +111,9 @@ export async function picture(d) {
   return c;
 }
 
-// หน้าต่างรูป: iPhone เซฟผ่านแผ่นแชร์ เครื่องอื่นดาวน์โหลดได้เลย
-export async function pictureDialog({ h, openDialog }, d, name) {
-  const c = await picture(d), blob = await new Promise(ok => c.toBlob(ok, 'image/png')), file = new File([blob], name, { type: 'image/png' });
+// ปุ่มบันทึกและส่งรูป: iPhone เซฟผ่านแผ่นแชร์ เครื่องอื่นดาวน์โหลดได้เลย
+export function saveActs(h, blob, name) {
+  const file = new File([blob], name, { type: blob.type });
   const ios = /iP(hone|ad|od)/.test(navigator.userAgent) || (/^Mac/.test(navigator.platform) && navigator.maxTouchPoints > 1);
   const can = !!navigator.canShare?.({ files: [file] }), share = () => navigator.share({ files: [file] }).catch(() => {}); // กดยกเลิกก็ไม่ต้องทำอะไร
   const save = () => {
@@ -121,10 +121,32 @@ export async function pictureDialog({ h, openDialog }, d, name) {
     document.body.append(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 60000);
   };
-  openDialog(h('h2', {}, tr`รูปไฮไลต์`),
-    h('div', { class: 'acts' }, ios && can ? h('button', { class: 'btn primary', onclick: share }, tr`บันทึกหรือส่งรูป`)
-      : [h('button', { class: 'btn primary', onclick: save }, tr`บันทึกรูป`), can && h('button', { class: 'btn', onclick: share }, tr`ส่งรูป`)]),
-    h('p', { class: 'hint' }, tr`ถ้ากดแล้วไม่มีอะไรขึ้น ให้แตะค้างที่รูปแล้วเลือกบันทึก`),
+  return [h('div', { class: 'acts' }, ios && can ? h('button', { class: 'btn primary', onclick: share }, tr`บันทึกหรือส่งรูป`)
+    : [h('button', { class: 'btn primary', onclick: save }, tr`บันทึกรูป`), can && h('button', { class: 'btn', onclick: share }, tr`ส่งรูป`)]),
+  h('p', { class: 'hint' }, tr`ถ้ากดแล้วไม่มีอะไรขึ้น ให้แตะค้างที่รูปแล้วเลือกบันทึก`)];
+}
+
+// ย่อรูปที่เลือกจากเครื่องทั้งใบ ไม่ตัดขอบ ให้เหลือไม่เกิน max ตัวอักษร
+export async function fitPicture(file, side, max) {
+  const img = new Image(), url = URL.createObjectURL(file), c = document.createElement('canvas'), g = c.getContext('2d');
+  try {
+    img.src = url;
+    await img.decode();
+    const w = img.naturalWidth, t = img.naturalHeight;
+    for (const k of w && t ? [1, .75, .55] : []) {
+      const z = Math.min(1, side * k / Math.max(w, t));
+      c.width = Math.max(1, Math.round(w * z)); c.height = Math.max(1, Math.round(t * z));
+      g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.imageSmoothingQuality = 'high'; // รูปพื้นใสต้องได้พื้นขาว ไม่งั้นสแกนไม่ติด
+      g.drawImage(img, 0, 0, c.width, c.height);
+      for (const q of [.9, .75, .6]) { const out = c.toDataURL('image/jpeg', q); if (out.length < max) return out; }
+    }
+    throw new Error(tr`รูปใหญ่เกินไป`);
+  } finally { URL.revokeObjectURL(url); }
+}
+
+export async function pictureDialog({ h, openDialog }, d, name) {
+  const c = await picture(d), blob = await new Promise(ok => c.toBlob(ok, 'image/png'));
+  openDialog(h('h2', {}, tr`รูปไฮไลต์`), ...saveActs(h, blob, name),
     h('img', { class: 'shot', src: c.toDataURL('image/png'), alt: tr`รูปไฮไลต์ของทัวร์`, width: c.width, height: c.height }));
   document.getElementById('dlg').scrollTop = 0;
 }

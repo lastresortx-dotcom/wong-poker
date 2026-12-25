@@ -75,11 +75,12 @@ function getName() {
 nameInput.addEventListener('input', () => nameInput.classList.remove('need'));
 
 // บัญชีบนหน้าแรก: login แล้วใช้ชื่อจากบัญชี ไม่ login ก็พิมพ์ชื่อเล่นได้ แต่ไม่เก็บสถิติ
-const ui = accountUI({ h, openDialog, closeDialog: () => dlg.close(), onChange: drawAccount });
+const ui = accountUI({ h, openDialog, closeDialog: () => dlg.close(), onChange: () => { syncFace(); drawAccount(); } });
 const showRank = rankUI({ h, openDialog, tiny: c => tiny(c), signed: n => signed(n), onSignedOut: () => { if (!net) drawAccount(); } });
 const onRecap = recapUI({ h, openDialog, tiny: c => tiny(c), signed: n => signed(n), myId: () => view?.me });
 const OUTSIDE = 'openExternalBrowser'; // พารามิเตอร์ที่ LINE ใช้เปิดลิงก์ในเบราว์เซอร์จริง
-const live = liveUI({ h, root: $('live'), openDialog, closeDialog: () => dlg.close(), settings: () => settings(), goHome: m => showHome(m), outside: OUTSIDE });
+const live = liveUI({ h, root: $('live'), openDialog, closeDialog: () => dlg.close(), settings: () => settings(), goHome: m => showHome(m), outside: OUTSIDE,
+  face: (name, i, img) => img && okFace(img) ? h('img', { class: 'face', src: img, alt: '' }) : initial(name, i) });
 const linkCode = () => liveRoute() ? null : parseCode(location.hash);
 
 // แท็บหน้าแรก: เล่นออนไลน์ กับจดงานที่เล่นไพ่จริง (ต้องมีระบบบัญชี)
@@ -909,8 +910,19 @@ function chipRanks(v) {
 const faces = new Map(), FACE_KEY = 'poker-face' + profile;
 // ไม่ได้ใส่รูป: วงสีกับตัวแรกของชื่อ สีตามลำดับที่เข้าห้องจึงไม่ซ้ำกันบนโต๊ะเดียว
 const HUE = [208, 14, 150, 268, 34, 186, 330, 96, 232, 300, 58, 170, 250, 346, 118, 196, 284, 24, 220, 314];
-const faceOf = p => faces.get(p.id) || h('span', { class: 'face ini', 'aria-hidden': 'true', style: { '--hue': HUE[(parseInt(p.id.slice(1)) - 1) % HUE.length] } }, ([...p.name.replace(/^[เแโใไ\s]+/, '')][0] || '?').toUpperCase());
+const initial = (name, i) => h('span', { class: 'face ini', 'aria-hidden': 'true', style: { '--hue': HUE[i % HUE.length] } }, ([...name.replace(/^[เแโใไ\s]+/, '')][0] || '?').toUpperCase());
+const faceOf = p => faces.get(p.id) || initial(p.name, parseInt(p.id.slice(1)) - 1);
 function myFace() { const x = store.get(FACE_KEY) || ''; return okFace(x) ? x : ''; }
+function setFace(x) { store.set(FACE_KEY, x); net?.do({ t: 'face', img: x }); }
+// รูปอยู่กับบัญชี เปลี่ยนเครื่องแล้วตามมาเอง UP_KEY = รูปในเครื่องนี้ตรงกับของบัญชีไหน, 'new:บัญชี' = เปลี่ยนแล้วยังส่งไม่ถึง, ว่าง = เลือกรูปไว้ก่อนมีระบบนี้ ส่งขึ้นให้ครั้งเดียว
+const UP_KEY = 'poker-face-up' + profile;
+async function syncFace() {
+  const { me, face } = cloud, at = store.get(UP_KEY) || '', x = myFace();
+  if (!me || face === undefined) return;
+  if (at === 'new:' + me.pid || (!at && x && !face)) { try { await cloud.saveFace(x); } catch { return; } if (myFace() !== x) return; } // ส่งไม่ผ่าน เปิดเว็บครั้งหน้าลองใหม่
+  else if (face !== x) setFace(face);
+  store.set(UP_KEY, me.pid);
+}
 function onFace(id, img) {
   if (img) faces.set(id, h('img', { class: 'face', src: img, alt: '' })); else faces.delete(id);
   if (view) render();
@@ -930,7 +942,7 @@ async function shrink(file) {
 }
 function facePicker() {
   const box = h('div', { class: 'picker' }), error = h('p', { class: 'error', role: 'alert' });
-  const save = x => { store.set(FACE_KEY, x); net?.do({ t: 'face', img: x }); draw(); };
+  const save = x => { setFace(x); if (cloud.me) store.set(UP_KEY, 'new:' + cloud.me.pid); syncFace(); draw(); };
   const file = h('input', { type: 'file', accept: 'image/*', hidden: true, onchange: async () => {
     error.textContent = '';
     const f = file.files[0];
@@ -943,7 +955,7 @@ function facePicker() {
       h('button', { class: 'btn', onclick: () => file.click() }, x ? tr`เปลี่ยนรูป` : tr`เลือกรูป`), ...(x ? [h('button', { class: 'btn', onclick: () => save('') }, tr`ลบรูป`)] : []));
   };
   draw();
-  return h('div', {}, box, file, error, h('p', { class: 'hint' }, tr`ทุกคนในห้องเห็นรูปนี้ ตัวรูปเก็บในเครื่องคุณ ถ้าเปลี่ยนเครื่องต้องเลือกใหม่`));
+  return h('div', {}, box, file, error, h('p', { class: 'hint' }, cloud.enabled ? tr`สมาชิกทุกคนเห็นรูปนี้ ทั้งที่โต๊ะและบนจอ TV ของงาน Onsite รูปอยู่กับบัญชี เปลี่ยนเครื่องแล้วตามมาเอง` : tr`ทุกคนในห้องเห็นรูปนี้ ตัวรูปเก็บในเครื่องคุณ ถ้าเปลี่ยนเครื่องต้องเลือกใหม่`));
 }
 
 function centerText() {
@@ -1595,4 +1607,4 @@ syncForm();
 const saved = savedRoom();
 if (saved && saved.token === token && linkCode() === saved.code) resume(); // เจ้าห้องรีเฟรช
 else { let note = ''; try { note = sessionStorage.getItem(NOTE_KEY); sessionStorage.removeItem(NOTE_KEY); } catch { /* โหมดส่วนตัว */ } showHome(note); }
-cloud.sync().then(() => { if (!net) drawAccount(); }).catch(() => { if (!net) drawAccount(); });
+cloud.sync().then(() => { syncFace(); if (!net) drawAccount(); }).catch(() => { if (!net) drawAccount(); });

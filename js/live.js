@@ -6,7 +6,9 @@ const int = (...a) => Math.round(num(...a));
 const sum = (list, f) => list.reduce((a, x) => a + f(x), 0);
 export const money = x => Math.round(x * 100) / 100; // บาท ละเอียดสุดเป็นสตางค์
 
-export const ROUNDS = [1, 10, 20, 50, 100, 500], WARNS = [0, 30, 60, 120, 300], MAX_ROWS = 60, MAX_ITM = 10, MAX_NOTE = 500, MAX_TABLES = 20;
+export const ROUNDS = [1, 10, 20, 50, 100, 500], WARNS = [0, 30, 60, 120, 300], MAX_ROWS = 60, MAX_ITM = 10, MAX_NOTE = 500, MAX_TABLES = 20, MAX_QR = 240000;
+// รูป QR ที่ย่อแล้ว (ขนาดเดียวกับในกฎของฐานข้อมูล)
+export const okQr = x => typeof x === 'string' && x.length < MAX_QR && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(x);
 
 // ---------- ตาราง blind: แถว level = { s, b, a, m } แถวพัก = { r: true, m } (m = นาที) ----------
 
@@ -94,7 +96,8 @@ export const UNDO = new Set(['add', 'buy', 'addon', 'pay', 'out', 'rake', 'bust'
 export function fold(kind, log) {
   const dead = new Set(), byId = {};
   for (const o of log) { byId[o.id] = o; if (o.t === 'undo') dead.add(o.x); }
-  let cfg = cleanCfg(kind), clock = null, done = false, rake = 0, busts = 0, waits = 0, draw = null;
+  let cfg = cleanCfg(kind), clock = null, done = false, rake = 0, busts = 0, waits = 0, draw = null, qr = ''; // qr = รุ่นของรูป QR ตัวรูปอยู่นอก log ('' = ไม่มี)
+  const ver = v => /^[a-z0-9]{1,20}$/.test(v ?? '') ? v : '';
   const ps = new Map(), names = {}, nth = {}, was = {};
   // ที่นั่ง = [โต๊ะ, ที่] นอกจำนวนโต๊ะหรือจำนวนที่ต่อโต๊ะตอนนี้ถือว่าไม่มี
   const inside = v => Array.isArray(v) && v[0] >= 1 && v[0] <= cfg.tables && v[1] >= 1 && v[1] <= cfg.per, holder = v => [...ps.values()].find(q => q.seat && q.seat[0] === v[0] && q.seat[1] === v[1]);
@@ -108,10 +111,11 @@ export function fold(kind, log) {
         if (!clock.begun) clock = startClock(next.levels);
         else if (clock.i >= next.levels.length) clock = { ...clock, i: next.levels.length - 1 };
       }
-      was[o.id] = cfg; cfg = next;
+      was[o.id] = cfg; cfg = next; if (o.t === 'new') qr = ver(o.qr);
       for (const q of ps.values()) if (q.seat && !inside(q.seat)) q.seat = null; // ลดโต๊ะหรือลดที่ คนที่หลุดต้องได้ที่ใหม่
     } else if (o.t === 'add') { names[o.p] = o.name; if (!p) ps.set(o.p, { id: o.p, name: o.name, u: o.u || null, at: o.at, bird: false, pre: false, seat: null, buys: 0, addons: 0, cost: 0, chips: 0, paid: 0, out: 0, left: false, bust: 0, wait: 0, waitAt: 0 }); }
     else if (o.t === 'done') done = !!o.v;
+    else if (o.t === 'qr') qr = ver(o.v);
     else if (o.t === 'draw') { draw = { id: o.id, at: o.at, who: o.who === 'in' ? 'in' : 'all' }; for (const q of ps.values()) q.seat = null; for (const q of ps.values()) { const v = o.v?.[q.id]; if (inside(v) && !holder(v)) q.seat = v; } }
     else if (o.t === 'rake') rake = money(rake + num(o.baht, 0, 1e9, 0));
     else if (o.t === 'clk' && clock) {
@@ -138,7 +142,7 @@ export function fold(kind, log) {
     else if (o.t === 'wait') { if (!p.wait && (!p.buys || p.bust)) { p.wait = ++waits; p.waitAt = o.at; } }
     else if (o.t === 'leave') { if (p.buys || p.paid) p.wait = 0; else ps.delete(o.p); } // ไม่เคยซื้อก็ไม่ต้องค้างอยู่ในรายชื่อ
   }
-  return { kind, cfg, clock, done, rake, draw, players: [...ps.values()], names, nth, was, dead, byId, log };
+  return { kind, cfg, clock, done, rake, draw, qr, players: [...ps.values()], names, nth, was, dead, byId, log };
 }
 
 // ย้อนรายการนี้ได้ไหม: คนที่มีรายการอื่นอยู่ ต้องย้อนรายการพวกนั้นก่อน
@@ -161,6 +165,9 @@ export function roster(s, signs) {
   const max = s.cfg.max, n = all.length;
   return { list: all.map((x, i) => ({ ...x, no: i + 1, spare: max && i >= max && !x.bought ? i - max + 1 : 0 })), n, max, full: max > 0 && n >= max, spares: max ? Math.max(0, n - max) : 0 };
 }
+
+// คนในงานคือสมาชิกคนไหน: สมัครเองรู้จากบัญชี เจ้าของงานพิมพ์ชื่อให้ดูจากชื่อที่ตรงกัน
+export const memberOf = (p, members) => (members || []).find(m => p.u ? m.id === p.u : m.key === p.name.normalize('NFC').toLowerCase());
 
 // ---------- โต๊ะและที่นั่ง ----------
 

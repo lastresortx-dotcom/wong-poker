@@ -542,6 +542,8 @@ export const EN = {
   'ลบรูป': 'Remove',
   'ทุกคนในห้องเห็นรูปนี้ ตัวรูปเก็บในเครื่องคุณ ถ้าเปลี่ยนเครื่องต้องเลือกใหม่': 'Everyone in the room sees it. It is stored on your device, so choose it again if you switch devices',
 
+  'สมาชิกทุกคนเห็นรูปนี้ ทั้งที่โต๊ะและบนจอ TV ของงาน Onsite รูปอยู่กับบัญชี เปลี่ยนเครื่องแล้วตามมาเอง': 'Every member sees it, at the table and on the TV screen of Onsite games. It stays with your account, so it follows you to other devices',
+
   // ---------- บัญชี ----------
   'PIN 6 หลัก': '6-digit PIN',
   'ตัวเลข 6 หลัก': '6 digits',
@@ -774,6 +776,19 @@ export const EN = {
   'มีคนถอนชื่อเมื่อไร ลำดับเลื่อนขึ้นให้เอง': 'You move up automatically when someone drops out',
   'มาไม่ได้แล้วกดถอนชื่อ คนอื่นจะได้ที่แทน': 'Can\'t make it? Leave so someone else gets the spot',
   'ถอนชื่อ': 'Leave',
+  'รูป QR โอนเงิน (ไม่ใส่ก็ได้)': 'Payment QR picture (optional)',
+  'รูป QR สำหรับโอนเงิน': 'Payment QR picture',
+  'QR โอนเงิน': 'Payment QR',
+  'QR โอนเงิน · ค้าง {0}': 'Payment QR · you owe {0}',
+  'ขยายรูป QR': 'Enlarge the QR',
+  'โอนค่า buy-in {0}': 'Pay the {0} buy-in',
+  'สแกนเพื่อโอนเงิน': 'Scan to pay',
+  'แตะรูปเพื่อขยายหรือบันทึก โอนแล้วรอเจ้าของงานยืนยัน': 'Tap the picture to enlarge or save it. Once you have paid, the host confirms it',
+  'ให้เพื่อนสแกนจากจอนี้ได้': 'Friends can scan it from this screen',
+  'คุณค้าง {0}': 'You owe {0}',
+  'ใส่รูป QR โอนเงิน': 'Payment QR added',
+  'ลบรูป QR โอนเงิน': 'Payment QR removed',
+  'บันทึกรูป QR ไม่ได้: {0}': 'Couldn\'t save the QR: {0}',
   'สมัครเป็นสำรอง': 'Join as a reserve',
   'สมัครเข้างานนี้': 'Sign up',
   'ครบ {0} คนแล้ว สมัครเป็นสำรองไว้ได้ มีคนถอนเมื่อไรเลื่อนขึ้นให้เอง': 'All {0} spots are taken. You can join as a reserve and move up when someone drops out',

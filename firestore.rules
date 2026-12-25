@@ -40,6 +40,10 @@ service cloud.firestore {
         && changed().hasOnly(['name', 'key', 'renamedAt'])
         && data().renamedAt == request.time && request.time > resource.data.renamedAt + duration.value(30, 'd')
         && later('names', data().key).pid == pid;
+      // รูปโปรไฟล์ของตัวเอง ย่อแล้ว ('' = ลบรูป)
+      allow update: if signed() && resource.data.uid == uid() && changed().hasOnly(['face'])
+        && data().face is string && data().face.size() < 10000
+        && (data().face == '' || data().face.matches('data:image/jpeg;base64,[A-Za-z0-9+/=]+'));
       // ตั้ง PIN ใหม่ด้วยรหัสรีเซ็ต (joins ที่สร้างพร้อมกันตรวจรหัสให้แล้ว และรหัสต้องถูกลบทิ้งทันที)
       allow update: if signed() && data().uid == uid() && changed().hasOnly(['uid', 'login'])
         && !has('joins', uid()) && later('joins', uid()).pid == pid
@@ -119,6 +123,14 @@ service cloud.firestore {
       allow update: if member() && resource.data.pid == mypid() && changed().hasOnly(['name', 'done', 'log'])
         && data().log.size() >= resource.data.log.size() && data().log[0:resource.data.log.size()] == resource.data.log;
       allow delete: if member() && resource.data.pid == mypid() || admin();
+    }
+
+    // รูป QR โอนเงินของงาน onsite: คนเปิดงานใส่ เปลี่ยน และลบได้คนเดียว สมาชิกดูได้ทีละงาน
+    match /qr/{id} {
+      allow get: if member();
+      allow create, update: if member() && later('live', id).pid == mypid() && data().keys().hasOnly(['img'])
+        && data().img is string && data().img.size() < 240000 && data().img[0:23] == 'data:image/jpeg;base64,';
+      allow delete: if member() && before('live', id).pid == mypid() || admin();
     }
 
     // คนสมัครงาน onsite ผ่านลิงก์ หนึ่งงานหนึ่งใบ: แต่ละคนใส่หรือถอนได้แค่ชื่อตัวเอง (เวลาเป็นของเซิร์ฟเวอร์) คนเปิดงานเอาชื่อออกได้แต่ใส่หรือแก้ไม่ได้
