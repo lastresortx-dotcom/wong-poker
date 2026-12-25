@@ -221,6 +221,6 @@ export function addScore(score, where, { result, lost }) {
   const run = ok ? s.run + 1 : 0;
   return { n: s.n + 1, ok: s.ok + ok, lost: Math.round((s.lost + lost) * 1000) / 1000, run, best: Math.max(s.best, run), by: { ...s.by, [where]: [b[0] + 1, b[1] + ok] } };
 }
-export const whereOf = spot => spot.drill === 'odds' ? spot.kind : `${spot.kind}:${spot.seats[spot.me]}`;
+export const whereOf = spot => spot.drill === 'odds' ? spot.kind : spot.drill === 'river' ? `${spot.kind}:${spot.me ? 'last' : 'first'}` : `${spot.kind}:${spot.seats[spot.me]}`;
 // กลุ่มที่พลาดบ่อยสุดขึ้นก่อน ต้องเล่นมาอย่างน้อย 3 ข้อ
 export const weak = (score, min = 3) => Object.entries(score?.by || {}).map(([k, [n, ok]]) => ({ k, n, ok })).filter(x => x.n >= min && x.ok < x.n).sort((a, b) => a.ok / a.n - b.ok / b.n || b.n - a.n);

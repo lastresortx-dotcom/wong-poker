@@ -44,6 +44,26 @@
 .slotcard { width: var(--cw); height: calc(var(--cw) * 1.4); border-radius: calc(var(--cw) * .13); border: 1.5px dashed color-mix(in srgb, currentColor 45%, transparent); }
 .odouts { min-height: 26px; display: flex; flex-wrap: wrap; gap: 4px; justify-content: center; }
 
+/* river: ไพ่คู่แข่งคว่ำเล็กหน่อย ให้คำถามกับปุ่มอยู่ในจอเดียวกัน */
+.rvscene { margin: 8px 0; padding: 10px 20px; gap: 7px; }
+.rvscene .his { --cw: 32px; }
+.odrow > span small { display: block; font-size: .84rem; font-weight: 400; text-align: right; }
+.rvpot { text-align: center; line-height: 1.2; }
+.trainbody.river .trainsay { min-height: 226px; }
+.trainbody.river > .stackv { align-content: start; } /* ตารางด้านขวายาวกว่า ปุ่มไม่เลื่อนตาม */
+.trainacts.sizes .btn { display: grid; align-content: center; padding: 4px 2px; line-height: 1.25; }
+.trainacts.sizes small { font-size: .84rem; font-weight: 600; }
+.rvacts { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 2px 12px; align-items: center; line-height: 1.35; font-variant-numeric: tabular-nums; }
+.rvacts > i { font-style: normal; font-size: .78rem; line-height: 1.2; opacity: .8; }
+.rvacts > :nth-child(3n) { text-align: right; }
+.rvacts .chose { font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+.rvbar { position: relative; height: 18px; border-radius: 4px; background: color-mix(in srgb, currentColor 12%, transparent); overflow: hidden; }
+.rvbar i { position: absolute; inset: 0 auto 0 0; }
+.rvbar em { position: absolute; right: 6px; top: 0; font-style: normal; font-size: .8rem; line-height: 18px; font-weight: 600; }
+.rvgrid span { color: #fff; background: #0007; }
+.rvgrid .none { color: color-mix(in srgb, var(--onmat) 45%, transparent); background: none; }
+.river .tkey { flex-wrap: wrap; }
+
 /* คำถาม คำตอบ ปุ่ม: สูงเท่ากันก่อนและหลังตอบ ปุ่มจะได้ไม่ขยับหนีนิ้ว */
 .trainsay { min-height: 78px; padding: 9px 14px; border-radius: 12px; background: var(--paper); color: var(--ink); display: grid; align-content: center; gap: 1px; line-height: 1.45; }
 .trainbody:not(.pair) .trainsay { min-height: 100px; }
@@ -95,4 +115,6 @@
   .odscene { --cw: 40px; padding: 10px 20px; gap: 9px; align-content: center; }
   .trainbody.pair .trainsay, .trainbody:not(.pair) .trainsay { min-height: 196px; padding: 6px 12px; }
   .trainacts { align-self: start; }
+  .rvscene { gap: 5px; padding: 8px 16px; } .rvscene .his { --cw: 28px; }
+  .trainbody.pair.river .trainsay { min-height: 220px; }
 }

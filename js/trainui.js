@@ -1,6 +1,7 @@
 // หน้าจอโหมดฝึก: แท็บ "ฝึก" ในหน้าแรก โจทย์กับคำตอบมาจาก train.js เล่นคนเดียวในเครื่อง ไม่ใช้ฐานข้อมูล
 import { tr } from './lang.js';
 import { HANDS, EDGE, JAM, OPENOPT, ODDS, percent, verdict, jamTable, jamSpot, jamCheck, openSpot, openCheck, oddsSpot, oddsCheck, outsOf, shortcut, addScore, blankScore, whereOf, weak } from './train.js';
+import { RIVER, riverJob, riverCheck } from './river.js';
 
 const SET_KEY = 'poker-train-set', SCORE_KEY = 'poker-train-score';
 const load = k => { try { return JSON.parse(localStorage.getItem(k)) || {}; } catch { return {}; } };
@@ -12,6 +13,7 @@ const DRILLS = {
   jam: ['All-in หรือ Fold', 'ชิปเหลือน้อย ควรลงหมดหรือทิ้ง รู้ทันทีว่าเสียไปกี่ BB', JAM],
   odds: ['อ่าน odds', 'ทายโอกาสชนะ นับ outs และดูว่า call คุ้มไหม', ODDS],
   open: ['เปิดไพ่ก่อน flop', 'ชิปลึก ยังไม่มีใครเข้า ตำแหน่งไหน raise มืออะไรได้บ้าง', OPENOPT],
+  river: ['River 2 คน', 'ไพ่กลางครบ 5 ใบ เหลือคุณกับคู่แข่ง ควร check, bet, call หรือ fold', RIVER],
 };
 // ตัวเลือกของแต่ละแบบฝึก [ชื่อ, key, [[ค่า, ข้อความ]]]
 const CHOICES = {
@@ -26,11 +28,15 @@ const CHOICES = {
     [tr`ผู้เล่นบนโต๊ะ`, 'seats', [[9, '9'], [6, '6']]],
     [tr`เกม`, 'game', [['tour', tr`ทัวร์ 40 BB มี ante`], ['cash', tr`Cash 100 BB`]]],
   ],
+  river: () => [
+    [tr`โจทย์`, 'kind', [['both', tr`คละกัน`], ['act', 'Bet/check'], ['face', tr`โดน bet`]]],
+    [tr`เกม`, 'game', [['tour', tr`ทัวร์ 40 BB มี ante`], ['cash', tr`Cash 100 BB`]]],
+  ],
 };
 
 export function trainUI({ h, card, tiny, openDialog, closeDialog }) {
   const seat = 'BroadcastChannel' in window ? new BroadcastChannel('poker-seat') : null;
-  let root = null, drill = null, spot = null, done = null, table = null, blocked = false, pushed = false, picked = null;
+  let root = null, drill = null, spot = null, done = null, table = null, blocked = false, pushed = false, picked = null, cook = null, side = 'mine';
   const all = load(SET_KEY), scores = load(SCORE_KEY);
   // ค่าที่เก็บไว้อาจมาจากเวอร์ชันก่อน เอาเฉพาะตัวเลือกที่ยังมี
   const setOf = d => Object.fromEntries(CHOICES[d]().map(([, k, list]) => [k, list.some(([v]) => v === all[d]?.[k]) ? all[d][k] : DRILLS[d][2][k]]));
@@ -61,6 +67,7 @@ export function trainUI({ h, card, tiny, openDialog, closeDialog }) {
   }
   function leave() {
     drill = null; blocked = false;
+    clearTimeout(cook?.timer); cook = null;
     document.getElementById('home').classList.remove('training');
     if (root) { menu(); scrollTo(0, 0); }
   }
@@ -70,8 +77,34 @@ export function trainUI({ h, card, tiny, openDialog, closeDialog }) {
   // กำลังนั่งเล่นอยู่ในอีกแท็บของเครื่องนี้: ไม่ให้เปิดตารางดูระหว่างเล่น
   seat?.addEventListener('message', e => { if (e.data === 'here' && drill) { blocked = true; draw(); } });
 
+  // โจทย์ river คำนวณสด: ทำข้อต่อไปรอไว้ทีละนิดระหว่างที่ยังคิดข้อนี้อยู่ หน้าจอไม่ค้าง
+  function bake(o) {
+    const key = JSON.stringify(o);
+    if (cook?.key === key) return cook;
+    clearTimeout(cook?.timer);
+    const c = cook = { key, spot: null, then: null }, job = riverJob(o), go = () => {
+      const end = performance.now() + (c.then ? 24 : 8); // มีคนรออยู่ รีบหน่อย
+      while (performance.now() < end) {
+        const r = job.next();
+        if (r.done) { c.spot = r.value; return c.then?.(); }
+      }
+      c.timer = setTimeout(go);
+    };
+    c.timer = setTimeout(go, 60);
+    return c;
+  }
+  function nextRiver(o) {
+    const c = bake(o), serve = () => { cook = null; spot = c.spot; side = 'mine'; draw(); bake(o); };
+    done = picked = null;
+    seat?.postMessage('who');
+    if (c.spot) return serve();
+    c.then = serve;
+    root.replaceChildren(top(), h('p', { class: 'hint' }, tr`กำลังคิดโจทย์`));
+  }
+
   function next() {
     const o = setOf(drill);
+    if (drill === 'river') return nextRiver(o);
     spot = drill === 'jam' ? jamSpot(table, o) : drill === 'open' ? openSpot(o) : oddsSpot(o);
     done = picked = null;
     seat?.postMessage('who');
@@ -79,7 +112,7 @@ export function trainUI({ h, card, tiny, openDialog, closeDialog }) {
   }
   function answer(a) {
     if (done) return;
-    const r = (drill === 'jam' ? jamCheck : drill === 'open' ? openCheck : oddsCheck)(spot, a);
+    const r = ({ jam: jamCheck, open: openCheck, odds: oddsCheck, river: riverCheck })[drill](spot, a);
     done = { ...r, at: Date.now() };
     scores[drill] = addScore(scores[drill], whereOf(spot), r); save(SCORE_KEY, scores);
     draw();
@@ -97,13 +130,15 @@ export function trainUI({ h, card, tiny, openDialog, closeDialog }) {
   function draw() {
     if (!root || !drill) return;
     if (blocked) return root.replaceChildren(top(), h('div', { class: 'sheet' }, h('p', {}, tr`คุณกำลังนั่งโต๊ะ online อยู่ในอีกแท็บ ระหว่างเล่นเปิดโหมดฝึกไม่ได้ จะได้แฟร์กับทุกคน`), btn(tr`เล่นเสร็จแล้ว ฝึกต่อ`, () => { blocked = false; next(); }, 'primary wide')));
-    const chart = drill !== 'odds';
-    root.replaceChildren(top(), h('div', { class: 'trainbody ' + (chart ? 'pair' : 'k-' + spot.kind) },
-      h('div', { class: 'stackv' }, chart ? tableScene() : headsUp(), h('div', { class: 'trainsay ' + (done?.result || ''), 'aria-live': 'polite' }, done ? told() : asks()), acts()),
-      chart && h('div', { class: 'trainchart' }, done ? grid() : h('p', { class: 'hint later' }, tr`ตอบแล้วจะเห็นตารางของตำแหน่งนี้ตรงนี้`))));
+    if (drill === 'river' && !spot) return; // ยังคิดโจทย์อยู่
+    const chart = drill !== 'odds', river = drill === 'river';
+    root.replaceChildren(top(), h('div', { class: 'trainbody ' + (river ? 'pair river' : chart ? 'pair' : 'k-' + spot.kind) },
+      h('div', { class: 'stackv' }, river ? riverScene() : chart ? tableScene() : headsUp(), h('div', { class: 'trainsay ' + (done?.result || ''), 'aria-live': 'polite' }, done ? told() : asks()), acts()),
+      chart && h('div', { class: 'trainchart' }, done ? river ? riverGrid() : grid() : h('p', { class: 'hint later' }, tr`ตอบแล้วจะเห็นตารางของตำแหน่งนี้ตรงนี้`))));
   }
   function acts() {
     if (done) return h('div', { class: 'trainacts' }, btn(tr`ข้อต่อไป`, () => { if (Date.now() - done.at > 350) next(); }, 'primary next'));
+    if (drill === 'river') return h('div', { class: 'trainacts sizes' }, spot.acts.map((a, i) => { const [word, n] = play(a); return h('button', { type: 'button', class: 'btn ' + ({ call: 'call', bet: 'primary', raise: 'primary' }[a.name] || ''), onclick: () => answer(i) }, word, n && h('small', {}, n + ' BB')); }));
     if (spot.choices) return h('div', { class: 'trainacts four' }, spot.choices.map(c => btn(spot.kind === 'outs' ? String(c) : c + '%', () => answer(c))));
     const left = drill === 'odds' ? 0 : stackLeft(spot.me);
     const go = drill === 'odds' ? tr`Call ${num(spot.bet)}` : drill === 'open' ? tr`Raise` : spot.kind === 'push' ? tr`All-in ${num(left)} BB` : tr`Call ${num(left)} BB`;
@@ -138,7 +173,71 @@ export function trainUI({ h, card, tiny, openDialog, closeDialog }) {
       kind === 'outs' && h('p', { class: 'odouts' }, win.map(c => tiny(c))));
   }
 
+  // ---------- river ----------
+
+  const play = a => a.name === 'check' ? ['Check'] : a.name === 'fold' ? ['Fold'] : a.name === 'call' ? ['Call', num(spot.owe)] : a.allIn ? ['All-in', num(a.to)] : a.name === 'bet' ? ['Bet', num(a.to)] : ['Raise', num(a.to)];
+  const seatName = i => i ? spot.opener : 'BB';
+  function riverScene() {
+    const { me, paid, path } = spot, his = path.filter(x => !x.me).at(-1), mine = path.filter(x => x.me).at(-1);
+    const chip = (i, last) => last && h('b', { class: 'tbet' + (paid[i] ? ' jam' : '') }, paid[i] ? (last.allIn ? 'All-in ' : '') + num(paid[i]) + ' BB' : 'Check');
+    return h('div', { class: 'odscene rvscene' }, h('div', { class: 'tfelt' }),
+      h('div', { class: 'odrow his' }, h('span', {}, tr`คู่แข่ง`, h('small', {}, seatName(1 - me))), h('div', { class: 'odcards' }, card(null), card(null)), chip(1 - me, his)),
+      h('div', { class: 'odboard' }, spot.board.map(c => card(c))),
+      h('p', { class: 'rvpot' }, h('b', {}, tr`Pot ${num(spot.pot)} BB`)),
+      h('div', { class: 'odrow' }, h('span', {}, tr`คุณ`, h('small', {}, seatName(me))), h('div', { class: 'odcards' }, spot.cards.map(c => card(c))), chip(me, mine)));
+  }
+  function riverAsk() {
+    const { me, path, steps, stack } = spot, last = path.at(-1), before = path.at(-2);
+    const now = !last ? tr`คุณพูดก่อน` : last.name === 'check' ? tr`คู่แข่ง check มา` : before?.me && before.name !== 'check' ? tr`คุณลง ${num(before.to)} แล้วคู่แข่ง raise เป็น ${num(last.to)} BB` : last.allIn ? tr`คู่แข่ง all-in ${num(last.to)} BB` : tr`คู่แข่ง bet ${num(last.to)} BB`;
+    const street = ({ by, bet }) => by ? `${by === 'bb' ? 'BB' : spot.opener} bet ${num(bet)}, ${by === 'bb' ? spot.opener : 'BB'} call` : tr`check ทั้งคู่`;
+    return [h('p', {}, h('b', {}, now)), h('small', {}, tr`ก่อน flop: ${spot.opener} raise ${num(steps[0].to)}, BB call`), h('small', {}, 'Flop: ', street(steps[1])), h('small', {}, 'Turn: ', street(steps[2])),
+      h('small', {}, me || !last ? tr`ก่อน river ชิปเหลือคนละ ${num(stack)} BB` : tr`คุณ check ไปแล้ว ก่อน river ชิปเหลือคนละ ${num(stack)} BB`)];
+  }
+  // สีของแต่ละทาง: check กับ fold เทา call เขียว ลงเงินยิ่งมากยิ่งเข้ม
+  const paint = list => { let n = 0; return list.map(a => a.name === 'check' || a.name === 'fold' ? '#59606e' : a.name === 'call' ? '#1d7547' : ['#cc5a35', '#a8263a', '#64205c'][n++]); };
+  function riverTold() {
+    const { acts } = spot, color = paint(acts);
+    return [h('div', { class: 'rvacts' }, h('i'), h('i', {}, 'GTO'), h('i', {}, 'EV'), ...acts.flatMap((a, i) => {
+      const [word, n] = play(a), p = Math.round(a.freq * 100);
+      return [h('span', { class: i === done.chose ? 'chose' : '' }, word, n && ' ' + n, done.fine[i] && ' ✓'), h('span', { class: 'rvbar' }, h('i', { style: { width: p + '%', background: color[i] } }), h('em', {}, p + '%')), h('span', {}, a.ev.toFixed(1).replace('-0.0', '0.0'))];
+    })), ...riverWhy().map(t => h('p', {}, t))];
+  }
+  function riverWhy() {
+    const { acts, win, need } = spot, pc = x => Math.round(x * 100) + '%', best = acts[done.best], out = [];
+    const chose = acts[done.chose], word = a => play(a).filter(Boolean).join(' '), size = best.name === 'bet' && chose.name === 'bet' && !done.fine[done.chose] && best.wins != null && chose.wins != null && Math.sign(chose.to - best.to);
+    if (spot.owe) out.push(tr`ต้องชนะอย่างน้อย ${pc(need)} ถึงคุ้ม call มือนี้ชนะราว ${pc(win)}`);
+    if (best.name === 'bet' || best.name === 'raise') {
+      const what = best.name === 'bet' ? 'Bet' : 'Raise';
+      out.push(size > 0 && chose.wins < best.wins - .01 ? tr`${word(best)} ดีกว่า: ถ้าเขาตาม คุณชนะราว ${pc(best.wins)} แต่ถ้า ${word(chose)} เหลือราว ${pc(chose.wins)}`
+        : size < 0 && best.wins >= .5 ? tr`${word(best)} ดีกว่า: ลงได้มากกว่านี้ ถ้าเขาตาม คุณยังชนะราว ${pc(best.wins)}`
+        : size < 0 && best.folds > chose.folds + .01 ? tr`${word(best)} ดีกว่า: เขาทิ้งราว ${pc(best.folds)} แต่ ${word(chose)} เขาทิ้งแค่ราว ${pc(chose.folds)}`
+        : best.wins == null ? tr`${what} แล้วคู่แข่งทิ้งแทบทุกมือ` : best.wins >= .5 ? tr`${what} ให้มือที่แพ้เราจ่าย: ถ้าเขาตาม คุณยังชนะราว ${pc(best.wins)}` : win < .35 ? tr`${what} แบบ bluff: เปิดไพ่ชนะแค่ราว ${pc(win)} แต่เขาทิ้งราว ${pc(best.folds)}` : tr`${what} แล้วเขาทิ้งราว ${pc(best.folds)} ถ้าตาม คุณชนะราว ${pc(best.wins)}`);
+    } else if (best.name === 'check') {
+      const bet = acts[done.chose].name === 'bet' ? acts[done.chose] : acts.find(a => a.name === 'bet');
+      out.push(bet.wins == null || win < .35 ? tr`Check ดีกว่า: เปิดไพ่ชนะราว ${pc(win)} และถ้า bet เขาทิ้งราว ${pc(bet.folds)} ยังไม่คุ้มที่จะ bluff`
+        : bet.wins < .5 ? tr`Check ดีกว่า: มือนี้ชนะราว ${pc(win)} แต่ถ้า bet แล้วเขาตาม เหลือราว ${pc(bet.wins)}`
+        : spot.me ? tr`Check ดีกว่า: ถ้า bet แล้วเขาตาม คุณชนะราว ${pc(bet.wins)} แต่เสี่ยงโดน raise` : tr`Check ดีกว่า: มือแข็งพอให้เขา bet เข้ามาเอง`);
+    }
+    return out;
+  }
+  // ตารางมือของเรา (เล่นยังไง) กับมือที่คู่แข่งน่าจะถือ (ใครชนะ) ช่องเต็มแค่ไหน = มือนั้นมาถึงตรงนี้บ่อยแค่ไหน
+  function riverGrid() {
+    const mine = side === 'mine', cells = spot[side], color = mine ? paint(spot.acts) : ['#1d7547', '#a8263a'];
+    const names = mine ? spot.acts.map(a => play(a).filter(Boolean).join(' ')) : [tr`คุณชนะ`, tr`คู่แข่งชนะ`], all = names.map((_, a) => cells.reduce((t, x) => t + (x ? x.share * x.mix[a] : 0), 0));
+    const at = picked ?? (mine ? spot.hand : null), cell = at != null && cells[at], pc = x => Math.round(x * 100) + '%';
+    const fillOf = x => { let p = 0; return `linear-gradient(90deg, ${x.mix.map((m, a) => { const from = p; p += m * 100; return `${color[a]} ${from}% ${p}%`; }).join(', ')}) 0 100% / 100% ${Math.round(25 + 75 * Math.sqrt(x.fill))}% no-repeat`; };
+    const tab = (v, text) => h('label', {}, h('input', { type: 'radio', name: 'rvside', checked: side === v, onchange: () => { side = v; picked = null; draw(); } }), h('span', {}, text));
+    return [h('fieldset', { class: 'seg', 'aria-label': tr`ตารางของใคร` }, tab('mine', tr`มือของคุณ`), tab('theirs', tr`มือที่คู่แข่งน่าจะถือ`)),
+      h('div', { class: 'tgrid rvgrid', onclick: e => { const k = e.target.dataset.k; if (k) { picked = +k; draw(); } } }, HANDS.map((name, k) => h('span', { class: (cells[k] ? '' : 'none') + (mine && k === spot.hand ? ' mine' : '') + (k === picked ? ' picked' : ''), 'data-k': k, style: cells[k] ? { background: fillOf(cells[k]) + ', #0007' } : {} }, name))),
+      h('p', { class: 'tkey' }, names.map((t, a) => h('span', { style: { background: color[a], color: '#fff' } }, `${t} ${pc(all[a])}`))),
+      h('p', { class: 'tinfo' }, at == null ? tr`แตะช่องเพื่อดูทีละมือ` : !cell ? tr`${HANDS[at]} แทบไม่มาถึงตรงนี้` : `${HANDS[at]}: ` + names.map((t, a) => [t, cell.mix[a]]).filter(x => x[1] > .005).map(([t, x]) => `${t} ${pc(x)}`).join(', ')),
+      h('p', { class: 'hint' }, mine ? tr`ช่องเป็นค่าเฉลี่ยของทุกดอก มือคุณจริงดูที่ตารางคำตอบ` : tr`คิดจากที่เขาเล่นมาตั้งแต่ก่อน flop ช่องยิ่งเต็ม ยิ่งเจอบ่อย`),
+      h('p', { class: 'hint' }, tr`EV = ได้เฉลี่ยกี่ BB เทียบกับทิ้งไพ่ตอนนี้ ✓ = ดีเท่ากันหรือเกือบเท่า`),
+      h('p', { class: 'hint' }, tr`River คำนวณแบบ GTO สดในเครื่อง แต่มือที่แต่ละคนถือมาถึง river เป็นการประมาณ ไม่คิดเงินรางวัล (ICM)`)];
+  }
+
   function asks() {
+    if (drill === 'river') return riverAsk();
     if (drill === 'odds') return [h('p', {}, spot.kind === 'chance' ? tr`คุณมีโอกาสชนะเท่าไร` : spot.kind === 'outs' ? tr`เหลือไพ่อีกใบเดียว มีกี่ใบที่ทำให้คุณชนะ` : tr`Pot มี ${num(spot.pot)} คู่แข่ง all-in ${num(spot.bet)} คุณ call ไหม`)];
     const where = spot.seats[spot.me];
     return [h('p', {}, h('b', {}, tr`คุณอยู่ ${where}`), ' ', spot.shover != null ? tr`${spot.seats[spot.shover]} all-in มา` : spot.me ? tr`ทุกคนก่อนหน้า fold` : tr`คุณพูดคนแรก`), h('small', {}, tr`ทุกคนเริ่มมือนี้ด้วย ${spot.stack} BB`)];
@@ -148,6 +247,7 @@ export function trainUI({ h, card, tiny, openDialog, closeDialog }) {
 
   function told() {
     const head = { right: tr`ถูก`, wrong: done.lost ? tr`พลาด เสียไปราว ${about(done.lost)} BB` : tr`พลาด`, edge: tr`ก้ำกึ่ง เล่นได้ทั้งสองแบบ` }[done.result];
+    if (drill === 'river') return [h('p', {}, h('b', {}, head)), ...riverTold()];
     return [h('p', {}, h('b', {}, head)), ...(drill === 'jam' ? jamWhy() : drill === 'open' ? openWhy() : oddsWhy()).filter(Boolean).map(t => h('p', {}, t))];
   }
   const doing = () => spot.kind === 'call' ? 'Call' : spot.kind === 'open' ? 'Raise' : 'All-in';
@@ -183,12 +283,13 @@ export function trainUI({ h, card, tiny, openDialog, closeDialog }) {
         all[drill] = { ...setOf(drill), [key]: v }; save(SET_KEY, all); if (!blocked) next();
       } }), h('span', {}, text))))))));
   }
-  const whereText = k => { const [kind, at] = k.split(':'); return { chance: tr`โอกาสชนะ`, outs: tr`นับ outs`, price: tr`Call หรือ fold`, push: tr`${at} ยังไม่มีใครเข้า`, call: tr`${at} มีคน all-in มา`, open: tr`เปิดจาก ${at}` }[kind] || k; };
+  const whereText = k => { const [kind, at] = k.split(':'); return { chance: tr`โอกาสชนะ`, outs: tr`นับ outs`, price: tr`Call หรือ fold`, push: tr`${at} ยังไม่มีใครเข้า`, call: tr`${at} มีคน all-in มา`, open: tr`เปิดจาก ${at}`,
+    act: at === 'first' ? tr`พูดก่อน: bet หรือ check` : tr`คู่แข่ง check มา: bet หรือ check`, face: at === 'first' ? tr`โดน bet ตอนคุณพูดก่อน` : tr`โดน bet ตอนคุณพูดทีหลัง` }[kind] || k; };
   function results() {
     const rows = Object.keys(DRILLS).filter(d => scores[d]?.n).map(d => {
       const s = scores[d], bad = weak(s).slice(0, 4);
       return h('section', { class: 'trainres' }, h('h3', {}, tr(DRILLS[d][0])), h('p', {}, tr`ถูก ${s.ok}/${s.n} (${Math.round(s.ok / s.n * 100)}%) · ติดกันมากสุด ${s.best}`),
-        d === 'jam' && h('p', {}, tr`เสียไปเฉลี่ย ${(s.lost / s.n).toFixed(2)} BB ต่อข้อ`),
+        (d === 'jam' || d === 'river') && h('p', {}, tr`เสียไปเฉลี่ย ${(s.lost / s.n).toFixed(2)} BB ต่อข้อ`),
         bad.length > 0 && [h('p', { class: 'hint' }, tr`พลาดบ่อย`), h('ul', {}, bad.map(x => h('li', {}, h('span', {}, whereText(x.k)), h('b', {}, tr`ถูก ${x.ok}/${x.n}`))))]);
     });
     openDialog(h('h2', {}, tr`ผลของฉัน`), ...(rows.length ? rows : [h('p', { class: 'stackv gap' }, tr`ยังไม่มีผล ลองทำสักข้อก่อน`)]), rows.length > 0 && btn(tr`ล้างผล`, () => openDialog(h('p', {}, tr`ล้างผลการฝึกทั้งหมดในเครื่องนี้ใช่ไหม`), btn(tr`ล้างเลย`, () => {
