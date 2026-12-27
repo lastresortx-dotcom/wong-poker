@@ -313,7 +313,7 @@ export const EN = {
   'ดูโต๊ะ': 'See the table',
 
   // ---------- คะแนนสะสม ----------
-  'ชื่อ': 'Name', 'แต้ม': 'Points', 'แชมป์|ครั้ง': 'Wins', 'เล่น': 'Played', 'น็อก': 'KOs', 'สุทธิ': 'Net',
+  'ชื่อ': 'Name', 'แต้ม': 'Points', 'แชมป์|ครั้ง': 'Wins', 'เล่น': 'Played', 'น็อก': 'KOs',
   'คะแนนสะสม': 'Standings',
   'รวม {0} ทัวร์ในห้องนี้': x => `${n(x, 'tournament')} in this room`,
   'ยังไม่มีทัวร์ที่เล่นจบในห้องนี้': 'No finished tournaments in this room yet',
@@ -648,7 +648,7 @@ export const EN = {
   'ตอน all-in ได้มากกว่าที่ควรได้': 'won more than expected when all-in',
   'ดวงซวยสุด': 'Unluckiest',
   'ตอน all-in ได้น้อยกว่าที่ควรได้': 'won less than expected when all-in',
-  'เงิน': 'Money',
+  'เงินสุทธิของคุณ ': 'Your net money ',
   '{0} ทัวร์': x => n(x, 'tourney'),
   'คนติดเงินกับ bubble ได้แต้ม = จำนวนคนที่ชนะได้ + 1 และที่ 1, 2, 3 บวกเพิ่ม 3, 2, 1 คนอื่นได้ทัวร์ละ 1 แต้ม': 'In the money or bubble: players you beat + 1, plus 3, 2, 1 for the top three. Everyone else gets 1 point per tournament',
   'Rake จากกองรางวัลช่วงนี้ ': 'Rake from prize pools in this period ',
@@ -659,6 +659,7 @@ export const EN = {
   'ยังนับเพิ่มได้อีก {0} ทัวร์': x => `Room for ${n(x, 'more tournament')}`,
   'ทัวร์ต่อไปต้องได้มากกว่า {0} แต้ม คะแนนเดือนนี้ถึงจะเพิ่ม': 'Your next tournament must score over {0} points to raise this month\'s total',
   'คะแนนเดือน = รวมแต้ม {0} ทัวร์ที่ดีที่สุดของเดือน นับทัวร์ที่มีตั้งแต่ {1} คน': 'Monthly score = your best {0} tournaments of the month, counting those with {1} or more players',
+  'เริ่มนับใหม่ทุกวันที่ 1 เดือนก่อนๆ ยังดูได้และใช้คิดคะแนนปี': 'Starts fresh on the 1st. Past months stay viewable and count towards the year',
   'คะแนนปี = รวมคะแนนเดือน {0} เดือนที่ดีที่สุด และ {1} อันดับแรกเข้าไฟนอลปลายปี': 'Yearly score = your best {0} monthly scores. The top {1} make the year-end final',
   'ช่วงนี้ยังไม่มีทัวร์ที่เล่นจบ': 'No finished tournaments in this period',
   '{0} เกม': x => n(x, 'game'),

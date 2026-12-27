@@ -479,10 +479,11 @@ test('คะแนนสะสมข้ามทัวร์ และบอก�
   const t = T([1000, 600, 300], { buyIn: 100, payout: [100] }), end = () => { rig(t, ['As Ad', '2c 7d', 'Ks Kd'], 'Qh Jc 8s 4d 3h'); while (t.s.turn) { const o = t.options(t.byId(t.s.turn)); act(t, o.canRaise ? 'raise' : 'call', o.maxTo); } finish(t); };
   end(); assert.deepEqual(t.s.result.out, [{ id: 'p3', by: ['p1'], again: false }, { id: 'p2', by: ['p1'], again: false }]);
   t.tick(t.s.nextAt); let s = t.seasonFor('t1');
-  assert.deepEqual(s.rows.map(r => [r.name, r.pts, r.wins, r.kos, r.net, r.me]), [['P0', 6, 1, 2, 200, false], ['P1', 4, 0, 0, -100, true], ['P2', 1, 0, 0, -100, false]]);
+  assert.deepEqual(s.rows.map(r => [r.name, r.pts, r.wins, r.kos, r.net, r.me, r.itm, r.prized]), [['P0', 6, 1, 2, null, false, 1, 1], ['P1', 4, 0, 0, -100, true, 0, 1], ['P2', 1, 0, 0, null, false, 0, 1]]); // เงินสุทธิเห็นแค่ของตัวเอง
+  const nets = () => Object.values(t.s.season.rows).map(r => r.net); assert.deepEqual(nets().sort((a, b) => a - b), [-100, -100, 200]);
   assert.ok(!JSON.stringify(s).includes('"t1"'));
   t.reset(); t.start(0); end(); t.tick(t.s.nextAt); s = t.seasonFor('x');
-  assert.equal(s.no, 2); assert.equal(s.rows.reduce((a, r) => a + r.played, 0), 6); assert.equal(s.rows.reduce((a, r) => a + r.net, 0), 0);
+  assert.equal(s.no, 2); assert.equal(s.rows.reduce((a, r) => a + r.played, 0), 6); assert.ok(s.rows.every(r => r.net === null)); assert.equal(nets().reduce((a, b) => a + b, 0), 0);
   t.clearSeason(); assert.equal(t.seasonFor('x').rows.length, 0);
 });
 
@@ -773,7 +774,7 @@ test('แต้มต่อทัวร์: ติดเงินกับ bubbl
     const t = T(Array(n).fill(1000), o); t.s.accounts = Object.fromEntries(t.s.players.map((p, i) => [p.token, { pid: 'u' + i, name: p.name }]));
     t.s.players.forEach((p, i) => { p.place = i + 1; p.kos = kos[i] || 0; }); t.s.phase = 'finished'; if (dealt) t.s.dealt = { shares: Object.fromEntries(t.s.players.slice(0, dealt).map(p => [p.id, 100])) };
     t.score(); const doc = gameDoc(newGame('x', 0), t, { room: 'R', host: 'h', done: true, now: 5 });
-    const room = t.s.players.map(p => t.s.season.rows[p.token].pts); assert.deepEqual(t.s.players.map((p, i) => points(doc, doc.players['u' + i])), room); return room;
+    const room = t.s.players.map(p => t.s.season.rows[p.token].pts); if (doc.prizes) assert.deepEqual(t.s.players.map(p => !!t.s.season.rows[p.token].itm), t.s.players.map((p, i) => doc.players['u' + i].itm)); assert.deepEqual(t.s.players.map((p, i) => points(doc, doc.players['u' + i])), room); return room;
   };
   const buy = { buyIn: 100 };
   assert.deepEqual(play(9, buy), [12, 10, 8, 6, 1, 1, 1, 1, 1]); assert.deepEqual(play(5, buy), [8, 6, 4, 1, 1]);
@@ -1008,7 +1009,7 @@ for (const mode of ['cash', 'tournament']) test(`จำลองสุ่ม ${m
     if (mode === 'tournament') {
       if (t.s.cfg.buyIn) { balance(t); seen.money++; }
       if (t.s.dealt) seen.dealt++;
-      assert.equal(t.seasonFor('t0').rows.reduce((a, r) => a + r.net, 0) + (t.money()?.fee || 0), 0);
+      assert.equal(Object.values(t.s.season.rows).reduce((a, r) => a + r.net, 0) + (t.money()?.fee || 0), 0);
       if (t.s.cfg.bountyMode === 'mystery') seen.mystery++;
       assert.equal(t.s.phase, 'finished', 'ทัวร์ไม่จบ');
       assert.deepEqual(t.s.players.map(p => p.place).sort((a, b) => a - b), t.s.players.map((_, i) => i + 1));

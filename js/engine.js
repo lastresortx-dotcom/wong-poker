@@ -702,7 +702,9 @@ export class Table {
       const r = s.season.rows[p.token] ??= { played: 0, wins: 0, pts: 0, kos: 0, net: 0 };
       r.name = p.name; r.played++; r.kos += p.kos;
       r.wins += p.place === 1 ? 1 : 0;
-      r.pts += (m && s.dealt && p.id in s.dealt.shares) || inPoints(m && c, n, p.place) ? fullPts(n, p.place) : 1;
+      const itm = m && ((s.dealt && p.id in s.dealt.shares) || p.place <= payoutFor(c, n).length);
+      if (m) { r.prized = (r.prized || 0) + 1; r.itm = (r.itm || 0) + (itm ? 1 : 0); } // ห้องที่เซฟไว้ก่อนมีช่องนี้ นับ %ITM จากทัวร์ถัดไป
+      r.pts += itm || inPoints(m && c, n, p.place) ? fullPts(n, p.place) : 1;
       r.pts += koPts(c.bountyMode, p.kos);
       if (m) r.net += this.prizeOf(p) + (c.bountyMode === 'off' ? 0 : p.won) - (1 + p.buys) * c.buyIn - (p.addon ? c.addonCost : 0);
     }
@@ -711,9 +713,10 @@ export class Table {
   // รางวัลตามอันดับสุดท้าย (เรียกตอนทัวร์จบ)
   prizeOf(p) { return this.s.dealt?.shares[p.id] ?? this.money().prizes[p.place - 1] ?? 0; }
 
+  // เงินสุทธิส่งให้เจ้าตัวคนเดียว
   seasonFor(token) {
     const { no, rows } = this.s.season;
-    return { no, rows: Object.entries(rows).map(([t, r]) => ({ ...r, me: t === token })).sort((a, b) => b.pts - a.pts || b.wins - a.wins || b.net - a.net).slice(0, 60) };
+    return { no, rows: Object.entries(rows).map(([t, r]) => ({ ...r, me: t === token, net: t === token ? r.net : null })).sort((a, b) => b.pts - a.pts || b.wins - a.wins).slice(0, 60) };
   }
 
   clearSeason() { this.s.season = { no: 0, rows: {} }; return true; }

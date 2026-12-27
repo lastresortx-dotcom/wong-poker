@@ -128,7 +128,7 @@ export function mood(c) {
 
 export const num = n => n.toLocaleString('en-US');
 export const bb = n => num(Math.round(n / 100)) + ' BB';
-const pct = (a, b) => b ? Math.round(a * 100 / b) + '%' : '';
+export const pct = (a, b) => b ? Math.round(a * 100 / b) + '%' : '';
 // [ชื่อ, คำอธิบาย, ค่าที่ใช้เรียง (ต้องมากกว่า 0), ข้อความ, รายละเอียด]
 export const AWARDS = [
   ['Tournament', [
@@ -170,7 +170,7 @@ function cached(key, load) {
   return value;
 }
 
-export function rankUI({ h, tiny, signed, openDialog, onSignedOut }) {
+export function rankUI({ h, tiny, signed, ownNet, openDialog, onSignedOut }) {
   let kind = 'month', back = 0, tab = 'tour', run = 0, moon = 0; // moon = เช็คดวงย้อนไปกี่เดือน
 
   const seg = (label, name, options, value, pick) => h('fieldset', { class: 'seg' }, h('legend', { class: 'sr' }, label),
@@ -198,13 +198,13 @@ export function rankUI({ h, tiny, signed, openDialog, onSignedOut }) {
   const views = {
     tour(list, { fee }) {
       const year = kind === 'year', race = year || kind === 'month', at = x => race ? x.season || NONE : x; // race = มีคะแนนฤดูกาล ช่วงอื่นรวมแต้มทุกทัวร์
-      const l = ranked(list.filter(x => x.tours), x => at(x).pts, x => at(x).wins, x => at(x).itm, x => race ? 0 : x.money), money = l.some(x => x.prized), me = l.find(x => x.pid === cloud.me?.pid);
+      const l = ranked(list.filter(x => x.tours), x => at(x).pts, x => at(x).wins, x => at(x).itm), money = l.some(x => x.prized), me = l.find(x => x.pid === cloud.me?.pid);
       if (!l.length) return [none(tr`ช่วงนี้ยังไม่มีทัวร์ที่เล่นจบ`)];
-      return [table(['#', tr`ชื่อ`, race ? tr`คะแนน` : tr`แต้ม`, tr`แชมป์|ครั้ง`, ...(money ? ['ITM', tr`เงิน`] : [])],
-        l.map(x => [x, who(x, tr`${num(x.tours)} ทัวร์`), h('b', {}, num(at(x).pts)), num(x.wins), ...(money ? [num(x.itm), signed(x.money)] : [])]),
+      return [table(['#', tr`ชื่อ`, race ? tr`คะแนน` : tr`แต้ม`, ...(money ? ['%ITM'] : [])],
+        l.map(x => [x, who(x, tr`${num(x.tours)} ทัวร์`), h('b', {}, num(at(x).pts)), ...(money ? [pct(x.itm, x.prized) || '–'] : [])]),
         year && l.length > SEASON.final && l.findLast(x => x.place <= SEASON.final).pid),
-        ...(race && me ? myPoints(at(me)) : []),
-        ...(race ? [none(year ? tr`คะแนนปี = รวมคะแนนเดือน ${num(SEASON.months)} เดือนที่ดีที่สุด และ ${num(SEASON.final)} อันดับแรกเข้าไฟนอลปลายปี` : tr`คะแนนเดือน = รวมแต้ม ${num(SEASON.tours)} ทัวร์ที่ดีที่สุดของเดือน นับทัวร์ที่มีตั้งแต่ ${num(SEASON.field)} คน`)] : []),
+        ...(race && me ? myPoints(at(me)) : []), ...(me?.prized ? [ownNet(me.money)] : []), // เงินของคนอื่นไม่โชว์
+        ...(race ? [none(year ? tr`คะแนนปี = รวมคะแนนเดือน ${num(SEASON.months)} เดือนที่ดีที่สุด และ ${num(SEASON.final)} อันดับแรกเข้าไฟนอลปลายปี` : tr`คะแนนเดือน = รวมแต้ม ${num(SEASON.tours)} ทัวร์ที่ดีที่สุดของเดือน นับทัวร์ที่มีตั้งแต่ ${num(SEASON.field)} คน`), ...(year ? [] : [none(tr`เริ่มนับใหม่ทุกวันที่ 1 เดือนก่อนๆ ยังดูได้และใช้คิดคะแนนปี`)])] : []),
         ...(year ? [] : [none(tr`คนติดเงินกับ bubble ได้แต้ม = จำนวนคนที่ชนะได้ + 1 และที่ 1, 2, 3 บวกเพิ่ม 3, 2, 1 คนอื่นได้ทัวร์ละ 1 แต้ม`), none(tr`ทัวร์ Bounty น็อกได้คนละ +1 แต้ม ไม่เกินทัวร์ละ ${KO_MAX} แต้ม`)]),
         ...(fee ? [h('p', {}, tr`Rake จากกองรางวัลช่วงนี้ `, h('b', {}, num(fee)))] : [])];
     },

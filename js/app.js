@@ -3,7 +3,7 @@ import { bestHand, positions, MAX_SEATS, maxSeats, SPEEDS, MAX_LEVELS, levelsFor
 import { Host, Client, okFace, newCode, parseCode, savedRoom } from './net.js';
 import * as cloud from './cloud.js';
 import { accountUI } from './account.js';
-import { rankUI } from './rank.js';
+import { rankUI, pct as share } from './rank.js';
 import { recapUI } from './recap.js';
 import { liveUI, liveRoute } from './liveui.js';
 import { trainUI } from './trainui.js';
@@ -96,7 +96,7 @@ async function checkAsks(gap = 0) { // gap = ถามไปไม่เกิ�
 }
 setInterval(() => { if (!document.hidden) checkAsks(50000); }, 30000); // คนที่รออนุมัติเช็กทุก 30 วิ ผู้ดูแลทุก 60 วิ
 document.addEventListener('visibilitychange', () => { if (!document.hidden) checkAsks(5000); });
-const showRank = rankUI({ h, openDialog, tiny: c => tiny(c), signed: n => signed(n), onSignedOut: () => { if (!net) drawAccount(); } });
+const showRank = rankUI({ h, openDialog, tiny: c => tiny(c), signed: n => signed(n), ownNet: n => ownNet(n), onSignedOut: () => { if (!net) drawAccount(); } });
 const showCoach = coachUI({ h, openDialog, tiny: c => tiny(c), onSignedOut: () => { if (!net) drawAccount(); } });
 const onRecap = recapUI({ h, openDialog, tiny: c => tiny(c), signed: n => signed(n), myId: () => view?.me });
 const OUTSIDE = 'openExternalBrowser'; // พารามิเตอร์ที่ LINE ใช้เปิดลิงก์ในเบราว์เซอร์จริง
@@ -1083,10 +1083,11 @@ function champion(v) {
 // ---------- คะแนนสะสม ----------
 
 function onSeason({ no, rows }) {
-  const net = rows.some(r => r.net), head = [tr`ชื่อ`, tr`แต้ม`, tr`แชมป์|ครั้ง`, tr`เล่น`, tr`น็อก`, ...(net ? [tr`สุทธิ`] : [])];
+  const me = rows.find(r => r.me), itm = rows.some(r => r.prized), head = ['#', tr`ชื่อ`, tr`แต้ม`, ...(itm ? ['%ITM'] : [])];
   openDialog(h('h2', {}, tr`คะแนนสะสม`), h('p', { class: 'hint' }, no ? tr`รวม ${no} ทัวร์ในห้องนี้` : tr`ยังไม่มีทัวร์ที่เล่นจบในห้องนี้`),
-    no > 0 && h('div', { class: 'scroll' }, h('table', {}, h('thead', {}, h('tr', {}, head.map(x => h('th', {}, x)))),
-      h('tbody', {}, rows.map((r, i) => h('tr', { class: r.me ? 'mine' : '' }, [`${i + 1}. ${r.name}`, h('b', {}, fmt(r.pts)), r.wins, r.played, r.kos, ...(net ? [signed(r.net)] : [])].map(x => h('td', {}, typeof x === 'number' ? String(x) : x))))))),
+    no > 0 && h('table', { class: 'rank' }, h('thead', {}, h('tr', {}, head.map(x => h('th', {}, x)))),
+      h('tbody', {}, rows.map((r, i) => h('tr', { class: r.me ? 'mine' : '' }, [String(i + 1), h('span', {}, r.name, h('small', {}, tr`${r.played} ทัวร์`)), h('b', {}, fmt(r.pts)), ...(itm ? [share(r.itm, r.prized) || '–'] : [])].map(x => h('td', {}, x)))))),
+    me && (me.net || view?.money) && ownNet(me.net),
     h('p', { class: 'hint' }, tr`คนติดเงินกับ bubble ได้แต้มเท่าจำนวนคนที่จบอันดับไม่ดีกว่าเรา นับตัวเองด้วย ที่ 1 บวกอีก 3 ที่ 2 บวก 2 ที่ 3 บวก 1 คนอื่นได้ทัวร์ละ 1 แต้ม ปิดห้องแล้วคะแนนหาย`),
     h('p', { class: 'hint' }, tr`ทัวร์ Bounty น็อกได้คนละ +1 แต้ม ไม่เกินทัวร์ละ ${KO_MAX} แต้ม`),
     no > 0 && isBoss() && h('button', { class: 'btn wide', onclick: () => { if (confirm(tr`ล้างคะแนนสะสมทั้งหมดไหม`)) askSeason('clearseason'); } }, tr`ล้างคะแนน`));
@@ -1427,6 +1428,7 @@ $('scoreBtn').addEventListener('click', scores);
 
 const STREET = ['Preflop', 'Flop', 'Turn', 'River'];
 const tiny = c => h('span', { class: 'tiny ' + c[1] }, (c[0] === 'T' ? '10' : c[0]) + SUIT[c[1]][0] + '\uFE0E');
+const ownNet = n => h('p', { class: 'mypts' }, tr`เงินสุทธิของคุณ `, signed(n), ' ', h('small', { class: 'only' }, tr`เห็นคนเดียว`));
 const signed = n => h('b', { class: n > 0 ? 'up' : n < 0 ? 'down' : '' }, (n > 0 ? '+' : n < 0 ? '−' : '') + fmt(Math.abs(n)));
 
 function onHistory(list) {
