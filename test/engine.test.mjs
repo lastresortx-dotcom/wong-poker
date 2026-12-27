@@ -4,7 +4,7 @@ import { Table, bestHand, score5, newDeck, randomInt, cleanConfig, levelsFor, SP
 import { fastScore, equity, tableOdds, newGame, recordHand, gameDoc, addCards } from '../js/stats.js';
 import { GHOSTS } from '../js/ghosts.js';
 import { recapOf, nicknames } from '../js/recap.js';
-import { rangeOf, totals, ranked, rivals, AWARDS, LUCK, usual, readLuck, mood } from '../js/rank.js';
+import { rangeOf, totals, season, SEASON, ranked, rivals, AWARDS, LUCK, usual, readLuck, mood } from '../js/rank.js';
 
 const chips = t => t.s.players.reduce((a, p) => a + p.stack + p.total, t.s.ante);
 
@@ -741,7 +741,30 @@ test('อันดับ: ช่วงสัปดาห์เริ่มวั
   assert.deepEqual(r('week', 0, at(2026, 11, 21)), [at(2026, 11, 21), at(2026, 11, 28)]);
   assert.deepEqual(r('week', 1, at(2027, 0, 2)), [at(2026, 11, 21), at(2026, 11, 28)]);
   assert.deepEqual(r('month', 1, at(2027, 0, 31)), [at(2026, 11, 1), at(2027, 0, 1)]);
+  assert.deepEqual(r('year', 0, at(2027, 0, 1)), [at(2027, 0, 1), at(2028, 0, 1)]);
+  assert.deepEqual(r('year', 1, at(2027, 11, 31, 23, 59)), [at(2026, 0, 1), at(2027, 0, 1)]);
   assert.equal(rangeOf('all').from, 0);
+});
+
+test('คะแนนฤดูกาล: เดือนละ 5 ทัวร์ดีสุด ปีละ 9 เดือนดีสุด', () => {
+  // ทัวร์ n คน: 'a' จบที่ k ที่เหลือเป็นคนอื่น แต้มตามสูตรของ gameDoc
+  const tour = (at, n, k, more) => ({ at: +new Date(...at), mode: 'tournament', entries: n, players: { a: { place: k, pts: n - k + 1 + Math.max(0, 4 - k), itm: k < 3 } }, ...more });
+  const month = m => [1, 9, 2, 3, 5, 4, 1].map((k, i) => tour([2027, m, 1 + i], 9, k)); // แต้ม 12 1 10 8 5 6 12
+  const one = season(month(0)).a;
+  assert.deepEqual([one.pts, one.wins, one.itm], [12 + 12 + 10 + 8 + 6, 2, 3]);
+  assert.deepEqual(one.months, [{ from: +new Date(2027, 0, 1), pts: 48, best: [12, 12, 10, 8, 6], n: 7, used: true }]);
+  // ทัวร์เล็ก ทัวร์ที่ไม่จบ และ cash ไม่นับ
+  const skip = [tour([2027, 0, 9], SEASON.field - 1, 1), tour([2027, 0, 9], 9, 1, { players: { a: { h: 5 } } }), tour([2027, 0, 9], 9, 1, { mode: 'cash' })];
+  assert.deepEqual(season(skip), {});
+  assert.deepEqual(season([...month(0), ...skip]).a, one);
+  assert.equal(season([tour([2027, 0, 9], SEASON.field, 1)]).a.pts, 8);
+  // เกมสุดท้ายของเดือนกับเกมแรกของเดือนถัดไปอยู่คนละเดือน
+  assert.deepEqual(season([tour([2027, 0, 31, 23, 59], 9, 1), tour([2027, 1, 1], 9, 2)]).a.months.map(m => m.pts), [12, 10]);
+  // 11 เดือน เดือน ก.พ. กับ มี.ค. แต้มน้อยสุดจึงไม่ถูกนับ
+  const year = [...Array(11).keys()].flatMap(m => m === 1 ? [tour([2027, 1, 3], 9, 9)] : m === 2 ? [tour([2027, 2, 3], 9, 1)] : month(m)), y = season(year).a;
+  assert.equal(y.pts, 48 * 9);
+  assert.deepEqual(y.months.filter(m => !m.used).map(m => m.pts), [1, 12]);
+  assert.equal(season(year.reverse()).a.pts, y.pts); // ลำดับที่โหลดมาไม่มีผล
 });
 
 test('อันดับ: รวมหลายเกม ชื่อล่าสุด เสมอกัน และคู่ปรับ', () => {

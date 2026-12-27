@@ -11,6 +11,10 @@ const DAY = { day: 'numeric', month: 'short' };
 export function rangeOf(kind, back = 0, now = Date.now()) {
   if (kind === 'all') return { from: 0, to: Infinity, label: tr`ตั้งแต่เริ่มเก็บสถิติ` };
   const d = new Date(now), y = d.getFullYear(), m = d.getMonth();
+  if (kind === 'year') {
+    const from = new Date(y - back, 0, 1), year = new Intl.DateTimeFormat(locale(), { year: 'numeric' }).formatToParts(from).find(x => x.type === 'year').value;
+    return { from: +from, to: +new Date(y - back + 1, 0, 1), label: tr`ปี ${year}` };
+  }
   if (kind === 'month') {
     const from = new Date(y, m - back, 1);
     return { from: +from, to: +new Date(y, m - back + 1, 1), label: from.toLocaleDateString(locale(), { month: 'long', year: 'numeric' }) };
@@ -46,6 +50,34 @@ export function totals(games, names = {}) {
   }
   for (const x of Object.values(all)) x.name = names[x.pid] || x.name || '?';
   return Object.values(all);
+}
+
+// คะแนนรายเดือนและรายปี: เล่นบ่อยมีโอกาสแก้ตัวมากกว่า แต่เก็บแต้มจากจำนวนครั้งอย่างเดียวไม่ได้
+export const SEASON = { tours: 5, months: 9, field: 5, final: 9 }; // เดือนละกี่ทัวร์, ปีละกี่เดือน, ทัวร์ต้องมีกี่คน, เข้าไฟนอลกี่คน
+const add = l => l.reduce((a, b) => a + b, 0);
+
+// games = ทุกเกมของเดือนเดียวหรือปีเดียว คืน { pid: { pts, wins, itm, months: [{ from, pts, best: [แต้มที่นับ], n: เล่นกี่ทัวร์, used }] } }
+export function season(games) {
+  const all = {};
+  for (const g of games) {
+    if (g.mode !== 'tournament' || !(g.entries >= SEASON.field)) continue;
+    const d = new Date(g.at), from = +new Date(d.getFullYear(), d.getMonth(), 1);
+    for (const [pid, p] of Object.entries(g.players)) {
+      if (!p.place) continue;
+      const x = all[pid] ??= { pts: 0, wins: 0, itm: 0, by: {} };
+      (x.by[from] ??= []).push(p.pts);
+      if (p.place === 1) x.wins++;
+      if (p.itm) x.itm++;
+    }
+  }
+  for (const x of Object.values(all)) {
+    const months = Object.entries(x.by).map(([from, l]) => { const best = l.sort((a, b) => b - a).slice(0, SEASON.tours); return { from: +from, pts: add(best), best, n: l.length }; });
+    const used = [...months].sort((a, b) => b.pts - a.pts || a.from - b.from).slice(0, SEASON.months);
+    delete x.by;
+    x.pts = add(used.map(m => m.pts));
+    x.months = months.map(m => ({ ...m, used: used.includes(m) })).sort((a, b) => a.from - b.from);
+  }
+  return all;
 }
 
 // เรียงมากไปน้อยตามค่าแต่ละตัวใน keys เท่ากันทุกตัวได้อันดับเดียวกัน
@@ -135,24 +167,42 @@ function cached(key, load) {
 }
 
 export function rankUI({ h, tiny, signed, openDialog, onSignedOut }) {
-  let kind = 'week', back = 0, tab = 'tour', run = 0, moon = 0; // moon = เช็คดวงย้อนไปกี่เดือน
+  let kind = 'month', back = 0, tab = 'tour', run = 0, moon = 0; // moon = เช็คดวงย้อนไปกี่เดือน
 
   const seg = (label, name, options, value, pick) => h('fieldset', { class: 'seg' }, h('legend', { class: 'sr' }, label),
     options.map(([id, text]) => h('label', {}, h('input', { type: 'radio', name, checked: id === value, onchange: () => pick(id) }), h('span', {}, text))));
-  const table = (head, rows) => h('div', { class: 'scroll' }, h('table', { class: 'rank' }, h('thead', {}, h('tr', {}, head.map(x => h('th', {}, x)))),
-    h('tbody', {}, rows.map(([x, ...cells]) => h('tr', { class: x.pid === cloud.me?.pid ? 'mine' : '' },
+  const table = (head, rows, last) => h('div', { class: 'scroll' }, h('table', { class: 'rank' }, h('thead', {}, h('tr', {}, head.map(x => h('th', {}, x)))),
+    h('tbody', {}, rows.map(([x, ...cells]) => h('tr', { class: (x.pid === cloud.me?.pid ? 'mine' : '') + (x.pid === last ? ' last' : '') },
       h('td', {}, String(x.place)), cells.map(c => h('td', {}, c)))))));
   const who = (x, sub) => h('span', {}, x.name, h('small', {}, sub));
   const none = text => h('p', { class: 'hint' }, text);
 
   const percent = (x, key) => (x * 100).toFixed(key === 'pp' ? 1 : 0) + '%'; // คู่ในมือเกิดน้อย ต้องเห็นทศนิยม
 
+  // คะแนนของตัวเองมาจากทัวร์ไหนหรือเดือนไหน และต้องได้เท่าไรถึงจะเพิ่ม
+  function myPoints({ months }) {
+    if (!months.length) return [];
+    if (kind === 'year') return [
+      h('p', { class: 'mypts' }, tr`คะแนนเดือนของคุณ `, months.flatMap(m => [h('span', {}, new Date(m.from).toLocaleDateString(locale(), { month: 'short' }) + ' ', h(m.used ? 'b' : 's', {}, num(m.pts))), ' '])),
+      ...(months.some(m => !m.used) ? [none(tr`เดือนที่ขีดฆ่าไม่ถูกนับ`)] : [])];
+    const { best } = months[0], left = SEASON.tours - best.length;
+    return [h('p', { class: 'mypts' }, tr`แต้มที่นับของคุณ `, h('b', {}, best.map(num).join(' + '))),
+      ...(back ? [] : [none(left ? tr`ยังนับเพิ่มได้อีก ${num(left)} ทัวร์` : tr`ทัวร์ต่อไปต้องได้มากกว่า ${num(best.at(-1))} แต้ม คะแนนเดือนนี้ถึงจะเพิ่ม`)])];
+  }
+
+  const NONE = { pts: 0, wins: 0, itm: 0, months: [] };
   const views = {
     tour(list, { fee }) {
-      const l = ranked(list.filter(x => x.tours), x => x.pts, x => x.wins, x => x.itm, x => x.money), money = l.some(x => x.prized);
-      return l.length ? [table(['#', tr`ชื่อ`, tr`แชมป์|ครั้ง`, ...(money ? ['ITM', tr`เงิน`] : []), tr`แต้ม`],
-        l.map(x => [x, who(x, tr`${num(x.tours)} ทัวร์`), num(x.wins), ...(money ? [num(x.itm), signed(x.money)] : []), h('b', {}, num(x.pts))])),
-        none(tr`แต้มต่อทัวร์ = จำนวนคนที่ชนะได้ + 1 และที่ 1, 2, 3 บวกเพิ่ม 3, 2, 1`), ...(fee ? [h('p', {}, tr`Rake จากกองรางวัลช่วงนี้ `, h('b', {}, num(fee)))] : [])] : [none(tr`ช่วงนี้ยังไม่มีทัวร์ที่เล่นจบ`)];
+      const year = kind === 'year', race = year || kind === 'month', at = x => race ? x.season || NONE : x; // race = มีคะแนนฤดูกาล ช่วงอื่นรวมแต้มทุกทัวร์
+      const l = ranked(list.filter(x => x.tours), x => at(x).pts, x => at(x).wins, x => at(x).itm, x => race ? 0 : x.money), money = l.some(x => x.prized), me = l.find(x => x.pid === cloud.me?.pid);
+      if (!l.length) return [none(tr`ช่วงนี้ยังไม่มีทัวร์ที่เล่นจบ`)];
+      return [table(['#', tr`ชื่อ`, race ? tr`คะแนน` : tr`แต้ม`, tr`แชมป์|ครั้ง`, ...(money ? ['ITM', tr`เงิน`] : [])],
+        l.map(x => [x, who(x, tr`${num(x.tours)} ทัวร์`), h('b', {}, num(at(x).pts)), num(x.wins), ...(money ? [num(x.itm), signed(x.money)] : [])]),
+        year && l.length > SEASON.final && l.findLast(x => x.place <= SEASON.final).pid),
+        ...(race && me ? myPoints(at(me)) : []),
+        ...(race ? [none(year ? tr`คะแนนปี = รวมคะแนนเดือน ${num(SEASON.months)} เดือนที่ดีที่สุด และ ${num(SEASON.final)} อันดับแรกเข้าไฟนอลปลายปี` : tr`คะแนนเดือน = รวมแต้ม ${num(SEASON.tours)} ทัวร์ที่ดีที่สุดของเดือน นับทัวร์ที่มีตั้งแต่ ${num(SEASON.field)} คน`)] : []),
+        ...(year ? [] : [none(tr`แต้มต่อทัวร์ = จำนวนคนที่ชนะได้ + 1 และที่ 1, 2, 3 บวกเพิ่ม 3, 2, 1`)]),
+        ...(fee ? [h('p', {}, tr`Rake จากกองรางวัลช่วงนี้ `, h('b', {}, num(fee)))] : [])];
     },
     cash(list, { rake }) {
       const l = ranked(list.filter(x => x.cashH), x => x.net);
@@ -220,7 +270,7 @@ export function rankUI({ h, tiny, signed, openDialog, onSignedOut }) {
         if (!other) return draw();
         show(); document.querySelector('[name=rank-tab]:checked').focus();
       }),
-      !luck && seg(tr`ช่วงเวลา`, 'rank-kind', [['week', tr`สัปดาห์`], ['month', tr`เดือน`], ['all', tr`ทั้งหมด`]], kind, k => { kind = k; back = 0; show(); }),
+      !luck && seg(tr`ช่วงเวลา`, 'rank-kind', [['week', tr`สัปดาห์`], ['month', tr`เดือน`], ['year', tr`ปี`], ['all', tr`ทั้งหมด`]], kind, k => { kind = k; back = 0; show(); }),
       h('div', { class: 'period' }, !all && step(tr`ย้อนไปช่วงก่อน`, '‹', 1), h('b', {}, range.label), !all && step(tr`ช่วงถัดไป`, '›', -1, !(luck ? moon : back))), body);
     let list = null, cut = {};
     const draw = () => { if (list) body.replaceChildren(...views[tab](list, cut)); };
@@ -228,9 +278,9 @@ export function rankUI({ h, tiny, signed, openDialog, onSignedOut }) {
       if (luck) { const out = await loadLuck(range); if (id === run) body.replaceChildren(...out); return; }
       const [games, players] = await Promise.all([cached(`${kind} ${range.from}`, () => cloud.gamesBetween(range.from, range.to)), cached('players', cloud.players)]);
       if (id !== run) return;
-      const add = f => games.reduce((a, g) => a + (f(g) || 0), 0);
-      cut = { rake: add(g => g.rake), fee: add(g => g.done && g.fee) }; // ทัวร์ที่ไม่จบยังไม่มีการแบ่งรางวัล
-      list = totals(games, Object.fromEntries(players.map(p => [p.id, p.name])));
+      cut = { rake: add(games.map(g => g.rake || 0)), fee: add(games.map(g => g.done && g.fee || 0)) }; // ทัวร์ที่ไม่จบยังไม่มีการแบ่งรางวัล
+      const pts = season(games);
+      list = totals(games, Object.fromEntries(players.map(p => [p.id, p.name]))).map(x => ({ ...x, season: pts[x.pid] }));
       draw();
     } catch (e) {
       if (id !== run) return;
