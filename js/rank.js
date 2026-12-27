@@ -2,7 +2,7 @@
 import * as cloud from './cloud.js';
 import { tr, locale } from './lang.js';
 import { addCards } from './stats.js';
-import { inPoints } from './engine.js';
+import { inPoints, koPts, KO_MAX } from './engine.js';
 
 const DAY = { day: 'numeric', month: 'short' };
 
@@ -31,7 +31,7 @@ const blank = pid => ({
 });
 
 // แต้มของคนหนึ่งในทัวร์หนึ่ง คิดตอนแสดงผล เกมเก่าจึงใช้สูตรเดียวกัน
-export const points = (g, p) => (g.prizes ? p.itm || p.bubble : inPoints(null, g.entries, p.place)) ? p.pts : 1;
+export const points = (g, p) => ((g.prizes ? p.itm || p.bubble : inPoints(null, g.entries, p.place)) ? p.pts : 1) + koPts(g.bounty, p.kos);
 
 // รวมผลรายคน names = ชื่อปัจจุบัน { pid: ชื่อ } ไม่มีก็ใช้ชื่อจากเกมล่าสุด
 export function totals(games, names = {}) {
@@ -205,7 +205,7 @@ export function rankUI({ h, tiny, signed, openDialog, onSignedOut }) {
         year && l.length > SEASON.final && l.findLast(x => x.place <= SEASON.final).pid),
         ...(race && me ? myPoints(at(me)) : []),
         ...(race ? [none(year ? tr`คะแนนปี = รวมคะแนนเดือน ${num(SEASON.months)} เดือนที่ดีที่สุด และ ${num(SEASON.final)} อันดับแรกเข้าไฟนอลปลายปี` : tr`คะแนนเดือน = รวมแต้ม ${num(SEASON.tours)} ทัวร์ที่ดีที่สุดของเดือน นับทัวร์ที่มีตั้งแต่ ${num(SEASON.field)} คน`)] : []),
-        ...(year ? [] : [none(tr`คนติดเงินกับ bubble ได้แต้ม = จำนวนคนที่ชนะได้ + 1 และที่ 1, 2, 3 บวกเพิ่ม 3, 2, 1 คนอื่นได้ทัวร์ละ 1 แต้ม`)]),
+        ...(year ? [] : [none(tr`คนติดเงินกับ bubble ได้แต้ม = จำนวนคนที่ชนะได้ + 1 และที่ 1, 2, 3 บวกเพิ่ม 3, 2, 1 คนอื่นได้ทัวร์ละ 1 แต้ม`), none(tr`ทัวร์ Bounty น็อกได้คนละ +1 แต้ม ไม่เกินทัวร์ละ ${KO_MAX} แต้ม`)]),
         ...(fee ? [h('p', {}, tr`Rake จากกองรางวัลช่วงนี้ `, h('b', {}, num(fee)))] : [])];
     },
     cash(list, { rake }) {

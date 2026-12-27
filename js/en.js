@@ -318,6 +318,7 @@ export const EN = {
   'รวม {0} ทัวร์ในห้องนี้': x => `${n(x, 'tournament')} in this room`,
   'ยังไม่มีทัวร์ที่เล่นจบในห้องนี้': 'No finished tournaments in this room yet',
   'คนติดเงินกับ bubble ได้แต้มเท่าจำนวนคนที่จบอันดับไม่ดีกว่าเรา นับตัวเองด้วย ที่ 1 บวกอีก 3 ที่ 2 บวก 2 ที่ 3 บวก 1 คนอื่นได้ทัวร์ละ 1 แต้ม ปิดห้องแล้วคะแนนหาย': 'Players in the money and the bubble score one point for themselves and for every player they finish ahead of, plus 3, 2 and 1 for the top three. Everyone else gets 1 point. Points are lost when the room closes',
+  'ทัวร์ Bounty น็อกได้คนละ +1 แต้ม ไม่เกินทัวร์ละ {0} แต้ม': 'Bounty tournaments: +1 point per knockout, up to {0} per tournament',
   'ล้างคะแนนสะสมทั้งหมดไหม': 'Clear all standings?',
   'ล้างคะแนน': 'Clear standings',
 

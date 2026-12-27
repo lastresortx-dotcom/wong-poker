@@ -1,5 +1,5 @@
 /* global Peer */
-import { bestHand, positions, MAX_SEATS, maxSeats, SPEEDS, MAX_LEVELS, levelsFor, antesFor, sbAt, anteAt, cleanConfig, cleanPay, pctOk, payoutFor, PAY_TABLE, PAY_ROWS, MAX_ENTRIES, estimate, estimateLeft, dealShares } from './engine.js';
+import { bestHand, positions, MAX_SEATS, maxSeats, SPEEDS, MAX_LEVELS, levelsFor, antesFor, sbAt, anteAt, cleanConfig, cleanPay, pctOk, payoutFor, PAY_TABLE, PAY_ROWS, MAX_ENTRIES, estimate, estimateLeft, dealShares, KO_MAX } from './engine.js';
 import { Host, Client, okFace, newCode, parseCode, savedRoom } from './net.js';
 import * as cloud from './cloud.js';
 import { accountUI } from './account.js';
@@ -1088,6 +1088,7 @@ function onSeason({ no, rows }) {
     no > 0 && h('div', { class: 'scroll' }, h('table', {}, h('thead', {}, h('tr', {}, head.map(x => h('th', {}, x)))),
       h('tbody', {}, rows.map((r, i) => h('tr', { class: r.me ? 'mine' : '' }, [`${i + 1}. ${r.name}`, h('b', {}, fmt(r.pts)), r.wins, r.played, r.kos, ...(net ? [signed(r.net)] : [])].map(x => h('td', {}, typeof x === 'number' ? String(x) : x))))))),
     h('p', { class: 'hint' }, tr`คนติดเงินกับ bubble ได้แต้มเท่าจำนวนคนที่จบอันดับไม่ดีกว่าเรา นับตัวเองด้วย ที่ 1 บวกอีก 3 ที่ 2 บวก 2 ที่ 3 บวก 1 คนอื่นได้ทัวร์ละ 1 แต้ม ปิดห้องแล้วคะแนนหาย`),
+    h('p', { class: 'hint' }, tr`ทัวร์ Bounty น็อกได้คนละ +1 แต้ม ไม่เกินทัวร์ละ ${KO_MAX} แต้ม`),
     no > 0 && isBoss() && h('button', { class: 'btn wide', onclick: () => { if (confirm(tr`ล้างคะแนนสะสมทั้งหมดไหม`)) askSeason('clearseason'); } }, tr`ล้างคะแนน`));
 }
 const isBoss = () => !!(net?.isHost || view?.boss); // สั่งเกมได้: เครื่องที่เปิดห้อง หรือบัญชีเดียวกันจากอีกเครื่อง

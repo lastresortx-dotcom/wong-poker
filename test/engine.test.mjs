@@ -769,9 +769,9 @@ test('คะแนนฤดูกาล: เดือนละ 5 ทัวร์
 
 test('แต้มต่อทัวร์: ติดเงินกับ bubble ได้แต้มเต็ม คนอื่นได้ 1', () => {
   // จบทัวร์ n คนตามอันดับ แล้วเทียบแต้มในห้องกับแต้มในหน้าอันดับ ต้องเท่ากันทุกคน
-  const play = (n, o, dealt) => {
+  const play = (n, o, dealt, kos = []) => {
     const t = T(Array(n).fill(1000), o); t.s.accounts = Object.fromEntries(t.s.players.map((p, i) => [p.token, { pid: 'u' + i, name: p.name }]));
-    t.s.players.forEach((p, i) => { p.place = i + 1; }); t.s.phase = 'finished'; if (dealt) t.s.dealt = { shares: Object.fromEntries(t.s.players.slice(0, dealt).map(p => [p.id, 100])) };
+    t.s.players.forEach((p, i) => { p.place = i + 1; p.kos = kos[i] || 0; }); t.s.phase = 'finished'; if (dealt) t.s.dealt = { shares: Object.fromEntries(t.s.players.slice(0, dealt).map(p => [p.id, 100])) };
     t.score(); const doc = gameDoc(newGame('x', 0), t, { room: 'R', host: 'h', done: true, now: 5 });
     const room = t.s.players.map(p => t.s.season.rows[p.token].pts); assert.deepEqual(t.s.players.map((p, i) => points(doc, doc.players['u' + i])), room); return room;
   };
@@ -781,6 +781,10 @@ test('แต้มต่อทัวร์: ติดเงินกับ bubbl
   assert.deepEqual(play(6, { ...buy, payout: [100] }), [9, 7, 1, 1, 1, 1]); assert.deepEqual(play(8, { ...buy, payout: [40, 30, 20, 10] }), [11, 9, 7, 5, 4, 1, 1, 1]);
   assert.deepEqual(play(8, { ...buy, payout: [60, 40] }, 4), [11, 9, 7, 5, 1, 1, 1, 1]); // ตกลงแบ่งเงิน 4 คน ทั้ง 4 คนถือว่าติดเงิน
   assert.deepEqual(play(2, buy), [5, 3]);
+  // KO นับเฉพาะทัวร์ Bounty คนละ +1 ไม่เกิน 3 ได้แม้ไม่ติดเงิน (ตัวเลขจากทัวร์จริง 26 ธ.ค. 2026)
+  const kos = [9, 2, 3, 1, 3];
+  for (const bountyMode of ['fixed', 'pko', 'mystery']) assert.deepEqual(play(9, { ...buy, bountyMode, bounty: 40 }, 0, kos), [15, 12, 11, 7, 4, 1, 1, 1, 1]);
+  assert.deepEqual(play(9, buy, 0, kos), [12, 10, 8, 6, 1, 1, 1, 1, 1]);
 });
 
 test('อันดับ: รวมหลายเกม ชื่อล่าสุด เสมอกัน และคู่ปรับ', () => {

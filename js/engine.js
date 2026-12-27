@@ -166,6 +166,8 @@ export const payoutFor = (c, n) => c.payout.length ? c.payout : (c.payTable.filt
 export const fullPts = (n, place) => n - place + 1 + Math.max(0, 4 - place);
 const NO_MONEY = { payout: [], payTable: PAY_TABLE };
 export const inPoints = (c, n, place) => place <= payoutFor(c || NO_MONEY, n).length + 1; // c = null: ห้องที่ไม่ได้ตั้งเงินรางวัล ใช้ตารางมาตรฐาน
+export const KO_MAX = 3; // ทัวร์ Bounty น็อกได้คนละ +1 ทุกอันดับ มีเพดานเพราะคน rebuy ถูกน็อกซ้ำได้
+export const koPts = (bounty, kos) => bounty && bounty !== 'off' ? Math.min(KO_MAX, kos || 0) : 0;
 
 // เงินรางวัลของอันดับ 1, 2, 3, … คนตกรอบก่อนติดรางวัลได้ค่าเข้าคืนจากกอง (ถ้าเปิดไว้)
 export function prizeList(c, players, pool) {
@@ -701,6 +703,7 @@ export class Table {
       r.name = p.name; r.played++; r.kos += p.kos;
       r.wins += p.place === 1 ? 1 : 0;
       r.pts += (m && s.dealt && p.id in s.dealt.shares) || inPoints(m && c, n, p.place) ? fullPts(n, p.place) : 1;
+      r.pts += koPts(c.bountyMode, p.kos);
       if (m) r.net += this.prizeOf(p) + (c.bountyMode === 'off' ? 0 : p.won) - (1 + p.buys) * c.buyIn - (p.addon ? c.addonCost : 0);
     }
   }
