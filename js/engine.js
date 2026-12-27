@@ -167,6 +167,8 @@ export const fullPts = (n, place) => n - place + 1 + Math.max(0, 4 - place);
 const NO_MONEY = { payout: [], payTable: PAY_TABLE };
 export const inPoints = (c, n, place) => place <= payoutFor(c || NO_MONEY, n).length + 1; // c = null: ห้องที่ไม่ได้ตั้งเงินรางวัล ใช้ตารางมาตรฐาน
 export const KO_MAX = 3; // ทัวร์ Bounty น็อกได้คนละ +1 ทุกอันดับ มีเพดานเพราะคน rebuy ถูกน็อกซ้ำได้
+export const CHAMP_FROM = +new Date(2027, 0, 1); // ทัวร์ที่เริ่มตั้งแต่วันนี้ แชมป์ได้เพิ่มอีก 1 (รวมเป็นบวก 4) ใบผลเกมยังเก็บแต้มแบบเดิม บวกตอนคิดคะแนน
+export const champPts = (place, at) => place === 1 && at >= CHAMP_FROM ? 1 : 0;
 export const koPts = (bounty, kos) => bounty && bounty !== 'off' ? Math.min(KO_MAX, kos || 0) : 0;
 
 // เงินรางวัลของอันดับ 1, 2, 3, … คนตกรอบก่อนติดรางวัลได้ค่าเข้าคืนจากกอง (ถ้าเปิดไว้)
@@ -203,13 +205,18 @@ export function dealShares(stacks, prizes, method) {
   return out;
 }
 
-// Mystery: สุ่มมูลค่าซองโดยซองที่เหลือทั้งหมดรวมกันเท่าเงินที่เหลือพอดี ซองสุดท้ายเป็นของแชมป์
-const ENVELOPES = [1, 1, 1, 2, 2, 2, 4, 4, 8, 20];
-function openEnvelope(fund, left, bounty) {
-  if (left <= 1) return fund;
-  const w = Array.from({ length: left }, () => ENVELOPES[randomInt(ENVELOPES.length)]), step = Math.max(1, Math.floor(bounty / 10));
-  return Math.min(fund, Math.max(Math.min(step, Math.floor(fund / left)), Math.floor(fund * w[0] / sum(w, x => x) / step) * step));
+// Mystery: มูลค่าซอง n ใบ มากไปน้อย รวมกันเท่า fund พอดี ปัดเป็นเลขกลม เศษไปซองใหญ่สุด บอกทุกคนได้ตั้งแต่เริ่ม
+const ENV_SIZE = [12, 6, 4, 3, 2, 2, 1, 1, 1, 1];
+export function envelopes(n, fund, bounty) {
+  if (n < 1) return [];
+  const w = Array.from({ length: n }, (_, i) => ENV_SIZE[i] ?? [2, 1, 1][i % 3]).sort((a, b) => b - a), all = sum(w, x => x);
+  const step = [1000, 500, 100, 50, 10, 5, 1].find(x => x <= bounty / 4) || 1;
+  const list = w.map(x => Math.max(step, Math.floor(fund * x / all / step) * step));
+  list[0] = fund - sum(list.slice(1), x => x);
+  if (n > 1 && list[0] < list[1]) { list.fill(Math.floor(fund / n)); list[0] += fund % n; } // ค่าหัวน้อยจนแบ่งไม่ได้ ให้เท่ากันหมด
+  return list;
 }
+const ENV_LEAD = 2700, ENV_SHOW = 4000, ENV_PICK = 12000; // ให้ดูไพ่ก่อน, ท่าเปิดซอง, เวลาเลือก
 
 export const sbAt = (levels, i) => levels[i] ?? levels.at(-1) * 2 ** (i - levels.length + 1);
 
@@ -311,7 +318,7 @@ export class Table {
     }
     // เติมช่องที่ห้องซึ่งเซฟไว้ก่อนอัปเดตยังไม่มี
     this.s = { bomb: false, bombNext: false, board2: null, vote: null, runs: 0, bankOn: false, newRules: null, acts: [], history: [],
-      ante: 0, each: 0, handLevel: state.level, breakDue: null, breakEnds: null, addonOpen: false, addonOnly: false, waitEnds: null, outNo: 100, queue: [], deal: null, dealAsk: null, dealHand: null, dealt: null, season: { no: 0, rows: {} },
+      ante: 0, each: 0, handLevel: state.level, breakDue: null, breakEnds: null, addonOpen: false, addonOnly: false, waitEnds: null, outNo: 100, queue: [], deal: null, dealAsk: null, dealHand: null, dealt: null, env: null, season: { no: 0, rows: {} },
       runAt: null, rec: null, reel: null, recap: null, chat: [], shuffleAt: null, shuffleLv: 0, shuffled: 0, rake: 0, accounts: {}, statsOn: null, desk: false, startAt: null, startLate: false, startMin: null, startGo: null, side: null, calm: null, round: null, ...state }; // rec = สถิติของเกมนี้, reel = จดไว้ทำไฮไลต์, recap = ไฮไลต์ของทัวร์ล่าสุด, calm = เพิ่งจัดโต๊ะใหม่ แจกได้เมื่อไร, round = มือที่แจกพร้อมกันสองโต๊ะตอนใกล้ได้เงิน, accounts = token -> บัญชี
     this.s.cfg = cleanConfig({ payTable: OLD_PAY, ...this.s.cfg });
     for (const p of this.s.players) {
@@ -382,6 +389,7 @@ export class Table {
       id: 'p' + s.nextId++, token, name: cleanName(name), ...spot, conn: true, straddle: false, ...this.freshEntry(),
     };
     s.players.push(p);
+    this.fillEnv();
     this.tell(line`${p.name} เข้าโต๊ะ`);
     this.rank();
     return p;
@@ -580,6 +588,7 @@ export class Table {
     const { stack } = this.s.cfg;
     Object.assign(p, { stack, out: null, head: this.s.cfg.bounty, noRebuy: false, boo: null, sitOut: false, timeouts: 0, allIn: false });
     p.bought += stack; p.buys++;
+    this.fillEnv();
     this.tell(line`${p.name} ซื้อใหม่ ${stack} (ครั้งที่ ${p.buys})`);
     this.rank();
     return true;
@@ -639,15 +648,50 @@ export class Table {
 
   // ให้ค่าหัวกับคนที่ชนะกองสุดท้ายที่คนตกรอบมีสิทธิ์ ชนะร่วมกันก็หารกัน
   payKnockout(p, winners) {
-    const s = this.s, { bountyMode: mode, bounty } = s.cfg, k = winners.length;
+    const { bountyMode: mode } = this.s.cfg, k = winners.length;
     for (const w of winners) w.kos++;
     if (mode === 'off' || !k) return null;
-    const total = mode === 'mystery' ? openEnvelope(this.bountyFund(), this.live.length, bounty) : p.head;
+    if (mode === 'mystery') { p.head = 0; return { id: p.id, by: winners.map(w => w.id), who: winners.find(w => w.conn && !w.sitOut)?.id ?? null }; } // ยอดรู้ตอนเปิดซอง
+    const total = p.head;
     const cash = mode === 'pko' ? Math.ceil(total / 2) : total, up = total - cash;
     const part = (n, i) => Math.floor(n / k) + (i < n % k ? 1 : 0);
     winners.forEach((w, i) => { w.won += part(cash, i); w.head += part(up, i); });
     p.head = 0;
     return { id: p.id, total, by: winners.map((w, i) => ({ id: w.id, cash: part(cash, i), up: part(up, i) })) };
+  }
+
+  // ซองของทัวร์มีเท่าจำนวนการซื้อเข้า เข้าสายหรือซื้อใหม่เพิ่มซองละหนึ่งค่าหัว ลำดับสุ่มใหม่ทุกครั้งที่เพิ่ม ห้ามส่งลำดับให้ผู้เล่น
+  fillEnv() {
+    const s = this.s, { bountyMode, bounty } = s.cfg, n = sum(s.players, p => 1 + p.buys), left = this.live.length;
+    if (this.cash || s.phase !== 'playing' || bountyMode !== 'mystery' || s.env?.length >= n) return;
+    s.env ??= [...Array(n - left).fill({ v: 0, to: '?' }), ...envelopes(left, this.bountyFund(), bounty).map(v => ({ v, to: null }))]; // '?' = ห้องที่เซฟไว้ก่อนมีซอง เปิดไปแล้ว
+    while (s.env.length < n) s.env.push({ v: bounty, to: null });
+    const shut = s.env.filter(e => !e.to);
+    for (let i = shut.length - 1; i > 0; i--) { const j = randomInt(i + 1); [shut[i].v, shut[j].v] = [shut[j].v, shut[i].v]; }
+  }
+
+  // เปิดซองที่ i ให้คนที่น็อก ไม่ระบุคือสุ่ม ชนะร่วมกันก็หารกัน
+  openEnv({ id, by }, i) {
+    const s = this.s, shut = s.env.flatMap((e, k) => e.to ? [] : [k]), slot = i ?? shut[randomInt(shut.length)], e = s.env[slot];
+    const total = e.v, cash = by.map((_, k) => Math.floor(total / by.length) + (k < total % by.length ? 1 : 0));
+    e.to = id;
+    by.forEach((x, k) => { this.byId(x).won += cash[k]; });
+    (s.result.kos ??= []).push({ id, total, slot, by: by.map((x, k) => ({ id: x, cash: cash[k], up: 0 })) });
+    this.log(line`${by.map(x => this.byId(x).name).join(', ')} น็อก ${this.byId(id).name} ได้ค่าหัว ${total}`);
+  }
+
+  // ซองที่กำลังรอให้เลือก หมดเวลาแล้วสุ่มให้ แล้วเว้นให้ดูท่าเปิดซอง
+  takeEnv(i, now) {
+    const s = this.s, { picks } = s.result;
+    this.openEnv(picks.shift(), i);
+    s.nextAt = now + ENV_SHOW + (picks.length ? ENV_PICK : 500);
+  }
+
+  pickEnv(id, i, now) {
+    const t = this.at(this.byId(id)), { s } = t, k = s.street === 'end' && s.result?.picks?.[0];
+    if (!k || k.who !== id || s.pausedAt != null || !Number.isInteger(i) || !s.env[i] || s.env[i].to) return false;
+    t.takeEnv(i, now);
+    return true;
   }
 
   canDeal(p) {
@@ -681,7 +725,7 @@ export class Table {
       s.dealt = { method: d.method, shares: d.shares }; s.deal = null;
       this.live.sort((a, b) => a.stack - b.stack || a.seat - b.seat).slice(0, -1).forEach(p => { p.out = ++s.outNo; }); // อันดับตามชิป
       this.log(line`ทุกคนตกลงแบ่งรางวัล`);
-      this.finish();
+      this.finish(now);
     }
     return true;
   }
@@ -695,8 +739,8 @@ export class Table {
 
   // ---------- คะแนนสะสมข้ามทัวร์ในห้องเดียวกัน ----------
 
-  score() {
-    const s = this.s, n = s.players.length, m = this.money(), c = s.cfg;
+  score(now = 0) {
+    const s = this.s, at = s.rec?.at ?? now, n = s.players.length, m = this.money(), c = s.cfg;
     s.season.no++;
     for (const p of s.players) {
       const r = s.season.rows[p.token] ??= { played: 0, wins: 0, pts: 0, kos: 0, net: 0 };
@@ -705,7 +749,7 @@ export class Table {
       const itm = m && ((s.dealt && p.id in s.dealt.shares) || p.place <= payoutFor(c, n).length);
       if (m) { r.prized = (r.prized || 0) + 1; r.itm = (r.itm || 0) + (itm ? 1 : 0); } // ห้องที่เซฟไว้ก่อนมีช่องนี้ นับ %ITM จากทัวร์ถัดไป
       r.pts += itm || inPoints(m && c, n, p.place) ? fullPts(n, p.place) : 1;
-      r.pts += koPts(c.bountyMode, p.kos);
+      r.pts += koPts(c.bountyMode, p.kos) + champPts(p.place, at);
       if (m) r.net += this.prizeOf(p) + (c.bountyMode === 'off' ? 0 : p.won) - (1 + p.buys) * c.buyIn - (p.addon ? c.addonCost : 0);
     }
   }
@@ -814,7 +858,7 @@ export class Table {
     }
     if (this.sitting().filter(p => p.stack > 0).length < 2) {
       const last = !this.deciding().length || (s.waitEnds != null && now >= s.waitEnds);
-      if (last && !this.waiting().length) { this.finish(); return true; } // ยังมีคนในคิว: รอจนได้ที่นั่งหรือปิดรับ
+      if (last && !this.waiting().length) { this.finish(now); return true; } // ยังมีคนในคิว: รอจนได้ที่นั่งหรือปิดรับ
       if (s.waitEnds != null) return false;
       s.waitEnds = now + WAIT_MS;
       return true;
@@ -845,7 +889,7 @@ export class Table {
     return this.dealAll(now);
   }
 
-  finish() {
+  finish(now) {
     const s = this.s;
     this.rank(true);
     // แชมป์เก็บค่าหัวตัวเอง ถ้าแบ่งรางวัลกัน แต่ละคนเก็บของตัวเอง (Mystery หารเงินซองที่เหลือ)
@@ -855,7 +899,7 @@ export class Table {
       p.won += bountyMode === 'mystery' ? Math.floor(fund / left.length) + (i < fund % left.length ? 1 : 0) : p.head;
       p.head = 0;
     });
-    this.score();
+    this.score(now);
     Object.assign(s, { deal: null, dealAsk: null, phase: 'finished', street: null, levelEnds: null, breakDue: null, breakEnds: null, addonOpen: false, waitEnds: null, calm: null, round: null });
     this.clearHand();
   }
@@ -877,6 +921,8 @@ export class Table {
     if (!this.cash) {
       s.level = 0; s.levelEnds = now + s.cfg.levelMin * 60000;
     }
+    this.fillEnv();
+    if (s.env) this.tell(line`ซองค่าหัว ${s.env.length} ซอง: ${s.env.map(e => e.v).sort((a, b) => b - a).join(', ')}`);
     if (s.side) this.split();
     for (const t of this.tables) { t.s.shuffleAt = null; t.s.shuffleLv = 0; t.shuffleSeats(); t.startHand(now); }
     return true;
@@ -1161,7 +1207,8 @@ export class Table {
     }
     if (s.nextAt != null && now >= s.nextAt) {
       s.nextAt = null;
-      if (s.street === 'end') this.endHand(now);
+      if (s.street === 'end' && s.result?.picks?.length) this.takeEnv(undefined, now);
+      else if (s.street === 'end') this.endHand(now);
       else this.dealNext(now);
       return true;
     }
@@ -1282,7 +1329,8 @@ export class Table {
 
     if (!this.cash) {
       const out = this.here().filter(p => p.inHand && p.stack === 0).sort((a, b) => a.startStack - b.startStack); // ชิปน้อยกว่าถือว่าตกก่อน
-      const kos = [];
+      const kos = [], mystery = s.cfg.bountyMode === 'mystery';
+      this.fillEnv(); // ห้องที่เซฟไว้ก่อนมีซอง
       for (const p of out) {
         const k = this.payKnockout(p, last[p.id] || []);
         if (k) kos.push(k);
@@ -1296,15 +1344,21 @@ export class Table {
         const nos = s.round.map(x => x.out).sort((a, b) => a - b);
         s.round.sort((a, b) => a.n - b.n).forEach((x, i) => { x.out = this.byId(x.id).out = nos[i]; });
       }
-      if (kos.length) s.result.kos = kos;
+      if (kos.length && !mystery) s.result.kos = kos;
       if (out.length) s.result.out = out.map(p => ({ id: p.id, by: (last[p.id] || []).map(w => w.id), again: this.canReenter(p) }));
-      for (const k of kos) this.log(line`${k.by.map(b => this.byId(b.id).name).join(', ')} น็อก ${this.byId(k.id).name} ได้ค่าหัว ${sum(k.by, b => b.cash)}`);
+      if (!mystery) for (const k of kos) this.log(line`${k.by.map(b => this.byId(b.id).name).join(', ')} น็อก ${this.byId(k.id).name} ได้ค่าหัว ${sum(k.by, b => b.cash)}`);
       this.rank();
+      if (mystery && kos.length) {
+        // ทัวร์จบแล้ว ซองที่เหลือเป็นของคนเดียวกันหมด หรือคนน็อกไม่อยู่ ไม่ต้องรอให้เลือก
+        const over = this.live.length < 2 && !this.deciding().length && !this.waiting().length;
+        for (const k of kos) if (over || !k.who) this.openEnv(k); else (s.result.picks ??= []).push(k);
+      }
       for (const p of out) this.tell(this.canReenter(p) ? line`${p.name} ชิปหมด ยังซื้อใหม่ได้` : line`${p.name} ตกรอบ อันดับ ${p.place}`);
     }
     this.main.onHand?.({ ...s.history.at(-1), ...more, pots, wins, showdown, runAt: s.runAt, out: s.result.out, full: this.runout() });
     s.street = 'end'; s.turn = null; s.deadline = null;
     s.nextAt = now + (showdown ? 7000 : 3500) + (runs.length > 1 ? 3000 : 0) + (bounty ? 2500 : 0) + (!showdown && this.here().some(p => p.inHand && this.picked(p).some(Boolean)) ? 1500 : 0);
+    if (s.result.picks || s.result.kos?.[0].slot != null) s.nextAt = Math.max(s.nextAt, now + ENV_LEAD + ENV_SHOW * (s.result.kos?.length || 0) + (s.result.picks ? ENV_PICK : 500));
   }
 
   endHand(now) {
@@ -1367,6 +1421,7 @@ export class Table {
       queue: { pos, n: line.length, names: line.slice(0, 10).map(q => q.name) }, canQueue: !pos && this.canEnter(token),
       keepLeft: line.length && this.canReenter(me) && me.seat != null && !me.noRebuy ? left(me.keepTill) : null,
       money: money && { entries: money.entries, pool: money.pool, fee: money.fee, prizes: money.prizes, closed: this.closed }, dealt: s.dealt?.method,
+      env: s.env && { shut: s.env.flatMap((e, i) => e.to ? [] : [i]), left: s.env.filter(e => !e.to).map(e => e.v).sort((a, b) => b - a), gone: s.env.filter(e => e.to && e.v).map(e => e.v).sort((a, b) => b - a) }, pickLeft: s.result?.picks?.length ? left(s.nextAt) : null, // บอกว่าเหลือยอดอะไรบ้าง ไม่บอกว่าอยู่ซองไหน
       canDeal: this.canDeal(me), dealAsk: s.dealAsk, deal: s.deal && { ...s.deal, left: left(s.deal.ends), mine: me && me.id in s.deal.shares ? s.deal.yes.includes(me.id) || null : false },
       // tb = โต๊ะที่กำลังดู, mine = โต๊ะที่นั่งอยู่, hold = จบมือแล้วแต่ต้องรออีกโต๊ะ, loose = ante ที่ไม่ได้อยู่กับใคร
       ...(two && { tb: this.no, mine: me ? me.tb : null, tables: this.tables.map(x => x.living().length), hold: s.phase === 'playing' && this.idle && s.calm == null && s.breakEnds == null, bubble: !!s.round }),

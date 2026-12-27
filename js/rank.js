@@ -2,7 +2,7 @@
 import * as cloud from './cloud.js';
 import { tr, locale } from './lang.js';
 import { addCards } from './stats.js';
-import { inPoints, koPts, KO_MAX } from './engine.js';
+import { inPoints, koPts, champPts, KO_MAX, CHAMP_FROM } from './engine.js';
 
 const DAY = { day: 'numeric', month: 'short' };
 
@@ -31,7 +31,7 @@ const blank = pid => ({
 });
 
 // แต้มของคนหนึ่งในทัวร์หนึ่ง คิดตอนแสดงผล เกมเก่าจึงใช้สูตรเดียวกัน
-export const points = (g, p) => ((g.prizes ? p.itm || p.bubble : inPoints(null, g.entries, p.place)) ? p.pts : 1) + koPts(g.bounty, p.kos);
+export const points = (g, p) => ((g.prizes ? p.itm || p.bubble : inPoints(null, g.entries, p.place)) ? p.pts : 1) + koPts(g.bounty, p.kos) + champPts(p.place, g.at);
 
 // รวมผลรายคน names = ชื่อปัจจุบัน { pid: ชื่อ } ไม่มีก็ใช้ชื่อจากเกมล่าสุด
 export function totals(games, names = {}) {
@@ -196,7 +196,7 @@ export function rankUI({ h, tiny, signed, ownNet, openDialog, onSignedOut }) {
 
   const NONE = { pts: 0, wins: 0, itm: 0, months: [] };
   const views = {
-    tour(list, { fee }) {
+    tour(list, { fee, from }) {
       const year = kind === 'year', race = year || kind === 'month', at = x => race ? x.season || NONE : x; // race = มีคะแนนฤดูกาล ช่วงอื่นรวมแต้มทุกทัวร์
       const l = ranked(list.filter(x => x.tours), x => at(x).pts, x => at(x).wins, x => at(x).itm), money = l.some(x => x.prized), me = l.find(x => x.pid === cloud.me?.pid);
       if (!l.length) return [none(tr`ช่วงนี้ยังไม่มีทัวร์ที่เล่นจบ`)];
@@ -205,7 +205,7 @@ export function rankUI({ h, tiny, signed, ownNet, openDialog, onSignedOut }) {
         year && l.length > SEASON.final && l.findLast(x => x.place <= SEASON.final).pid),
         ...(race && me ? myPoints(at(me)) : []), ...(me?.prized ? [ownNet(me.money)] : []), // เงินของคนอื่นไม่โชว์
         ...(race ? [none(year ? tr`คะแนนปี = รวมคะแนนเดือน ${num(SEASON.months)} เดือนที่ดีที่สุด และ ${num(SEASON.final)} อันดับแรกเข้าไฟนอลปลายปี` : tr`คะแนนเดือน = รวมแต้ม ${num(SEASON.tours)} ทัวร์ที่ดีที่สุดของเดือน นับทัวร์ที่มีตั้งแต่ ${num(SEASON.field)} คน`), ...(year ? [] : [none(tr`เริ่มนับใหม่ทุกวันที่ 1 เดือนก่อนๆ ยังดูได้และใช้คิดคะแนนปี`)])] : []),
-        ...(year ? [] : [none(tr`คนติดเงินกับ bubble ได้แต้ม = จำนวนคนที่ชนะได้ + 1 และที่ 1, 2, 3 บวกเพิ่ม 3, 2, 1 คนอื่นได้ทัวร์ละ 1 แต้ม`), none(tr`ทัวร์ Bounty น็อกได้คนละ +1 แต้ม ไม่เกินทัวร์ละ ${KO_MAX} แต้ม`)]),
+        ...(year ? [] : [none(tr`คนติดเงินกับ bubble ได้แต้ม = จำนวนคนที่ชนะได้ + 1 และที่ 1, 2, 3 บวกเพิ่ม ${from < CHAMP_FROM ? 3 : 4}, 2, 1 คนอื่นได้ทัวร์ละ 1 แต้ม`), ...(from < CHAMP_FROM ? [none(tr`ตั้งแต่ 1 ม.ค. 2570 แชมป์บวกเพิ่มเป็น 4`)] : []), none(tr`ทัวร์ Bounty น็อกได้คนละ +1 แต้ม ไม่เกินทัวร์ละ ${KO_MAX} แต้ม`)]),
         ...(fee ? [h('p', {}, tr`Rake จากกองรางวัลช่วงนี้ `, h('b', {}, num(fee)))] : [])];
     },
     cash(list, { rake }) {
@@ -282,7 +282,7 @@ export function rankUI({ h, tiny, signed, ownNet, openDialog, onSignedOut }) {
       if (luck) { const out = await loadLuck(range); if (id === run) body.replaceChildren(...out); return; }
       const [games, players] = await Promise.all([cached(`${kind} ${range.from}`, () => cloud.gamesBetween(range.from, range.to)), cached('players', cloud.players)]);
       if (id !== run) return;
-      cut = { rake: add(games.map(g => g.rake || 0)), fee: add(games.map(g => g.done && g.fee || 0)) }; // ทัวร์ที่ไม่จบยังไม่มีการแบ่งรางวัล
+      cut = { from: range.from, rake: add(games.map(g => g.rake || 0)), fee: add(games.map(g => g.done && g.fee || 0)) }; // ทัวร์ที่ไม่จบยังไม่มีการแบ่งรางวัล
       const pts = season(games);
       list = totals(games, Object.fromEntries(players.map(p => [p.id, p.name]))).map(x => ({ ...x, season: pts[x.pid] }));
       draw();

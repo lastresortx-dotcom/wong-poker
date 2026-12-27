@@ -1,5 +1,5 @@
 /* global Peer */
-import { bestHand, positions, MAX_SEATS, maxSeats, SPEEDS, MAX_LEVELS, levelsFor, antesFor, sbAt, anteAt, cleanConfig, cleanPay, pctOk, payoutFor, PAY_TABLE, PAY_ROWS, MAX_ENTRIES, estimate, estimateLeft, dealShares, KO_MAX } from './engine.js';
+import { bestHand, positions, MAX_SEATS, maxSeats, SPEEDS, MAX_LEVELS, levelsFor, antesFor, sbAt, anteAt, cleanConfig, cleanPay, pctOk, payoutFor, PAY_TABLE, PAY_ROWS, MAX_ENTRIES, estimate, estimateLeft, dealShares, envelopes, KO_MAX, CHAMP_FROM } from './engine.js';
 import { Host, Client, okFace, newCode, parseCode, savedRoom } from './net.js';
 import * as cloud from './cloud.js';
 import { accountUI } from './account.js';
@@ -169,7 +169,7 @@ function showHome(message) {
 const PAYOUTS = [['', 'ตามจำนวนคน'], ['100', 'ที่ 1 ได้หมด'], ['65/35', '65/35'], ['50/30/20', '50/30/20'], ['40/30/20/10', '40/30/20/10']];
 const BOUNTY_NAME = { fixed: 'คงที่', pko: 'PKO', mystery: 'Mystery' };
 const BOUNTY_HINT = {
-  fixed: 'น็อกแล้วได้ค่าหัวเต็ม', pko: 'ได้ครึ่งหนึ่งทันที อีกครึ่งไปเพิ่มค่าหัวของคนน็อก', mystery: 'น็อกแล้วเปิดซองสุ่มรางวัล ซองสุดท้ายเป็นของแชมป์',
+  fixed: 'น็อกแล้วได้ค่าหัวเต็ม', pko: 'ได้ครึ่งหนึ่งทันที อีกครึ่งไปเพิ่มค่าหัวของคนน็อก', mystery: 'น็อกแล้วได้เลือกเปิดซอง 1 ใบ ซองสุดท้ายเป็นของแชมป์',
 };
 
 // ตารางแบ่งรางวัลตามจำนวนคน ชุดที่แก้ล่าสุดจำไว้ในเครื่องนี้
@@ -993,6 +993,7 @@ function centerText() {
   if (v.phase === 'lobby') {
     const c = v.cfg, extra = [c.sevenTwo && tr`7-2 ได้คนละ ${c.sevenTwo} BB`, c.bombEvery && tr`Bomb pot ทุก ${c.bombEvery} มือ`, c.runTwice && 'Run it twice', c.straddle && 'Straddle'];
     if (c.mode !== 'cash') extra.push(tr`${tr(SPEED_NAME[c.speed])} ขึ้นทุก ${c.levelMin} นาที`, c.lateUntil && tr`เข้าสายได้ถึง level ${c.lateUntil}`, c.rebuyMax && tr`Rebuy ${c.rebuyMax} ครั้ง`, v.money && tr`กองรางวัล ${fmt(v.money.pool)} ${prizePct(v).length > 1 ? tr`แบ่ง ` : ''}${pctText(prizePct(v))}`, v.money && c.bountyMode !== 'off' && `Bounty ${tr(BOUNTY_NAME[c.bountyMode])} ${fmt(c.bounty)}`);
+    if (v.money && c.bountyMode === 'mystery') { const n = v.players.filter(p => p.conn).length; if (n > 1) extra.push(tr`ซอง: ${envText(envelopes(n, n * c.bounty, c.bounty))}`); }
     return [c.mode === 'cash' ? 'Cash game' : 'Tournament', tr`สุ่มที่นั่งตอนเริ่ม`, ...extra.filter(Boolean)].join('\n');
   }
   if (v.phase === 'finished') {
@@ -1008,6 +1009,7 @@ function centerText() {
     const text = runs ? runs.map((r, i) => tr`รอบ ${i + 1}: ` + r.map(line).join(', ')) : wins.map(line);
     if (bounty) text.push(tr`ชนะด้วย 7-2! ได้เพิ่ม ${amt(bounty.total)}`);
     for (const k of kos || []) text.push(tr`น็อก ${player(k.id).name} ` + (v.cfg.bountyMode === 'mystery' ? tr`เปิดซองได้ ${fmt(k.total)}!` : tr`ได้ค่าหัว ${k.by.map(b => fmt(b.cash)).join(' + ')}`));
+    if (v.result.picks?.length) text.push(tr`${player(v.result.picks[0].who).name} กำลังเลือกซอง`);
     return text.join('\n');
   }
   if (v.vote) return 'All-in!';
@@ -1043,7 +1045,7 @@ function drawStat() {
 
 let sceneTimer = 0;
 function closeScene() { clearTimeout(sceneTimer); $('scene').hidden = true; $('scene').replaceChildren(); }
-$('scene').addEventListener('click', closeScene);
+$('scene').addEventListener('click', () => { if (!$('scene').classList.contains('myst')) closeScene(); });
 function showScene(cls, ms, ...body) {
   $('scene').className = cls; $('scene').hidden = false; $('scene').replaceChildren(h('div', { class: 'card-in' }, body.flat()));
   clearTimeout(sceneTimer);
@@ -1051,8 +1053,9 @@ function showScene(cls, ms, ...body) {
 }
 
 function scenes(prev, v) {
+  if (v.env && v.phase === 'playing') { if (prev?.phase === 'lobby') return envIntro(v); if (mystery(prev, v)) return; }
   if (!prev) return;
-  if (v.phase === 'finished' && prev.phase === 'playing') return champion(v);
+  if (v.phase === 'finished' && prev.phase === 'playing') { clearTimeout(envTimer); return champion(v); }
   if (v.phase !== 'finished' && prev.phase === 'finished') return closeScene();
   if (v.street !== 'end' || prev.street === 'end' || !v.result?.out) return;
   // รอให้เห็นไพ่ที่ชนะก่อน แล้วค่อยขึ้นฉาก
@@ -1069,15 +1072,93 @@ function scenes(prev, v) {
   }, awardAt(v) + 1700);
 }
 
+// ---------- ซองค่าหัว (Mystery) ----------
+
+const grouped = list => [...new Set(list)].map(x => [x, list.filter(y => y === x).length]);
+const envText = list => grouped(list).map(([x, n]) => fmt(x) + (n > 1 ? `\u00A0×${n}` : '')).join(', ');
+const envList = (left, gone = []) => h('ul', { class: 'vals' }, ...grouped(left).map(([x, n]) => h('li', {}, h('b', {}, fmt(x)), n > 1 && ` ×${n}`)), ...grouped(gone).map(([x, n]) => h('li', { class: 'gone' }, h('s', {}, fmt(x)), n > 1 && ` ×${n}`)));
+// ใช้ในหน้าอันดับและหน้าโครงสร้างทัวร์
+const envPart = v => v.env && v.phase === 'playing' && [h('h3', {}, tr`ซองค่าหัว เหลือ ${v.env.left.length} ใบ`), envList(v.env.left, v.env.gone), h('p', { class: 'hint' }, tr`น็อกใครได้เลือกซอง 1 ใบ ซองสุดท้ายเป็นของแชมป์ คน rebuy หรือเข้าสายเพิ่มซองละ ${fmt(v.cfg.bounty)}`)];
+
+function envIntro(v) {
+  play('bounty', 500);
+  showScene('ko myst', 5500, h('small', {}, 'Mystery Bounty'), h('b', { class: 'shout' }, tr`${v.env.left.length} ซอง`), envList(v.env.left), h('small', {}, tr`น็อกใครได้เลือกซอง 1 ใบ ซองสุดท้ายเป็นของแชมป์`));
+}
+
+const ENV_ANIM = 3600; // สั้นกว่าเวลาที่ engine เว้นให้
+let envHand = null, envSeen = new Set(), envFree = 0, envTimer = 0, envAsk = '';
+// เปิดทีละซอง ภาพของซองก่อนหน้าต้องเล่นจบก่อน คืน true เมื่อฉากของมือนี้เป็นเรื่องซอง
+function mystery(prev, v) {
+  const kos = v.street === 'end' && v.result?.kos || [], picks = v.street === 'end' && v.result?.picks || [];
+  if (!kos.length && !picks.length) {
+    if (envHand != null) { envHand = null; envAsk = ''; clearTimeout(envTimer); if ($('scene').classList.contains('myst')) closeScene(); }
+    return false;
+  }
+  if (envHand !== v.handNo) {
+    envHand = v.handNo; envAsk = '';
+    envSeen = new Set(prev ? [] : kos.map(k => k.id)); // เพิ่งเปิดหน้าหรือสลับโต๊ะมา ไม่ย้อนเล่นของที่เปิดไปแล้ว
+    envFree = performance.now() + (prev ? awardAt(v) + 1700 : 0);
+    clearTimeout(sceneTimer);
+  }
+  clearTimeout(envTimer);
+  envTimer = setTimeout(envStep, Math.max(0, envFree - performance.now()));
+  return true;
+}
+function envStep() {
+  const v = view;
+  if (envHand == null || v?.handNo !== envHand || !v.result) return;
+  const k = v.result.kos?.find(x => !envSeen.has(x.id)), ask = v.result.picks?.[0];
+  if (k) {
+    envSeen.add(k.id); envAsk = ''; envFree = performance.now() + ENV_ANIM;
+    openEnvelope(v, k);
+    envTimer = setTimeout(envStep, ENV_ANIM);
+  } else if (ask) askEnvelope(v, ask);
+  else if ($('scene').classList.contains('myst')) closeScene();
+}
+const outLine = (v, id, by) => {
+  const name = x => v.players.find(p => p.id === x)?.name, o = v.result.out?.find(x => x.id === id), p = v.players.find(x => x.id === id);
+  return h('small', {}, [tr`${by.map(name).join(tr` และ `)} น็อก ${p?.name}`, o?.again ? tr`ยังซื้อใหม่ได้` : p?.place && tr`จบอันดับ ${p.place}`, p?.prize > 0 && tr`ได้รางวัล ${fmt(p.prize)}`].filter(Boolean).join(' · '));
+};
+
+// ซองที่ยังไม่เปิดทั้งหมด กดได้เฉพาะคนที่น็อก คนอื่นดูไปพร้อมกัน
+function askEnvelope(v, k) {
+  const key = k.id + ':' + v.env.shut.join();
+  if (key === envAsk) return;
+  envAsk = key;
+  const mine = k.who === v.me, tag = mine ? 'button' : 'span';
+  const pick = (slot, el) => { for (const b of el.parentNode.children) b.disabled = true; el.classList.add('sel'); net.do({ t: 'env', i: slot }); };
+  if (mine) { play('turn'); buzz(); }
+  showScene('myst' + (mine ? ' mine' : ''), 0, outLine(v, k.id, k.by), h('b', { class: 'shout' }, mine ? tr`เลือกซอง!` : tr`${v.players.find(p => p.id === k.who)?.name} กำลังเลือกซอง`),
+    h('div', { class: 'envs' }, v.env.shut.map((slot, n) => h(tag, { class: 'env', 'data-slot': slot, style: { '--n': n }, ...(mine && { type: 'button', 'aria-label': tr`ซองที่ ${n + 1}`, onclick: e => pick(slot, e.currentTarget) }) }))),
+    h('div', { class: 'fuse' }, h('i', { style: { 'animation-duration': Math.max(0, v.pickLeft ?? 0) + 'ms' } })), h('small', {}, tr`ในซองมี`), envList(v.env.left));
+}
+
+function openEnvelope(v, k) {
+  const from = $('scene').querySelector(`.env[data-slot="${k.slot}"]`)?.getBoundingClientRect(), top = k.total > (v.env.left[0] ?? 0), move = prefs.anim && !still.matches;
+  const name = x => v.players.find(p => p.id === x)?.name, wait = move ? 1250 : 0;
+  showScene('myst open' + (top ? ' top' : ''), 0, outLine(v, k.id, k.by.map(b => b.id)),
+    h('div', { class: 'big', 'aria-hidden': 'true' }, h('i', { class: 'paper' }, fmt(k.total)), h('i', { class: 'pocket' }), h('i', { class: 'flap' })),
+    h('div', { class: 'got' }, top && h('small', {}, tr`ซองใหญ่สุดที่เหลืออยู่!`), k.by.map(b => h('p', {}, h('b', {}, name(b.id)), ' ', tr`ได้ ${fmt(b.cash)}`)), v.env.left.length > 0 && [h('small', {}, tr`ซองที่เหลือ`), envList(v.env.left)]));
+  play('deal', move ? 350 : 0); play(top ? 'bounty' : 'call', wait);
+  if (!move) return;
+  const big = $('scene').querySelector('.big'), to = big.getBoundingClientRect();
+  if (from?.width) big.animate([{ transform: `translate(${from.left + from.width / 2 - to.left - to.width / 2}px, ${from.top + from.height / 2 - to.top - to.height / 2}px) scale(${from.width / to.width})` }, { transform: 'none' }], { duration: 360, easing: 'cubic-bezier(.2, .8, .3, 1)' });
+  if (top) setTimeout(() => { if ($('scene').classList.contains('top')) confetti(26); }, wait);
+}
+
+function confetti(n) {
+  const rnd = x => Math.random() * x;
+  $('scene').prepend(...Array.from({ length: n }, () => h('i', { class: 'bit', style: {
+    left: rnd(100) + '%', background: ['#bf2c38', '#ffd34d', '#f4f4f5', '#3fa56f', '#4a82d8'][Math.floor(rnd(5))], 'animation-delay': rnd(n > 30 ? 2.5 : .6) + 's', 'animation-duration': 2.6 + rnd(2) + 's' } })));
+}
+
 function champion(v) {
   const top = v.players.filter(p => p.place <= 3).sort((a, b) => a.place - b.place), get = p => v.money ? ` ${fmt(p.prize + p.won)}` : '';
-  const still = !prefs.anim || matchMedia('(prefers-reduced-motion: reduce)').matches, rnd = n => Math.random() * n;
   showScene('champ', 0, h('span', { class: 'cup', 'aria-hidden': 'true' }, '🏆'), h('small', {}, v.dealt ? tr`ตกลงแบ่งรางวัล ชิปนำ` : tr`แชมป์`), h('b', { class: 'shout' }, top[0].name),
-    top[0].kos > 0 && h('p', {}, tr`น็อกไป ${top[0].kos} คน`),
+    top[0].kos > 0 && h('p', {}, tr`น็อกไป ${top[0].kos} คน`), !v.dealt && v.env?.left.length > 0 && h('p', {}, tr`ซองสุดท้าย ${fmt(v.env.left.reduce((a, b) => a + b, 0))}`),
     h('ol', {}, top.map(p => h('li', {}, h('span', {}, p.name), h('b', {}, get(p))))),
     h('div', { class: 'acts' }, v.recap && h('button', { class: 'btn primary', onclick: () => net.do({ t: 'recap' }) }, tr`ดูไฮไลต์`), h('button', { class: 'btn', onclick: closeScene }, tr`ดูโต๊ะ`)));
-  if (!still) $('scene').prepend(...Array.from({ length: 44 }, () => h('i', { class: 'bit', style: {
-    left: rnd(100) + '%', background: ['#bf2c38', '#ffd34d', '#f4f4f5', '#3fa56f', '#4a82d8'][Math.floor(rnd(5))], 'animation-delay': rnd(2.5) + 's', 'animation-duration': 2.6 + rnd(2) + 's' } })));
+  if (prefs.anim && !still.matches) confetti(44);
 }
 
 // ---------- คะแนนสะสม ----------
@@ -1088,7 +1169,7 @@ function onSeason({ no, rows }) {
     no > 0 && h('table', { class: 'rank' }, h('thead', {}, h('tr', {}, head.map(x => h('th', {}, x)))),
       h('tbody', {}, rows.map((r, i) => h('tr', { class: r.me ? 'mine' : '' }, [String(i + 1), h('span', {}, r.name, h('small', {}, tr`${r.played} ทัวร์`)), h('b', {}, fmt(r.pts)), ...(itm ? [share(r.itm, r.prized) || '–'] : [])].map(x => h('td', {}, x)))))),
     me && (me.net || view?.money) && ownNet(me.net),
-    h('p', { class: 'hint' }, tr`คนติดเงินกับ bubble ได้แต้มเท่าจำนวนคนที่จบอันดับไม่ดีกว่าเรา นับตัวเองด้วย ที่ 1 บวกอีก 3 ที่ 2 บวก 2 ที่ 3 บวก 1 คนอื่นได้ทัวร์ละ 1 แต้ม ปิดห้องแล้วคะแนนหาย`),
+    h('p', { class: 'hint' }, tr`คนติดเงินกับ bubble ได้แต้มเท่าจำนวนคนที่จบอันดับไม่ดีกว่าเรา นับตัวเองด้วย ที่ 1 บวกอีก ${Date.now() < CHAMP_FROM ? 3 : 4} ที่ 2 บวก 2 ที่ 3 บวก 1 คนอื่นได้ทัวร์ละ 1 แต้ม ปิดห้องแล้วคะแนนหาย`),
     h('p', { class: 'hint' }, tr`ทัวร์ Bounty น็อกได้คนละ +1 แต้ม ไม่เกินทัวร์ละ ${KO_MAX} แต้ม`),
     no > 0 && isBoss() && h('button', { class: 'btn wide', onclick: () => { if (confirm(tr`ล้างคะแนนสะสมทั้งหมดไหม`)) askSeason('clearseason'); } }, tr`ล้างคะแนน`));
 }
@@ -1414,7 +1495,7 @@ function scores() {
   openDialog(h('h2', {}, cash ? tr`สรุปได้เสีย` : tr`อันดับ (ลงแข่ง ${list.length} คน)`),
     h('div', { class: 'scroll sums' }, h('table', {}, h('thead', {}, h('tr', {}, head.map(x => h('th', {}, x)))),
       h('tbody', {}, list.map(p => h('tr', {}, row(p).map(x => h('td', {}, x))))))),
-    m && !done && h('p', {}, prizeText(view)),
+    m && !done && h('p', {}, prizeText(view)), ...(envPart(view) || []),
     view.rake > 0 && h('p', {}, tr`Rake เข้าระบบแล้ว `, h('b', {}, fmt(view.rake)), tr` ชิป`),
     done && m.fee > 0 && h('p', {}, tr`กองรางวัล ${fmt(m.pool + m.fee)} หัก rake ${cfg.feePct}% = `, h('b', {}, fmt(m.fee)), tr` เหลือแบ่ง ${fmt(m.pool)}`),
     done && view.dealt && h('p', {}, tr`แบ่งรางวัลกัน${tr(DEAL_NAME[view.dealt])} อันดับเรียงตามชิป`),
@@ -1544,7 +1625,7 @@ function structure() {
   }
   openDialog(h('h2', {}, tr`โครงสร้างทัวร์`), h('p', {}, tr`${tr(SPEED_NAME[c.speed])} · ขึ้นทุก ${c.levelMin} นาที · ชิปเริ่มต้น ${fmt(c.stack)}`),
     etaText(c) && h('p', {}, etaText(c)),
-    v.money && h('p', {}, prizeText(v)),
+    v.money && h('p', {}, prizeText(v)), ...(envPart(v) || []),
     h('ul', { class: 'lines' }, ruleLines(c).map(x => h('li', {}, x))),
     isBoss() && v.phase !== 'finished' && h('button', { class: 'btn wide', onclick: rulesDialog }, tr`แก้กติกาและตาราง blind`),
     h('table', { class: 'levels' }, h('thead', {}, h('tr', {}, ['Level', 'Small', 'Big', 'Ante'].map(x => h('th', {}, x)))), h('tbody', {}, rows)));
