@@ -4,6 +4,7 @@ import { Table, randomInt } from './engine.js';
 import { RelayHost, relayConnect } from './relay.js';
 import * as cloud from './cloud.js';
 import { newGame, recordHand, gameDoc } from './stats.js';
+import { logHand } from './hands.js';
 import { recapOf } from './recap.js';
 
 const PREFIX = 'wong-poker-v1-';
@@ -209,6 +210,7 @@ export class Host {
     if (s.rec && this.table.cash && now - s.rec.at > GAME_MS) { this.upload(true); s.rec = null; }
     s.rec ??= newGame(cloud.gameId(), now);
     recordHand(s.rec, hand, pidOf);
+    logHand(s.rec, hand, pidOf);
     if (s.rec.hands % 10 === 0) this.upload(false);
   }
 

@@ -7,6 +7,7 @@ import { rankUI } from './rank.js';
 import { recapUI } from './recap.js';
 import { liveUI, liveRoute } from './liveui.js';
 import { trainUI } from './trainui.js';
+import { coachUI } from './coachui.js';
 import { tableOdds } from './stats.js';
 import { GHOSTS, GHOSTS_EN } from './ghosts.js';
 import { tr, trLine, lang, locale } from './lang.js';
@@ -96,6 +97,7 @@ async function checkAsks(gap = 0) { // gap = ถามไปไม่เกิ�
 setInterval(() => { if (!document.hidden) checkAsks(50000); }, 30000); // คนที่รออนุมัติเช็กทุก 30 วิ ผู้ดูแลทุก 60 วิ
 document.addEventListener('visibilitychange', () => { if (!document.hidden) checkAsks(5000); });
 const showRank = rankUI({ h, openDialog, tiny: c => tiny(c), signed: n => signed(n), onSignedOut: () => { if (!net) drawAccount(); } });
+const showCoach = coachUI({ h, openDialog, tiny: c => tiny(c), onSignedOut: () => { if (!net) drawAccount(); } });
 const onRecap = recapUI({ h, openDialog, tiny: c => tiny(c), signed: n => signed(n), myId: () => view?.me });
 const OUTSIDE = 'openExternalBrowser'; // พารามิเตอร์ที่ LINE ใช้เปิดลิงก์ในเบราว์เซอร์จริง
 const live = liveUI({ h, root: $('live'), openDialog, closeDialog: () => dlg.close(), settings: () => settings(), goHome: m => showHome(m), outside: OUTSIDE,
@@ -136,7 +138,7 @@ function drawAccount() {
   if (mine) $('resume').textContent = tr`กลับไปเปิดห้อง ${s.code} ต่อ`;
   if (cloud.enabled) $('account').replaceChildren(cloud.me
     ? h('div', { class: 'stackv' }, h('div', { class: 'whoami' }, h('b', {}, cloud.me.name), h('button', { class: 'btn', onclick: ui.account }, tr`บัญชีของฉัน`)), askBox,
-      h('button', { class: 'btn wide', onclick: showRank }, tr`อันดับของกลุ่ม`))
+      h('button', { class: 'btn wide', onclick: showRank }, tr`อันดับของกลุ่ม`), h('button', { class: 'btn wide', onclick: () => showCoach() }, tr`วิเคราะห์มือของฉัน`))
     : cloud.hold ? ui.waitBox()
     : h('div', { class: 'stackv' }, forgetful(), h('p', {}, code ? tr`เข้าสู่ระบบก่อน แล้วค่อยเข้าห้อง ${code}` : onsite ? at?.id ? tr`เข้าสู่ระบบก่อน แล้วจะเห็นรายละเอียดงานและกดสมัครได้` : tr`เข้าสู่ระบบก่อนใช้ ใช้บัญชีเดียวกับที่เล่นออนไลน์` : tr`เข้าสู่ระบบก่อนเปิดหรือเข้าห้อง`), h('button', { class: 'btn primary wide', onclick: () => ui.signIn() }, tr`เข้าสู่ระบบ`),
       h('button', { class: 'btn wide', onclick: () => ui.signUp() }, tr`สมัครบัญชีใหม่`), h('p', { class: 'hint' }, tr`สมัครครั้งเดียว ใช้รหัสเชิญของกลุ่ม`)));
@@ -1085,7 +1087,7 @@ function onSeason({ no, rows }) {
   openDialog(h('h2', {}, tr`คะแนนสะสม`), h('p', { class: 'hint' }, no ? tr`รวม ${no} ทัวร์ในห้องนี้` : tr`ยังไม่มีทัวร์ที่เล่นจบในห้องนี้`),
     no > 0 && h('div', { class: 'scroll' }, h('table', {}, h('thead', {}, h('tr', {}, head.map(x => h('th', {}, x)))),
       h('tbody', {}, rows.map((r, i) => h('tr', { class: r.me ? 'mine' : '' }, [`${i + 1}. ${r.name}`, h('b', {}, fmt(r.pts)), r.wins, r.played, r.kos, ...(net ? [signed(r.net)] : [])].map(x => h('td', {}, typeof x === 'number' ? String(x) : x))))))),
-    h('p', { class: 'hint' }, tr`ได้แต้มเท่าจำนวนคนที่จบอันดับไม่ดีกว่าเรา นับตัวเองด้วย ที่ 1 บวกอีก 3 ที่ 2 บวก 2 ที่ 3 บวก 1 ปิดห้องแล้วคะแนนหาย`),
+    h('p', { class: 'hint' }, tr`คนติดเงินกับ bubble ได้แต้มเท่าจำนวนคนที่จบอันดับไม่ดีกว่าเรา นับตัวเองด้วย ที่ 1 บวกอีก 3 ที่ 2 บวก 2 ที่ 3 บวก 1 คนอื่นได้ทัวร์ละ 1 แต้ม ปิดห้องแล้วคะแนนหาย`),
     no > 0 && isBoss() && h('button', { class: 'btn wide', onclick: () => { if (confirm(tr`ล้างคะแนนสะสมทั้งหมดไหม`)) askSeason('clearseason'); } }, tr`ล้างคะแนน`));
 }
 const isBoss = () => !!(net?.isHost || view?.boss); // สั่งเกมได้: เครื่องที่เปิดห้อง หรือบัญชีเดียวกันจากอีกเครื่อง
@@ -1184,6 +1186,7 @@ function drawBar() {
     if (v.queue.n && my) out.push(note(tr`รอคิว: ${v.queue.names.join(', ')}`));
   } else if (v.phase === 'finished') {
     out.push(h('div', { class: 'acts' }, h('button', { class: 'btn', onclick: scores }, tr`ดูอันดับ`), v.recap && h('button', { class: 'btn', onclick: () => net.do({ t: 'recap' }) }, tr`ไฮไลต์`), h('button', { class: 'btn', onclick: () => askSeason() }, tr`คะแนนสะสม`)));
+    if (cloud.me && v.stats?.id && v.stats.mine) out.push(h('button', { class: 'btn', onclick: () => showCoach(v.stats.id) }, tr`วิเคราะห์มือของฉัน`));
     out.push(isBoss() ? btn(tr`เล่นอีกรอบ`, { t: 'reset' }) : note(tr`รอเจ้าห้องเริ่มรอบใหม่`));
   } else if (v.paused) {
     out.push(note(tr`เจ้าห้องพักเกมไว้`));

@@ -2,6 +2,7 @@
 import * as cloud from './cloud.js';
 import { tr, locale } from './lang.js';
 import { addCards } from './stats.js';
+import { inPoints } from './engine.js';
 
 const DAY = { day: 'numeric', month: 'short' };
 
@@ -29,6 +30,9 @@ const blank = pid => ({
   tours: 0, wins: 0, prized: 0, itm: 0, bubble: 0, miss: 0, kos: 0, pts: 0, money: 0, cashGames: 0, cashH: 0, net: 0,
 });
 
+// แต้มของคนหนึ่งในทัวร์หนึ่ง คิดตอนแสดงผล เกมเก่าจึงใช้สูตรเดียวกัน
+export const points = (g, p) => (g.prizes ? p.itm || p.bubble : inPoints(null, g.entries, p.place)) ? p.pts : 1;
+
 // รวมผลรายคน names = ชื่อปัจจุบัน { pid: ชื่อ } ไม่มีก็ใช้ชื่อจากเกมล่าสุด
 export function totals(games, names = {}) {
   const all = {};
@@ -41,7 +45,7 @@ export function totals(games, names = {}) {
     for (const [who, n] of Object.entries(p.ko)) x.ko[who] = (x.ko[who] || 0) + n;
     if (g.mode === 'cash') { x.cashGames++; x.cashH += p.h; x.net += p.net; }
     if (g.mode !== 'tournament' || !p.place) continue; // ทัวร์ที่ไม่จบ นับแค่มือที่เล่น
-    x.tours++; x.pts += p.pts; x.kos += p.kos;
+    x.tours++; x.pts += points(g, p); x.kos += p.kos;
     if (p.place === 1) x.wins++;
     if (!g.prizes) continue;
     x.prized++; x.money += p.money;
@@ -65,7 +69,7 @@ export function season(games) {
     for (const [pid, p] of Object.entries(g.players)) {
       if (!p.place) continue;
       const x = all[pid] ??= { pts: 0, wins: 0, itm: 0, by: {} };
-      (x.by[from] ??= []).push(p.pts);
+      (x.by[from] ??= []).push(points(g, p));
       if (p.place === 1) x.wins++;
       if (p.itm) x.itm++;
     }
@@ -201,7 +205,7 @@ export function rankUI({ h, tiny, signed, openDialog, onSignedOut }) {
         year && l.length > SEASON.final && l.findLast(x => x.place <= SEASON.final).pid),
         ...(race && me ? myPoints(at(me)) : []),
         ...(race ? [none(year ? tr`คะแนนปี = รวมคะแนนเดือน ${num(SEASON.months)} เดือนที่ดีที่สุด และ ${num(SEASON.final)} อันดับแรกเข้าไฟนอลปลายปี` : tr`คะแนนเดือน = รวมแต้ม ${num(SEASON.tours)} ทัวร์ที่ดีที่สุดของเดือน นับทัวร์ที่มีตั้งแต่ ${num(SEASON.field)} คน`)] : []),
-        ...(year ? [] : [none(tr`แต้มต่อทัวร์ = จำนวนคนที่ชนะได้ + 1 และที่ 1, 2, 3 บวกเพิ่ม 3, 2, 1`)]),
+        ...(year ? [] : [none(tr`คนติดเงินกับ bubble ได้แต้ม = จำนวนคนที่ชนะได้ + 1 และที่ 1, 2, 3 บวกเพิ่ม 3, 2, 1 คนอื่นได้ทัวร์ละ 1 แต้ม`)]),
         ...(fee ? [h('p', {}, tr`Rake จากกองรางวัลช่วงนี้ `, h('b', {}, num(fee)))] : [])];
     },
     cash(list, { rake }) {

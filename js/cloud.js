@@ -349,9 +349,9 @@ export function flush() {
   return flushing = (async () => {
     do {
       again = false;
-      for (const [id, { id: _, luck = {}, ...data }] of Object.entries(load(UNSENT, {}))) {
+      for (const [id, { id: _, luck = {}, own: hands = {}, ...data }] of Object.entries(load(UNSENT, {}))) {
         if (!me || data.host !== me.uid) continue;
-        const own = Object.entries(luck).map(([pid, c]) => put(`players/${pid}/luck/${id}`, { ...c, at: data.at }));
+        const each = (kind, l) => Object.entries(l).map(([pid, c]) => put(`players/${pid}/${kind}/${id}`, { ...c, at: data.at })), own = [...each('luck', luck), ...each('hands', hands)];
         let sent = false;
         try {
           await commit([put('games/' + id, data)], await token());
@@ -359,7 +359,7 @@ export function flush() {
           while (own.length) await commit(own.splice(0, 4), await token()); // กฎจำกัดจำนวนครั้งที่เปิดเอกสารอื่นต่อการส่งหนึ่งครั้ง
         } catch (e) {
           if (e.code !== 'denied') return;
-          if (sent && data.at > Date.now() - KEEP_LUCK) continue; // ยังไม่ได้วางกฎเช็คดวงใน Firebase เก็บไว้ส่งครั้งหน้า
+          if (sent && data.at > Date.now() - KEEP_LUCK) continue; // ยังไม่ได้วางกฎใหม่ใน Firebase เก็บไว้ส่งครั้งหน้า
         }
         const now = load(UNSENT, {});
         if (now[id]?.end === data.end) { delete now[id]; keep(UNSENT, Object.keys(now).length ? now : null); } // ระหว่างส่งอาจมีผลใหม่กว่า
@@ -367,6 +367,13 @@ export function flush() {
     } while (again);
   })().finally(() => { flushing = null; });
 }
+// ---------- มือของฉัน ----------
+
+// เกมที่มีมือเก็บไว้ ใหม่สุดก่อน ไม่โหลดตัวมือ กฎของฐานข้อมูลให้อ่านได้แค่เจ้าตัว
+export const myGames = from => query({ from: [{ collectionId: 'hands' }], select: { fields: ['at', 'mode', 'n', 'net'].map(fieldPath => ({ fieldPath })) },
+  where: { fieldFilter: { field: { fieldPath: 'at' }, op: 'GREATER_THAN_OR_EQUAL', value: pack(from) } }, orderBy: [{ field: { fieldPath: 'at' }, direction: 'DESCENDING' }], limit: 200 }, '/players/' + me.pid);
+export const myHands = async id => get(`players/${me.pid}/hands/${id}`, await token());
+
 export const recentGames = n => query({ from: [{ collectionId: 'games' }], orderBy: [{ field: { fieldPath: 'at' }, direction: 'DESCENDING' }], limit: n });
 
 // เกมทั้งหมดที่เริ่มในช่วง [from, to) ทยอยโหลดทีละหน้า

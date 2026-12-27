@@ -4,7 +4,7 @@ import { Table, bestHand, score5, newDeck, randomInt, cleanConfig, levelsFor, SP
 import { fastScore, equity, tableOdds, newGame, recordHand, gameDoc, addCards } from '../js/stats.js';
 import { GHOSTS } from '../js/ghosts.js';
 import { recapOf, nicknames } from '../js/recap.js';
-import { rangeOf, totals, season, SEASON, ranked, rivals, AWARDS, LUCK, usual, readLuck, mood } from '../js/rank.js';
+import { rangeOf, totals, season, SEASON, points, ranked, rivals, AWARDS, LUCK, usual, readLuck, mood } from '../js/rank.js';
 
 const chips = t => t.s.players.reduce((a, p) => a + p.stack + p.total, t.s.ante);
 
@@ -479,7 +479,7 @@ test('คะแนนสะสมข้ามทัวร์ และบอก�
   const t = T([1000, 600, 300], { buyIn: 100, payout: [100] }), end = () => { rig(t, ['As Ad', '2c 7d', 'Ks Kd'], 'Qh Jc 8s 4d 3h'); while (t.s.turn) { const o = t.options(t.byId(t.s.turn)); act(t, o.canRaise ? 'raise' : 'call', o.maxTo); } finish(t); };
   end(); assert.deepEqual(t.s.result.out, [{ id: 'p3', by: ['p1'], again: false }, { id: 'p2', by: ['p1'], again: false }]);
   t.tick(t.s.nextAt); let s = t.seasonFor('t1');
-  assert.deepEqual(s.rows.map(r => [r.name, r.pts, r.wins, r.kos, r.net, r.me]), [['P0', 6, 1, 2, 200, false], ['P1', 4, 0, 0, -100, true], ['P2', 2, 0, 0, -100, false]]);
+  assert.deepEqual(s.rows.map(r => [r.name, r.pts, r.wins, r.kos, r.net, r.me]), [['P0', 6, 1, 2, 200, false], ['P1', 4, 0, 0, -100, true], ['P2', 1, 0, 0, -100, false]]);
   assert.ok(!JSON.stringify(s).includes('"t1"'));
   t.reset(); t.start(0); end(); t.tick(t.s.nextAt); s = t.seasonFor('x');
   assert.equal(s.no, 2); assert.equal(s.rows.reduce((a, r) => a + r.played, 0), 6); assert.equal(s.rows.reduce((a, r) => a + r.net, 0), 0);
@@ -748,10 +748,10 @@ test('อันดับ: ช่วงสัปดาห์เริ่มวั
 
 test('คะแนนฤดูกาล: เดือนละ 5 ทัวร์ดีสุด ปีละ 9 เดือนดีสุด', () => {
   // ทัวร์ n คน: 'a' จบที่ k ที่เหลือเป็นคนอื่น แต้มตามสูตรของ gameDoc
-  const tour = (at, n, k, more) => ({ at: +new Date(...at), mode: 'tournament', entries: n, players: { a: { place: k, pts: n - k + 1 + Math.max(0, 4 - k), itm: k < 3 } }, ...more });
-  const month = m => [1, 9, 2, 3, 5, 4, 1].map((k, i) => tour([2027, m, 1 + i], 9, k)); // แต้ม 12 1 10 8 5 6 12
+  const tour = (at, n, k, more) => ({ at: +new Date(...at), mode: 'tournament', entries: n, players: { a: { place: k, pts: n - k + 1 + Math.max(0, 4 - k), itm: k < 4, bubble: k === 4 } }, prizes: true, ...more });
+  const month = m => [1, 9, 2, 3, 5, 4, 1].map((k, i) => tour([2027, m, 1 + i], 9, k)); // แต้ม 12 1 10 8 1 6 12
   const one = season(month(0)).a;
-  assert.deepEqual([one.pts, one.wins, one.itm], [12 + 12 + 10 + 8 + 6, 2, 3]);
+  assert.deepEqual([one.pts, one.wins, one.itm], [12 + 12 + 10 + 8 + 6, 2, 4]);
   assert.deepEqual(one.months, [{ from: +new Date(2027, 0, 1), pts: 48, best: [12, 12, 10, 8, 6], n: 7, used: true }]);
   // ทัวร์เล็ก ทัวร์ที่ไม่จบ และ cash ไม่นับ
   const skip = [tour([2027, 0, 9], SEASON.field - 1, 1), tour([2027, 0, 9], 9, 1, { players: { a: { h: 5 } } }), tour([2027, 0, 9], 9, 1, { mode: 'cash' })];
@@ -765,6 +765,22 @@ test('คะแนนฤดูกาล: เดือนละ 5 ทัวร์
   assert.equal(y.pts, 48 * 9);
   assert.deepEqual(y.months.filter(m => !m.used).map(m => m.pts), [1, 12]);
   assert.equal(season(year.reverse()).a.pts, y.pts); // ลำดับที่โหลดมาไม่มีผล
+});
+
+test('แต้มต่อทัวร์: ติดเงินกับ bubble ได้แต้มเต็ม คนอื่นได้ 1', () => {
+  // จบทัวร์ n คนตามอันดับ แล้วเทียบแต้มในห้องกับแต้มในหน้าอันดับ ต้องเท่ากันทุกคน
+  const play = (n, o, dealt) => {
+    const t = T(Array(n).fill(1000), o); t.s.accounts = Object.fromEntries(t.s.players.map((p, i) => [p.token, { pid: 'u' + i, name: p.name }]));
+    t.s.players.forEach((p, i) => { p.place = i + 1; }); t.s.phase = 'finished'; if (dealt) t.s.dealt = { shares: Object.fromEntries(t.s.players.slice(0, dealt).map(p => [p.id, 100])) };
+    t.score(); const doc = gameDoc(newGame('x', 0), t, { room: 'R', host: 'h', done: true, now: 5 });
+    const room = t.s.players.map(p => t.s.season.rows[p.token].pts); assert.deepEqual(t.s.players.map((p, i) => points(doc, doc.players['u' + i])), room); return room;
+  };
+  const buy = { buyIn: 100 };
+  assert.deepEqual(play(9, buy), [12, 10, 8, 6, 1, 1, 1, 1, 1]); assert.deepEqual(play(5, buy), [8, 6, 4, 1, 1]);
+  assert.deepEqual(play(9, { buyIn: 0 }), [12, 10, 8, 6, 1, 1, 1, 1, 1]); // ไม่ได้ตั้งเงินรางวัล ใช้ตารางมาตรฐาน
+  assert.deepEqual(play(6, { ...buy, payout: [100] }), [9, 7, 1, 1, 1, 1]); assert.deepEqual(play(8, { ...buy, payout: [40, 30, 20, 10] }), [11, 9, 7, 5, 4, 1, 1, 1]);
+  assert.deepEqual(play(8, { ...buy, payout: [60, 40] }, 4), [11, 9, 7, 5, 1, 1, 1, 1]); // ตกลงแบ่งเงิน 4 คน ทั้ง 4 คนถือว่าติดเงิน
+  assert.deepEqual(play(2, buy), [5, 3]);
 });
 
 test('อันดับ: รวมหลายเกม ชื่อล่าสุด เสมอกัน และคู่ปรับ', () => {

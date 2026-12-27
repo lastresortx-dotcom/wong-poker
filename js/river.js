@@ -7,50 +7,55 @@ const RANKS = '23456789TJQKA', SUITS = 'shdc';
 const text = c => RANKS[c >> 2] + SUITS[c & 3];
 
 // ไพ่สองใบทั้ง 1326 คู่ และเป็นมือแบบไหนใน 169 แบบ (เรียงเหมือน HANDS)
-const CA = [], CB = [], KIND = [];
+export const CA = [], CB = [], KIND = [];
 for (let a = 1; a < 52; a++) for (let b = 0; b < a; b++) {
   const hi = 12 - (a >> 2), lo = 12 - (b >> 2); // a ใหญ่กว่าหรือเท่ากันเสมอ
   CA.push(a); CB.push(b); KIND.push((a & 3) === (b & 3) ? hi * 13 + lo : lo * 13 + hi);
 }
-const ALL = CA.length;
+export const ALL = CA.length;
 
 // ---------- ตัวคำนวณ GTO ----------
 // ต้นไม้ของ river: คนที่ 0 พูดก่อน แต่ละจุดเลือก check / bet หรือ fold / call / raise
 // วิธี: discounted CFR ทุกคู่ไพ่พร้อมกัน เปิดไพ่เทียบด้วยการไล่ตามแต้มที่เรียงไว้ จึงเร็วพอสำหรับมือถือ
 
 const tidy = n => n >= 10 ? Math.round(n * 2) / 2 : Math.round(n * 10) / 10;
-export function betTree(pot, stack, sizes = [1 / 3, .75, 1.5]) {
+// line = มือจริงที่เล่นไปแล้ว: ยอดรวมที่แต่ละตาลงไปบน river (-1 = fold) ขนาดที่ใช้จริงจะอยู่ในต้นไม้แน่นอน และ d.real บอกว่าเลือกทางไหน
+export function betTree(pot, stack, sizes = [1 / 3, .75, 1.5], line = []) {
   const all = [];
-  const bets = () => {
+  const bets = real => {
     const out = [];
     for (const f of sizes) {
       const to = f * pot >= stack * .75 ? stack : tidy(f * pot);
       if (!out.includes(to)) out.push(to);
       if (to === stack) break;
     }
-    return out;
+    return real > 0 ? [...out.filter(to => Math.abs(to / real - 1) > .2), real].sort((a, b) => a - b) : out;
   };
   const end = (kind, c, winner) => ({ end: kind, c, winner });
   // paid = แต่ละคนลงไปแล้วที่ river, raises = bet กับ raise ไปกี่ครั้ง
-  const node = (who, paid, raises) => {
-    const d = { who, paid, acts: [], kids: [], id: all.length }, me = paid[who], other = paid[1 - who];
+  const node = (who, paid, raises, line) => {
+    const d = { who, paid, acts: [], kids: [], id: all.length }, me = paid[who], other = paid[1 - who], real = line.length ? Math.min(stack, line[0]) : null;
     all.push(d);
-    const add = (name, to, kid) => { d.acts.push({ name, to, allIn: to === stack }); d.kids.push(kid()); };
+    const add = (name, to, kid) => {
+      const hit = real != null && (name === 'fold' ? real < 0 : to === real);
+      if (hit) d.real = d.acts.length;
+      d.acts.push({ name, to, allIn: to === stack }); d.kids.push(kid(hit ? line.slice(1) : []));
+    };
     const put = to => who ? [paid[0], to] : [to, paid[1]];
     if (me === other) {
-      add('check', me, () => who ? end('show', paid) : node(1, paid, 0));
-      for (const to of bets()) add('bet', to, () => node(1 - who, put(to), 1));
+      add('check', me, l => who ? end('show', paid) : node(1, paid, 0, l));
+      for (const to of bets(real)) add('bet', to, l => node(1 - who, put(to), 1, l));
     } else {
       add('fold', me, () => end('fold', paid, 1 - who));
       add('call', other, () => end('show', put(other)));
-      if (other < stack && raises < 3) {
-        const want = other * (raises === 1 ? 3 : 2.5), to = want >= stack * .65 ? stack : tidy(want);
-        add('raise', to, () => node(1 - who, put(to), raises + 1));
+      if (other < stack && (raises < 3 || real > other)) {
+        const want = other * (raises === 1 ? 3 : 2.5), to = want >= stack * .65 ? stack : tidy(want), up = real > other ? [...(Math.abs(to / real - 1) > .2 ? [to] : []), real].sort((a, b) => a - b) : [to];
+        for (const x of up) add('raise', x, l => node(1 - who, put(x), raises + 1, l));
       }
     }
     return d;
   };
-  return { root: node(0, [0, 0], 0), all };
+  return { root: node(0, [0, 0], 0, line), all };
 }
 
 // ให้ทุกทางมีคนเผลอเลือกบ้างนิดเดียว ไม่งั้นคำตอบหลังทางที่ไม่มีใครเลือกจะไม่ถูกฝึก และบอก EV ของทางนั้นผิด
@@ -58,7 +63,7 @@ const SLIP = .002;
 
 // hands = [{ a, b, w }] ของแต่ละคน ไพ่เป็นเลข 0-51
 export class River {
-  constructor({ board, pot, stack, hands, sizes }) {
+  constructor({ board, pot, stack, hands, sizes, line }) {
     this.pot = pot; this.t = 0;
     this.p = hands.map(list => {
       const l = list.map(x => ({ ...x, s: fastScore([x.a, x.b, ...board]) })).sort((x, y) => x.s - y.s), n = l.length;
@@ -69,7 +74,7 @@ export class River {
       for (let j = 0; j < O.n; j++) at.set(O.a[j] * 52 + O.b[j], j);
       P.same = Int32Array.from({ length: P.n }, (_, i) => at.get(P.a[i] * 52 + P.b[i]) ?? -1);
     }
-    Object.assign(this, betTree(pot, stack, sizes));
+    Object.assign(this, betTree(pot, stack, sizes, line));
     const N = Math.max(this.p[0].n, this.p[1].n), prep = d => {
       d.v = new Float64Array(N);
       if (d.end) return;
@@ -227,14 +232,14 @@ const CALL = {
     btn: ['88-22 ATs-A2s KTs-K2s QTs-Q2s J4s+ T5s+ 95s+ 85s+ 74s+ 63s+ 53s+ 43s ATo-A2o KTo-K6o QJo-Q8o J8o+ T8o+ 97o+ 87o 76o', '99 AJs KJs QJs AJo KJo J3s-J2s T4s-T3s 94s 84s 73s 62s 52s K5o-K2o Q7o-Q5o J7o T7o 86o 65o'],
   },
 };
-const BBCALL = Object.fromEntries(Object.entries(CALL).map(([g, t]) => [g, Object.fromEntries(Object.entries(t).map(([k, [a, b]]) => [k, [range(a), range(b)]]))]));
+export const BBCALL = Object.fromEntries(Object.entries(CALL).map(([g, t]) => [g, Object.fromEntries(Object.entries(t).map(([k, [a, b]]) => [k, [range(a), range(b)]]))]));
 const FROM = [8, 7, 5, 4, 3, 3, 2, 2, 2]; // จำนวนคนข้างหลังของคนเปิด ตำแหน่งท้ายเจอบ่อยกว่า
 const GAME = { cash: { stack: 100, open: 2.5, dead: .5 }, tour: { stack: 40, open: 2.2, dead: 1.5 } }; // dead = small blind กับ ante
 
 // กว่าจะถึง river แต่ละคนทิ้งมือไปบ้างแล้ว: ให้ทุกมือที่ถือได้เล่นอย่างที่คนเล่นเป็นจะเล่น แล้วเหลือไว้ตามสัดส่วน
 // q = มือนี้แข็งแค่ไหนเทียบกับมืออื่นของตัวเอง (0-1), hit = โอกาสที่ไพ่ใบหลังทำให้กลายเป็นมือใหญ่
 const rise = (x, at, soft) => 1 / (1 + Math.exp((at - x) / soft));
-const PLAY = {
+export const PLAY = {
   small: (q, hit) => Math.min(.9, .45 + .42 * rise(q, .7, .04) + (q < .6 ? .6 * hit : 0)),
   big: (q, hit) => Math.min(.86, .14 + .72 * rise(q, .66, .06) + (q < .6 ? 2.4 * hit : 0)),
   callSmall: (q, hit) => Math.max(rise(q, .36, .04), rise(hit, .14, .02)) * (1 - .4 * rise(q, .93, .015)),
@@ -245,7 +250,7 @@ export const LINES = {
   one: { flop: 'open', turn: null }, two: { flop: 'open', turn: 'open' }, probe: { flop: null, turn: 'bb' }, none: { flop: null, turn: null },
 };
 
-function* narrow(w, board, act, rand) {
+export function* narrow(w, board, act, rand) {
   // ไพ่ใบหลังสุ่มมาบางส่วนพอ แค่ใช้จัดลำดับมือ
   const need = 5 - board.length, live = [], used = new Set(board);
   for (let i = 0; i < ALL; i++) if ((w[0][i] || w[1][i]) && !used.has(CA[i]) && !used.has(CB[i])) live.push(i); else w[0][i] = w[1][i] = 0;
@@ -278,7 +283,7 @@ function* narrow(w, board, act, rand) {
     for (const i of l) { const x = w[me][i]; w[me][i] = x * f((low + x / 2) / all, hit[me][i] / (seen[i] || 1)); low += x; }
   }
 }
-const not = f => (q, hit) => 1 - f(q, hit);
+export const not = f => (q, hit) => 1 - f(q, hit);
 
 export const RIVER = { game: 'tour', kind: 'both' };
 export const ROUNDS = 350, CHECK = 200; // จดคำตอบไว้ที่รอบ CHECK แล้วคิดต่อ มือที่คำตอบยังขยับไม่เอามาถาม

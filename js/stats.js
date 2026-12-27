@@ -1,6 +1,7 @@
 // สถิติผู้เล่น คิดจากมือที่จบแล้วบนเครื่องเจ้าห้อง ไม่ยุ่งกับหน้าจอหรือเน็ตเวิร์ก
 // ยอดที่เป็น BB เก็บเป็น BB x 100 (จำนวนเต็ม) และไม่เก็บไพ่ที่ไม่ได้เปิดให้เห็นบนโต๊ะ
-import { payoutFor } from './engine.js';
+import { payoutFor, fullPts } from './engine.js';
+import { splitHands } from './hands.js';
 
 const RANKS = '23456789TJQKA', SUITS = 'shdc';
 const toInt = c => RANKS.indexOf(c[0]) * 4 + SUITS.indexOf(c[1]);
@@ -219,7 +220,7 @@ function luckOf(cards) {
 }
 
 // t = Table, accounts = { token: { pid, name } }
-// ended = เลิกเล่นแล้ว จึงแนบดวงไพ่ได้ ระหว่างเล่นห้ามแนบ เพราะเทียบเลขก่อนกับหลังแล้วเดาไพ่ที่หมอบได้
+// ended = เลิกเล่นแล้ว จึงแนบดวงไพ่กับมือของแต่ละคนได้ ระหว่างเล่นห้ามแนบ เพราะเทียบเลขก่อนกับหลังแล้วเดาไพ่ที่หมอบได้ และห้ามใช้ตัววิเคราะห์ช่วยเล่น
 export function gameDoc(g, t, { room, host, done, ended = done, now, accounts = t.s.accounts }) {
   const s = t.s, c = s.cfg, tour = c.mode === 'tournament', over = tour && s.phase === 'finished', m = tour && t.money();
   const players = {};
@@ -229,7 +230,7 @@ export function gameDoc(g, t, { room, host, done, ended = done, now, accounts = 
     const x = { ...blank(), ...g.players[a.pid], name: a.name };
     if (over) {
       const n = s.players.length, places = Math.min(n, payoutFor(c, n).length);
-      Object.assign(x, { place: p.place, buys: p.buys, addon: !!p.addon, kos: p.kos, pts: n - p.place + 1 + Math.max(0, 4 - p.place) });
+      Object.assign(x, { place: p.place, buys: p.buys, addon: !!p.addon, kos: p.kos, pts: fullPts(n, p.place) }); // แต้มเต็ม คนที่ไม่ติดเงินและไม่ใช่ bubble ถูกปรับเป็น 1 ตอนรวมใน rank.js
       if (m) {
         const prize = t.prizeOf(p), won = c.bountyMode === 'off' ? 0 : p.won, paid = (1 + p.buys) * c.buyIn + (p.addon ? c.addonCost : 0);
         const dealt = !!s.dealt && p.id in s.dealt.shares;
@@ -240,10 +241,12 @@ export function gameDoc(g, t, { room, host, done, ended = done, now, accounts = 
   }
   // คนที่เล่นไปแล้วแต่ไม่ได้อยู่ในรายชื่อโต๊ะแล้ว ยังเก็บสถิติไว้
   for (const pid in g.players) players[pid] ??= { ...g.players[pid], name: Object.values(accounts).find(a => a.pid === pid)?.name || '' };
+  const extra = { mode: c.mode, ...(m && { paid: Math.min(s.players.length, payoutFor(c, s.players.length).length), ko: c.bountyMode !== 'off' }) }, hands = ended ? splitHands(g.log) : {};
   return {
     id: g.id, v: 1, room, host, mode: c.mode, at: g.at, end: now, done, hands: g.hands, rake: g.rake || 0, bb: c.bb,
     entries: s.players.length, guests: s.players.filter(p => !accounts[p.token]).length, prizes: !!m,
     ...(m && { buyIn: c.buyIn, pool: m.pool, fee: m.fee, bounty: c.bountyMode, dealt: s.dealt?.method || '' }),
     pids: Object.keys(players), players, top: g.top, ...(ended && luckOf(g.cards)),
+    ...(Object.keys(hands).length && { own: Object.fromEntries(Object.entries(hands).map(([pid, x]) => [pid, { ...extra, ...x }])) }), // แยกส่งให้เจ้าตัว ไม่อยู่ในใบผลเกม
   };
 }

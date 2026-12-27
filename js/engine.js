@@ -162,6 +162,11 @@ export function cleanPay(t) {
 }
 export const payoutFor = (c, n) => c.payout.length ? c.payout : (c.payTable.filter(r => n >= r[0]).at(-1) || c.payTable[0])[1];
 
+// แต้มต่อทัวร์: คนติดเงินกับ bubble ได้เท่าจำนวนคนที่จบอันดับไม่ดีกว่าเรา (นับตัวเอง) ที่ 1 บวก 3, ที่ 2 บวก 2, ที่ 3 บวก 1 คนอื่นได้ 1
+export const fullPts = (n, place) => n - place + 1 + Math.max(0, 4 - place);
+const NO_MONEY = { payout: [], payTable: PAY_TABLE };
+export const inPoints = (c, n, place) => place <= payoutFor(c || NO_MONEY, n).length + 1; // c = null: ห้องที่ไม่ได้ตั้งเงินรางวัล ใช้ตารางมาตรฐาน
+
 // เงินรางวัลของอันดับ 1, 2, 3, … คนตกรอบก่อนติดรางวัลได้ค่าเข้าคืนจากกอง (ถ้าเปิดไว้)
 export function prizeList(c, players, pool) {
   const pct = payoutFor(c, players).slice(0, Math.max(1, players)), all = sum(pct, x => x);
@@ -688,7 +693,6 @@ export class Table {
 
   // ---------- คะแนนสะสมข้ามทัวร์ในห้องเดียวกัน ----------
 
-  // ได้แต้มเท่าจำนวนคนที่จบอันดับไม่ดีกว่าเรา (นับตัวเอง) ที่ 1 บวก 3, ที่ 2 บวก 2, ที่ 3 บวก 1
   score() {
     const s = this.s, n = s.players.length, m = this.money(), c = s.cfg;
     s.season.no++;
@@ -696,7 +700,7 @@ export class Table {
       const r = s.season.rows[p.token] ??= { played: 0, wins: 0, pts: 0, kos: 0, net: 0 };
       r.name = p.name; r.played++; r.kos += p.kos;
       r.wins += p.place === 1 ? 1 : 0;
-      r.pts += n - p.place + 1 + Math.max(0, 4 - p.place);
+      r.pts += (m && s.dealt && p.id in s.dealt.shares) || inPoints(m && c, n, p.place) ? fullPts(n, p.place) : 1;
       if (m) r.net += this.prizeOf(p) + (c.bountyMode === 'off' ? 0 : p.won) - (1 + p.buys) * c.buyIn - (p.addon ? c.addonCost : 0);
     }
   }
@@ -1039,7 +1043,7 @@ export class Table {
   }
 
   // จดไว้ดูย้อนหลัง
-  note(p, n = p.bet) { if (this.s.acts.length < 150) this.s.acts.push([STREETS.indexOf(this.s.street), p.id, p.last, n]); }
+  note(p, n = p.bet, auto = false) { if (this.s.acts.length < 150) this.s.acts.push([STREETS.indexOf(this.s.street), p.id, p.last, n, ...(auto ? [1] : [])]); } // auto = หมดเวลา ระบบเล่นให้
 
   put(p, amt) {
     const a = Math.min(amt, p.stack);
@@ -1091,9 +1095,9 @@ export class Table {
     s.nextAt = now + (runout ? RUNOUT_MS : 700);
   }
 
-  act(id, type, amt, now) {
+  act(id, type, amt, now, auto = false) {
     const s = this.s, p = this.byId(id);
-    if (this.at(p) !== this) return this.at(p).act(id, type, amt, now);
+    if (this.at(p) !== this) return this.at(p).act(id, type, amt, now, auto);
     if (!p || s.turn !== id || s.pausedAt != null) return false;
     const o = this.options(p);
     if (type === 'fold') { p.folded = true; p.last = 'Fold'; }
@@ -1110,7 +1114,7 @@ export class Table {
       p.last = p.allIn ? 'All-in' : opening ? 'Bet' : 'Raise';
     } else return false;
     p.acted = true; p.timeouts = 0;
-    this.note(p, ['Fold', 'Check'].includes(p.last) ? 0 : p.bet);
+    this.note(p, ['Fold', 'Check'].includes(p.last) ? 0 : p.bet, auto);
     this.advance(now, p.seat);
     return true;
   }
@@ -1144,7 +1148,7 @@ export class Table {
         s.bankOn = true; s.turnMs = p.bank; s.deadline = now + p.bank;
         return true;
       }
-      this.act(p.id, this.options(p).toCall ? 'fold' : 'check', 0, now);
+      this.act(p.id, this.options(p).toCall ? 'fold' : 'check', 0, now, true);
       p.timeouts = n;
       if (n >= 2 || !p.conn) p.sitOut = true;
       return true;
@@ -1265,6 +1269,8 @@ export class Table {
       })),
     });
     if (s.history.length > HISTORY * this.tables.length) s.history.shift();
+    // ส่วนที่ตัววิเคราะห์มือต้องใช้: ตำแหน่ง ชิปตอนเริ่มมือ และทัวร์เหลือกี่คน
+    const more = { sb: s.sb, ante: s.ante, pos: positions(this.here(), s.btn), stacks: Object.fromEntries(this.here().filter(p => p.inHand).map(p => [p.id, p.startStack])), left: this.main.s.players.filter(p => p.inHand || p.stack > 0).length };
     s.ante = 0;
     for (const p of this.here()) { p.bet = 0; p.total = 0; p.allIn = p.allIn && p.stack === 0; }
 
@@ -1290,7 +1296,7 @@ export class Table {
       this.rank();
       for (const p of out) this.tell(this.canReenter(p) ? line`${p.name} ชิปหมด ยังซื้อใหม่ได้` : line`${p.name} ตกรอบ อันดับ ${p.place}`);
     }
-    this.main.onHand?.({ ...s.history.at(-1), pots, wins, showdown, runAt: s.runAt, out: s.result.out, full: this.runout() });
+    this.main.onHand?.({ ...s.history.at(-1), ...more, pots, wins, showdown, runAt: s.runAt, out: s.result.out, full: this.runout() });
     s.street = 'end'; s.turn = null; s.deadline = null;
     s.nextAt = now + (showdown ? 7000 : 3500) + (runs.length > 1 ? 3000 : 0) + (bounty ? 2500 : 0) + (!showdown && this.here().some(p => p.inHand && this.picked(p).some(Boolean)) ? 1500 : 0);
   }
@@ -1359,7 +1365,7 @@ export class Table {
       // tb = โต๊ะที่กำลังดู, mine = โต๊ะที่นั่งอยู่, hold = จบมือแล้วแต่ต้องรออีกโต๊ะ, loose = ante ที่ไม่ได้อยู่กับใคร
       ...(two && { tb: this.no, mine: me ? me.tb : null, tables: this.tables.map(x => x.living().length), hold: s.phase === 'playing' && this.idle && s.calm == null && s.breakEnds == null, bubble: !!s.round }),
       calm: left(s.calm), soon: s.phase === 'playing' && this.crowded, loose: sum(this.tables, x => x.s.ante),
-      stats: s.statsOn == null ? null : { on: s.statsOn, n: s.players.filter(p => p.seat != null && s.accounts[p.token]).length, mine: !!s.accounts[token] },
+      stats: s.statsOn == null ? null : { on: s.statsOn, n: s.players.filter(p => p.seat != null && s.accounts[p.token]).length, mine: !!s.accounts[token], ...(s.phase === 'finished' && s.rec && { id: s.rec.id }) },
       pot: sum(this.here(), p => p.total) + s.ante, pots: this.pots(p => p.total - p.bet).map(p => p.amount),
       bomb: s.bomb, board2: s.board2, vote: s.vote && { yes: s.vote, left: left(s.nextAt) }, bankOn: s.bankOn, newRules: s.newRules,
       bombNext: s.bombNext, bombIn: !this.cash ? null : s.bombNext ? 1 : s.cfg.bombEvery ? s.cfg.bombEvery - s.handNo % s.cfg.bombEvery : null,
