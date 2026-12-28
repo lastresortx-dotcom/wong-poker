@@ -3,9 +3,11 @@ import * as cloud from './cloud.js';
 import { readHands } from './hands.js';
 import { replay, review } from './coach.js';
 import { jamTable } from './train.js';
+import { FEW, readStyle, sumStyle, usualOf } from './style.js';
 import { locale, tr } from './lang.js';
 
 const DAYS = 90; // เลือกดูเกมย้อนหลังได้กี่วัน
+const TOP = 3; // โชว์มือที่พลาดหนักสุดกี่มือ
 const STREET = ['Preflop', 'Flop', 'Turn', 'River'];
 const num = n => n.toLocaleString('en-US'), one = n => num(Math.round(n * 10) / 10), pct = x => Math.round(x * 100);
 const GRADE = { miss: () => tr`พลาด`, soft: () => tr`พอได้`, good: () => tr`เล่นดี`, right: () => tr`ถูกแล้ว`, edge: () => tr`ก้ำกึ่ง` };
@@ -18,6 +20,13 @@ export function kindOf(s, a) {
   if (s.best === 'fold') return a.kind === 'raise' ? 'wild' : 'loose';
   return a.kind === 'raise' ? 'wild' : 'passive';
 }
+
+// สไตล์ของทั้งเกมเป็นประโยค (รหัสจาก readStyle)
+const STYLE = {
+  few: () => tr`เกมนี้ไม่ถึง ${FEW} มือ ยังน้อยไปที่จะบอกสไตล์`, fine: () => tr`ลงเงินเล่นและ raise อยู่ในช่วงทั่วไป`,
+  loose: () => tr`ลงเงินเล่นบ่อยกว่าทั่วไป ลองทิ้งมืออ่อนเพิ่ม โดยเฉพาะตอนนั่งต้นๆ`, tight: () => tr`ลงเงินเล่นน้อยกว่าทั่วไป ตอนนั่งท้ายๆ เปิดได้กว้างกว่านี้`,
+  wild: () => tr`raise ก่อน flop บ่อยกว่าทั่วไป คนที่จับทางได้จะสู้กลับบ่อยขึ้น`, passive: () => tr`ส่วนใหญ่ call มากกว่า raise มือที่ดีพอจะเล่น มักควร raise`,
+};
 
 // เหตุผลเป็นประโยค: a = สิ่งที่เราทำ, s = ผลตัดสินของตานั้น
 export function why(s, a) {
@@ -111,7 +120,13 @@ export function coachUI({ h, tiny, openDialog, share, onSignedOut }) {
   }
 
   const badge = k => h('i', { class: 'grade is-' + (k || 'none') }, k ? GRADE[k]() : '–');
-  function handCard(x, open) {
+  // จุดที่หนักสุดของมือนั้นในบรรทัดเดียว
+  const heavy = s => s.k === 'miss' ? 100 + (s.lost ?? 1) * 10 : s.k === 'soft' ? 1 + (s.lost ?? .1) : 0;
+  function worst(x) {
+    const s = [...x.spots].sort((a, b) => heavy(b) - heavy(a))[0], a = x.line.find(y => y.at === s.at);
+    return h('span', { class: 'worst' }, h('b', {}, STREET[a.street]), ' ', KINDS[kindOf(s, a)](), s.lost > .05 && ' · ' + tr`เสียราว ${one(s.lost)} BB`);
+  }
+  function handCard(x, open, brief) {
     const { h: g, line, spots } = x, me = g.seats[g.me], bb = n => one(n / g.bb), at = i => g.seats[i], board = [[], g.board.slice(0, 3), g.board.slice(3, 4), g.board.slice(4, 5)];
     const act = a => { const to = a.kind === 'fold' || a.kind === 'check' ? '' : ' ' + bb(a.to), name = { fold: 'fold', check: 'check', call: 'call', raise: a.top ? 'raise' : 'bet' }[a.kind]; return name + to + (a.allIn ? ' (all-in)' : ''); };
     const streets = STREET.map((name, k) => {
@@ -131,28 +146,48 @@ export function coachUI({ h, tiny, openDialog, share, onSignedOut }) {
       return h('section', {}, h('h4', {}, name, ' ', board[k].map(tiny), acts.length > 0 && h('small', {}, tr`Pot ${bb(acts[0].pot)} BB`)), parts);
     });
     const shown = g.seats.filter((s, i) => i !== g.me && s.cards), fine = ['good', 'right'].includes(x.k) && me.net < -5 * g.bb;
-    return h('details', { class: 'past coached', open }, h('summary', {}, badge(x.k), h('span', { class: 'pair' }, me.cards.map(tiny)), h('small', {}, me.pos, ' #' + g.no), signed(me.net, g.bb)),
+    return h('details', { class: 'past coached', open }, h('summary', {}, badge(x.k), h('span', { class: 'pair' }, me.cards.map(tiny)), h('small', {}, me.pos, ' #' + g.no), signed(me.net, g.bb), brief && worst(x)),
       fine && h('p', { class: 'cheer' }, tr`ตัดสินใจถูกแล้ว แค่ไพ่ไม่เข้าข้าง`),
       !x.k && none(tr`มือนี้ยังตัดสินให้ไม่ได้`),
       streets, shown.length > 0 && h('p', { class: 'others' }, tr`ไพ่ที่เปิด: `, shown.map(s => h('span', { class: 'shown' }, s.name + ' ', s.cards.map(c => c ? tiny(c) : h('span', { class: 'tiny hid' }, '?')), ' '))),
       h('button', { class: 'btn small', onclick: () => share(g) }, tr`แชร์มือนี้`));
   }
 
-  function result(list, box) {
+  // ของตัวเองเท่านั้น: เกมนี้เทียบกับ 90 วันของเรา และช่วงทั่วไปตามจำนวนคนบนโต๊ะ
+  function styleBox(id, list, games) {
+    const now = games.find(g => g.id === id) || sumStyle([]), all = sumStyle(games), usual = usualOf(list.map(x => x.h));
+    const part = (a, b) => b ? pct(a / b) + '%' : '–', range = ([a, b]) => `${pct(a)}–${pct(b)}%`;
+    const row = (name, hint, f, u) => h('tr', {}, h('td', {}, name, h('small', {}, hint)), h('td', {}, h('b', {}, f(now))), h('td', {}, f(all)), h('td', {}, u ? range(u) : '–'));
+    return h('section', { class: 'mystyle' }, h('table', { class: 'rank' }, h('thead', {}, h('tr', {}, ['', tr`เกมนี้`, tr`${DAYS} วัน`, tr`ทั่วไป`].map(x => h('th', {}, x)))), h('tbody', {},
+        row('VPIP', tr`ลงเงินเล่นเองก่อน flop`, x => part(x.v, x.h), usual?.v), row('PFR', tr`raise ก่อน flop`, x => part(x.r, x.h), usual?.r), row(tr`ชนะตอนเปิดไพ่`, tr`จากมือที่เล่นจนเปิดไพ่`, x => part(x.sw, x.s)))),
+      h('p', {}, readStyle(now, usual).map(k => STYLE[k]()).join(' · ')), none(tr`${DAYS} วันล่าสุดรวม ${num(all.h)} มือ ช่วงทั่วไปคิดตามจำนวนคนบนโต๊ะ ทัวร์ช่วงชิปน้อยต่างจากนี้ได้`));
+  }
+
+  function result(id, list, box, games) {
     const spots = list.flatMap(x => x.spots.filter(s => s.k).map(s => [s, x.line.find(a => a.at === s.at)])), n = k => spots.filter(([s]) => s.k === k).length;
     const bad = spots.filter(([s]) => ['miss', 'soft'].includes(s.k)), by = {}, lost = list.reduce((t, x) => t + x.lost, 0);
     for (const [s, a] of bad) { const k = kindOf(s, a); by[k] = (by[k] || 0) + 1; }
     const [often, times] = Object.entries(by).sort((a, b) => b[1] - a[1])[0] || [];
-    const weigh = x => x.spots.reduce((t, s) => t + (s.k === 'miss' ? 100 + (s.lost ?? 1) * 10 : s.k === 'soft' ? 1 + (s.lost ?? .1) : 0), 0);
+    const weigh = x => x.spots.reduce((t, s) => t + heavy(s), 0);
     const tabs = { fix: list.filter(x => ['miss', 'soft'].includes(x.k)).sort((a, b) => weigh(b) - weigh(a)), good: list.filter(x => x.spots.some(s => s.k === 'good')).sort((a, b) => Math.abs(b.h.seats[b.h.me].net) / b.h.bb - Math.abs(a.h.seats[a.h.me].net) / a.h.bb), all: [...list].reverse() };
-    const body = h('div', { 'aria-live': 'polite' }), draw = t => body.replaceChildren(...(tabs[t].length ? tabs[t].map((x, i) => handCard(x, i === 0 && t !== 'all')) : [none(t === 'fix' ? tr`ไม่เจอจุดที่พลาดชัด เล่นได้ดีมาก` : t === 'good' ? tr`เกมนี้ยังไม่มีจังหวะตัดสินใจยากให้ชม` : tr`ยังไม่มีมือที่เล่นจบ`)]));
+    const missed = tabs.fix.filter(x => x.k === 'miss'), first = (missed.length ? missed : tabs.fix).slice(0, TOP), others = tabs.fix.filter(x => !first.includes(x));
+    // แท็บควรดู: มือที่พลาดหนักสุดก่อน ที่เหลือกดดูเพิ่ม
+    const fix = () => [h('h3', {}, missed.length ? tr`${first.length} มือที่พลาดสุด` : tr`มือที่เล่นได้ดีกว่านี้`), ...first.map(x => handCard(x, false, true)),
+      ...(others.length ? [h('button', { class: 'btn wide', onclick: e => e.target.replaceWith(...others.map(x => handCard(x, false, true))) }, tr`ดูมือที่ควรดูอีก ${num(others.length)} มือ`)] : [])];
+    const style = async () => {
+      body.replaceChildren(none(tr`กำลังโหลด…`));
+      let out;
+      try { out = styleBox(id, list, await games()); } catch (e) { if (!e.code) console.error(e); out = h('p', { class: 'error' }, e.code ? e.message : tr`เปิดไม่ได้ ลองใหม่อีกครั้ง`); }
+      if (tab === 'style') body.replaceChildren(out);
+    };
+    const body = h('div', { 'aria-live': 'polite' }), draw = t => t === 'style' ? style() : body.replaceChildren(...(tabs[t].length ? t === 'fix' ? fix() : tabs[t].map((x, i) => handCard(x, i === 0 && t !== 'all')) : [none(t === 'fix' ? tr`ไม่เจอจุดที่พลาดชัด เล่นได้ดีมาก` : t === 'good' ? tr`เกมนี้ยังไม่มีจังหวะตัดสินใจยากให้ชม` : tr`ยังไม่มีมือที่เล่นจบ`)]));
     let tab = tabs.fix.length ? 'fix' : tabs.good.length ? 'good' : 'all';
     draw(tab);
     box.replaceChildren(
       h('div', { class: 'tally' }, ['good', 'right', 'edge', 'soft', 'miss'].map(k => h('div', {}, h('b', {}, num(n(k))), badge(k)))),
       h('p', {}, tr`จาก ${num(list.length)} มือ ตัดสินได้ ${num(spots.length)} ครั้งที่ต้องเลือก`, lost >= .1 && [' · ', tr`จุดที่คำนวณได้เสียรวมราว ${one(lost)} BB`]),
       times > 1 ? h('p', { class: 'leak' }, tr`พลาดบ่อยสุด: `, h('b', {}, KINDS[often]()), ' ', tr`${num(times)} ครั้ง`) : '',
-      h('fieldset', { class: 'seg' }, h('legend', { class: 'sr' }, tr`แบบ`), [['fix', tr`ควรดู ${num(tabs.fix.length)}`], ['good', tr`เล่นดี ${num(tabs.good.length)}`], ['all', tr`ทุกมือ`]].map(([id, text]) => h('label', {}, h('input', { type: 'radio', name: 'coach-tab', checked: id === tab, onchange: () => draw(tab = id) }), h('span', {}, text)))),
+      h('fieldset', { class: 'seg four' }, h('legend', { class: 'sr' }, tr`แบบ`), [['fix', tr`ควรดู ${num(tabs.fix.length)}`], ['good', tr`เล่นดี ${num(tabs.good.length)}`], ['all', tr`ทุกมือ`], ['style', tr`สถิติ`]].map(([id, text]) => h('label', {}, h('input', { type: 'radio', name: 'coach-tab', checked: id === tab, onchange: () => draw(tab = id) }), h('span', {}, text)))),
       body, none(tr`ตัดสินจากสิ่งที่คุณรู้ตอนนั้น ไม่ใช่ผลแพ้ชนะ ไพ่ของคู่แข่งเป็นการประมาณ turn ตัวต่อตัวคำนวณแบบย่อ (คิดไพ่ river ทุกใบ แต่ให้ bet ที่ river ได้ขนาดเดียว) ส่วน flop และมือที่มีหลายคน บอกแค่จุดที่พลาดชัด`));
   }
 
@@ -166,6 +201,8 @@ export function coachUI({ h, tiny, openDialog, share, onSignedOut }) {
       if (!alive()) return;
       if (!games.length) return box.replaceChildren(h('p', {}, tr`ยังไม่มีมือให้ดู`), none(tr`เล่น Online แล้วเข้าสู่ระบบไว้ มือของคุณจะมาอยู่ที่นี่หลังจบทัวร์หรือปิดห้อง`));
       let turn = 0;
+      let got = null;
+      const styles = () => got ??= cloud.myStyle(Date.now() - DAYS * 864e5).catch(e => { got = null; throw e; }); // โหลดเมื่อเปิดแท็บสถิติ
       const open = async g => {
         const now = ++turn, on = () => alive() && now === turn;
         box.replaceChildren(none(tr`กำลังโหลด…`));
@@ -175,7 +212,7 @@ export function coachUI({ h, tiny, openDialog, share, onSignedOut }) {
           const hands = doc ? readHands(doc.list) : [], say = none(tr`กำลังวิเคราะห์…`), bar = h('i', {});
           if (doc) box.replaceChildren(say, h('div', { class: 'bar' }, bar));
           const list = await analyse(g.id, hands, { mode: doc?.mode, paid: doc?.paid, ko: doc?.ko }, on, i => { bar.style.width = (i + 1) / hands.length * 100 + '%'; say.textContent = tr`กำลังวิเคราะห์ ${num(i + 1)}/${num(hands.length)} มือ`; });
-          if (list && on()) result(list, box);
+          if (list && on()) result(g.id, list, box, styles);
         } catch (e) { if (on()) failed(e, () => open(g)); }
       };
       const first = games.find(g => g.id === id) || games[0];

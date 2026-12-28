@@ -372,6 +372,10 @@ export function flush() {
 // เกมที่มีมือเก็บไว้ ใหม่สุดก่อน ไม่โหลดตัวมือ กฎของฐานข้อมูลให้อ่านได้แค่เจ้าตัว
 export const myGames = from => query({ from: [{ collectionId: 'hands' }], select: { fields: ['at', 'mode', 'n', 'net'].map(fieldPath => ({ fieldPath })) },
   where: { fieldFilter: { field: { fieldPath: 'at' }, op: 'GREATER_THAN_OR_EQUAL', value: pack(from) } }, orderBy: [{ field: { fieldPath: 'at' }, direction: 'DESCENDING' }], limit: 200 }, '/players/' + me.pid);
+// ตัวเลขของเราจากใบผลของทุกเกมที่เริ่มตั้งแต่ from ขอมาแค่ช่องของตัวเอง
+export const myStyle = async from => (await query({ from: [{ collectionId: 'games' }], select: { fields: ['h', 'v', 'r', 's', 'sw'].map(k => ({ fieldPath: `players.\`${me.pid}\`.${k}` })) },
+  where: { fieldFilter: { field: { fieldPath: 'at' }, op: 'GREATER_THAN_OR_EQUAL', value: pack(from) } }, orderBy: [{ field: { fieldPath: 'at' }, direction: 'DESCENDING' }], limit: 500 }))
+  .map(g => ({ id: g.id, ...g.players?.[me.pid] })).filter(x => x.h);
 export const myHands = async id => get(`players/${me.pid}/hands/${id}`, await token());
 
 export const recentGames = n => query({ from: [{ collectionId: 'games' }], orderBy: [{ field: { fieldPath: 'at' }, direction: 'DESCENDING' }], limit: n });

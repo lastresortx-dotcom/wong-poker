@@ -213,7 +213,8 @@ function facingOpen(c, a, last, far, eff, small) {
   const lone = best === 'call' && (eff < 25 || base.open); // ชิปน้อยหรือเขาเปิดใหญ่ มือที่แค่ตามได้ จะทิ้งก็ไม่ผิด
   if (a.kind === 'fold') return { ...base, k: best === 'fold' ? openList(c, 5)[c.hand] === 'play' ? 'good' : 'right' : best === 'any' || lone ? 'edge' : best === 'raise' || strong ? 'miss' : 'soft' };
   if (best === 'fold') { // มือที่เล่นได้ถ้าเขาเปิดจากตำแหน่งท้ายกว่านี้ = หลุดไปนิดเดียว
-    const next = base.open ? spot : wider(spot), z = base.open ? 2.3 : size, near = (next ? (defend(c.game, seat, next, z) || defend(c.game, 'btn', next, z))[c.hand] !== 'fold' : WIDE.has(c.hand)) || seat === 'bb' && WIDE.has(c.hand);
+    const next = base.open ? spot : wider(spot), z = base.open ? 2.3 : size, chart = next && (defend(c.game, seat, next, z) || defend(c.game, 'btn', next, z)); // BTN เจอ CO เปิด: ไม่มีตารางที่คนเปิดนั่งท้ายกว่านั้น
+    const near = (chart ? chart[c.hand] !== 'fold' : WIDE.has(c.hand)) || seat === 'bb' && WIDE.has(c.hand);
     const light = far === 1 || a.kind === 'call' && WIDE.has(c.hand) && HANDS[c.hand][2] === 's'; // คนเปิดเหลือเราคนเดียวเปิดกว้างมาก และ call ด้วยไพ่ดอกเดียวกันเรียงกันเสียไม่มาก
     return { ...base, k: near || light ? 'soft' : 'miss', near: near || light };
   }

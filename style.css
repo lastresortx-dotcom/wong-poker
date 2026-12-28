@@ -533,6 +533,13 @@ button.env.sel { opacity: 1; outline: 3px solid #ffd34d; outline-offset: 2px; }
 .coached summary { display: grid; grid-template-columns: 62px auto minmax(0, 1fr) auto; align-items: center; gap: 8px; }
 @media (max-width: 374px) { .coach .tally .grade { font-size: .72rem; padding: 1px 5px; } .coached summary { gap: 6px; } }
 .coached .pair { white-space: nowrap; }
+.coached .worst { grid-column: 1 / -1; font-size: .92rem; font-weight: 400; line-height: 1.45; }
+.coach h3 { margin: 0; }
+.mystyle { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.mystyle .rank th { white-space: normal; overflow-wrap: normal; vertical-align: bottom; }
+.mystyle .rank th:nth-child(2), .mystyle .rank td:nth-child(2) { width: auto; min-width: 0; overflow-wrap: normal; text-align: right; }
+.mystyle .rank td { white-space: nowrap; } .mystyle .rank td:first-child { width: 99%; white-space: normal; }
+@media (max-width: 374px) { .coach .seg.four { grid-auto-flow: row; grid-template-columns: 1fr 1fr; } }
 .coached summary .grade { text-align: center; padding: 1px 2px; }
 .coached h4 { margin: 10px 0 4px; font-size: .92rem; }
 .coached h4 small { font-weight: 400; }
