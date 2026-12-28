@@ -377,6 +377,7 @@ export const myStyle = async from => (await query({ from: [{ collectionId: 'game
   where: { fieldFilter: { field: { fieldPath: 'at' }, op: 'GREATER_THAN_OR_EQUAL', value: pack(from) } }, orderBy: [{ field: { fieldPath: 'at' }, direction: 'DESCENDING' }], limit: 500 }))
   .map(g => ({ id: g.id, ...g.players?.[me.pid] })).filter(x => x.h);
 export const myHands = async id => get(`players/${me.pid}/hands/${id}`, await token());
+export const gameSheet = async id => get(`games/${id}`, await token()); // ใบผลของเกมเดียว
 
 // ยอดธีมโต๊ะของเกมที่เริ่มตั้งแต่ from ไม่โหลดส่วนอื่นของใบผล
 export const themeUse = from => query({ from: [{ collectionId: 'games' }], select: { fields: [{ fieldPath: 'themes' }] },
