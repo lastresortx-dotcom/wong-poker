@@ -1,7 +1,7 @@
 import './env.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { LINK } from '../js/net.js';
+import { LINK, EMOJI, CHEERS } from '../js/net.js';
 import { room, until } from './line.mjs';
 
 // ย่อเวลาให้ทดสอบเสร็จเร็ว สัดส่วนเดียวกับของจริง
@@ -91,3 +91,67 @@ test('สองโต๊ะผ่านสาย: กดดูอีกโต๊
   friendActs(r, r.seen.v.opts.toCall ? 'call' : 'check');
   assert.ok(await until(() => own().s.turnNo !== no, 3000) < Infinity, 'คำสั่งไม่ถึงโต๊ะ'); assert.equal(other().s.turnNo, far);
 }, { mode: 'tournament', split: true, lateUntil: 5, levelMin: 60, stack: 10000 }));
+
+const sees = async (fn, why) => assert.ok(await until(fn, 3000) < Infinity, why);
+
+test('ผู้ชม: เข้ามาดูไม่กินที่นั่ง ไม่เห็นไพ่ที่ยังไม่เปิด และเห็นไพ่กลาง', () => quick(async (r, t) => {
+  const w = r.join('w', { watch: true });
+  await sees(() => w.v, 'เข้าไม่ได้');
+  assert.equal(t.s.players.length, 2); assert.equal(w.v.me, null); assert.equal(w.v.watch, true); assert.equal(w.v.opts, null);
+  await sees(() => r.seen.host.watchers.length === 1 && r.seen.v.watchers[0].name === 'w', 'ผู้เล่นไม่เห็นว่ามีผู้ชม');
+  assert.ok(!JSON.stringify([w.v, r.seen.v]).includes('w'.repeat(20)), 'token หลุด');
+  await turnOf(r, 0); await sees(() => w.v.turnNo === t.s.turnNo);
+  const secret = t.s.players.flatMap(p => p.cards); assert.equal(secret.length, 4);
+  assert.ok(w.v.players.every(p => p.cards.length === 2 && !p.cards.some(Boolean)));
+  for (const c of secret) assert.ok(!JSON.stringify(w.v).includes(`"${c}"`), 'ไพ่หลุดไปหาผู้ชม');
+  w.do({ t: 'act', a: 'fold', turnNo: w.v.turnNo }); w.do({ t: 'show', i: 0 }); w.do({ t: 'pause', on: true }); w.do({ t: 'kick', id: r.me() });
+  await until(() => false, 80);
+  assert.equal(t.s.street, 'pre'); assert.equal(t.s.pausedAt, null); assert.equal(t.s.players.length, 2);
+  hostActs(r, 'call'); await sees(() => r.seen.v.turn === r.me()); friendActs(r, 'check');
+  await sees(() => w.v.board.length === 3, 'ผู้ชมไม่เห็นไพ่กลาง');
+}));
+
+test('ผู้ชม: ส่งได้เฉพาะอีโมจิในชุด ข้อความไม่ผ่าน และไม่ดันข้อความของผู้เล่นหาย', () => quick(async (r, t) => {
+  assert.equal(new Set(CHEERS).size, CHEERS.length); assert.ok(CHEERS.length > EMOJI.length * 2 && EMOJI.every(x => CHEERS.includes(x)));
+  const w = r.join('w', { watch: true });
+  await sees(() => w.v);
+  for (const text of ['เขามี AA', '👍 เขามี AA', '🂡', '', null, ['👍'], { a: 1 }]) w.do({ t: 'say', text });
+  await until(() => false, 80); assert.equal(r.seen.says.length, 0);
+  w.do({ t: 'say', text: '🍿' }); w.do({ t: 'say', text: '👑' }); // อันที่สองเร็วเกินไป
+  await sees(() => r.seen.says.length >= 2 && w.says.length, 'อีโมจิไม่ถึง'); // เจ้าห้องกับเพื่อน
+  await until(() => false, 80);
+  const { id } = w.v.watchers[0];
+  assert.deepEqual(r.seen.says, [[id, '🍿', 'w'], [id, '🍿', 'w']]); assert.equal(t.s.chat.length, 0);
+  r.client.do({ t: 'say', text: 'สวัสดี' }); // ผู้เล่นยังพิมพ์ได้ และผู้ชมอ่านได้
+  await sees(() => w.says.some(x => x[1] === 'สวัสดี')); assert.equal(t.s.chat.length, 1);
+}));
+
+test('ผู้ชม: สายหลุดแล้วยังเป็นผู้ชม ขอลงเล่นได้ แล้วพิมพ์คุยได้', () => quick(async (r, t) => {
+  const w = r.join('w', { watch: true });
+  await sees(() => w.v);
+  const dead = w.client.conn; dead.close();
+  await sees(() => w.client.conn && w.client.conn !== dead && w.client.live, 'ไม่ต่อใหม่');
+  assert.equal(t.s.players.length, 2); assert.equal(w.v.watch, true); assert.equal(w.v.watchers.length, 1);
+  w.do({ t: 'sit' }); await sees(() => w.v.me && !w.v.watch, 'ลงเล่นไม่ได้');
+  assert.equal(t.s.players.length, 3); assert.equal(w.v.watchers.length, 0); assert.equal(w.client.watch, false);
+  w.do({ t: 'say', text: 'มาแล้ว' }); await sees(() => t.s.chat.length === 1);
+  // ลุก ออกจากห้อง แล้วกลับมาดูอย่างเดียว จากนั้นกลับมานั่งต้องได้ไพ่ตามปกติ
+  w.do({ t: 'leave' }); w.client.close(); await sees(() => !t.byToken('w'.repeat(20)).conn);
+  const again = r.join('w', { watch: true }); await sees(() => again.v?.watch && t.byToken('w'.repeat(20)).seat == null);
+  again.do({ t: 'say', text: 'คุย' }); await until(() => false, 60); assert.equal(t.s.chat.length, 1);
+  again.do({ t: 'sit' }); await sees(() => !again.v.watch && t.byToken('w'.repeat(20)).seat != null && t.byToken('w'.repeat(20)).conn);
+}));
+
+test('ผู้ชม: ก่อนเริ่มเกมเปลี่ยนเป็นผู้ชมได้ เริ่มแล้วไม่ถูกจับลงเล่น และเจ้าห้องเชิญออกได้', () => quick(async (r, t) => {
+  r.host.do({ t: 'pause', on: true }); t.reset(); r.host.publish();
+  const w = r.join('w'); await sees(() => w.v?.me && w.v.phase === 'lobby');
+  w.do({ t: 'watch' }); await sees(() => w.v.watch && !w.v.me); assert.equal(t.s.players.length, 2);
+  r.host.do({ t: 'start' }); await sees(() => w.v.phase === 'playing'); assert.equal(t.s.players.length, 2);
+  r.client.do({ t: 'kick', id: w.v.watchers[0].id }); await until(() => false, 60); assert.equal(w.v.watchers.length, 1); // ไม่ใช่เจ้าห้อง
+  r.host.do({ t: 'kick', id: w.v.watchers[0].id }); await sees(() => w.status.at(-1) === 'kicked'); await sees(() => r.seen.v.watchers.length === 0);
+}, { mode: 'tournament' }));
+
+test('ผู้ชม: คนที่กำลังเล่นอยู่กดดูจากอีกหน้า ไม่เสียที่นั่ง', () => quick(async (r, t) => {
+  const again = r.join('c', { watch: true });
+  await sees(() => again.v?.me); assert.equal(again.v.watch, false); assert.ok(t.byToken('c'.repeat(20)).seat != null); assert.equal(t.s.players.length, 2);
+}));

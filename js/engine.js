@@ -278,7 +278,7 @@ export function positions(players, btn) {
 
 export const is72o = ([a, b]) => a[1] !== b[1] && [a[0], b[0]].sort().join('') === '27';
 
-const cleanName = n => String(n ?? '').replace(/\s+/g, ' ').trim().slice(0, 16) || 'ไม่มีชื่อ';
+export const cleanName = n => String(n ?? '').replace(/\s+/g, ' ').trim().slice(0, 16) || 'ไม่มีชื่อ';
 const sum = (arr, f) => arr.reduce((t, x) => t + f(x), 0);
 
 const RUNOUT_MS = 2400; // all-in แล้วเว้นก่อนเปิดไพ่ใบถัดไป ให้ทันอ่านโอกาสชนะ
