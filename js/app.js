@@ -8,6 +8,7 @@ import { rankUI, pct as share } from './rank.js';
 import { recapUI } from './recap.js';
 import { liveUI, liveRoute } from './liveui.js';
 import { trainUI } from './trainui.js';
+import { gateUI } from './gate.js';
 import { coachUI } from './coachui.js';
 import { fromRoom, handRoute, handUI } from './handview.js';
 import { tableOdds } from './stats.js';
@@ -165,6 +166,7 @@ function forgetful() {
 }
 
 function showHome(message) {
+  gate.close();
   net = view = null;
   if (lang !== builtIn) { // เปลี่ยนภาษาไว้ในห้อง ฟอร์มหน้านี้สร้างเป็นภาษาเดิม โหลดใหม่ทั้งหน้า
     try { sessionStorage.setItem(NOTE_KEY, message || ''); } catch { /* โหมดส่วนตัว */ }
@@ -551,7 +553,7 @@ $('joinForm').addEventListener('submit', e => {
   const code = parseCode($('code').value);
   if (!code) return openDialog(h('p', {}, tr`รหัสห้องต้องมี 6 ตัว ลองดูจากลิงก์ที่เพื่อนส่งมา`));
   const name = getName();
-  if (name) enter(code, name, null, false, e.submitter?.id === 'watchBtn');
+  if (name) enter(code, name, null, false);
 });
 $('resume').addEventListener('click', resume);
 
@@ -563,7 +565,7 @@ function resume() {
   enter(saved.code, cloud.me?.name || mine?.name || nameInput.value.trim() || tr`เจ้าห้อง`, { saved });
 }
 
-function enter(code, name, host, take = false, watch = false) { // take = ย้ายที่นั่งจากเครื่องที่เปิดห้องมาเครื่องนี้
+function enter(code, name, host, take = false) { // take = ย้ายที่นั่งจากเครื่องที่เปิดห้องมาเครื่องนี้
   if (typeof Peer === 'undefined') { showHome(); return openDialog(h('p', {}, tr`โหลดระบบเชื่อมต่อไม่สำเร็จ เช็กอินเทอร์เน็ตแล้วรีเฟรชหน้านี้`)); }
   history.replaceState(null, '', location.pathname + location.search + '#' + code);
   $('home').hidden = true; $('room').hidden = false;
@@ -575,9 +577,14 @@ function enter(code, name, host, take = false, watch = false) { // take = ย้
   $('info').textContent = tr`ห้อง ${code}`;
   const opts = { code, token, name, onView, onStatus, onSay, onHistory, onSeason, onRecap, onChat, onFace, face: myFace(), theme: prefs.theme };
   onStatus('connecting');
-  net = host ? new Host({ ...opts, ...host }) : new Client({ ...opts, take, watch });
+  net = host ? new Host({ ...opts, ...host }) : new Client({ ...opts, take, ask: !take, onGate: g => { $('room').hidden = true; gate.show(g, code); } });
   keepAwake();
 }
+
+// ยังไม่มีที่ในห้องนี้: เลือกก่อนว่าจะเล่นหรือดู พร้อมอ่านกติกาของห้อง
+const gate = gateUI({ h, root: $('gate'), lines: c => ruleLines(c), table: (c, level) => levelTable(c, level), prize: g => prizeText(g), start: g => startText(g), onBack: () => exit(),
+  onPick: watch => { closeGate(); onStatus('connecting'); net.choose(watch); } });
+function closeGate() { if (gate.on) { gate.close(); $('room').hidden = false; } }
 
 async function keepAwake() {
   try { await navigator.wakeLock?.request('screen'); } catch { /* ไม่รองรับก็ข้าม */ }
@@ -618,6 +625,7 @@ function onStatus(s) {
   if (BYE[s]) { history.replaceState(null, '', location.pathname + location.search); return showHome(tr(BYE[s])); }
   $('notice').hidden = !NOTICE[s];
   $('notice').textContent = tr(NOTICE[s] || '');
+  gate.note(tr(NOTICE[s] || ''));
 }
 
 // ---------- วาดโต๊ะ ----------
@@ -645,6 +653,7 @@ function onView(v) {
   // สลับไปดูอีกโต๊ะ หรือแยก/ย้าย/รวมโต๊ะ: เป็นคนละภาพกัน ไม่ต้องต่อท่าจากภาพเดิม
   const old = view, jump = !!old && old.tb !== v.tb, prev = jump ? null : old, t = performance.now();
   view = v;
+  closeGate(); // หลุดตอนเลือกอยู่ แล้วกลับมาพบว่ามีที่นั่งแล้ว
   if (v.watch) cloud.used('watch');
   if (jump) { seen = { hand: v.handNo, board: v.board.length, board2: v.board2?.length || 0 }; $('fly').replaceChildren(); for (const el of $('bubbles').querySelectorAll('.bubble')) el.remove(); closeScene(); }
   turnEnd = t + (v.turnLeft ?? 0);
@@ -1690,20 +1699,24 @@ function rulesDialog() {
 }
 
 // ตาราง blind ของทัวร์ ทุกคนเปิดดูได้
-function structure() {
-  const v = view, c = { ...v.cfg, ...v.newRules }, on = v.phase === 'playing', rows = [];
-  for (let i = 0; i < Math.max(c.levels.length, v.level + 2); i++) {
-    const sb = sbAt(c.levels, i), now = on && i === v.level;
-    rows.push(h('tr', { class: now ? 'now' : on && i < v.level ? 'gone' : '', 'aria-current': now }, [i + 1, sb, sb * 2, anteAt(c, i)].map((x, k) => h('td', {}, k === 3 && !x ? '–' : fmt(x)))));
+function levelTable(c, level) { // level = ตอนนี้อยู่ level ไหน (นับจาก 0) ยังไม่เริ่มเป็น null
+  const rows = [];
+  for (let i = 0; i < Math.max(c.levels.length, (level ?? 0) + 2); i++) {
+    const sb = sbAt(c.levels, i), now = i === level;
+    rows.push(h('tr', { class: now ? 'now' : level != null && i < level ? 'gone' : '', 'aria-current': now }, [i + 1, sb, sb * 2, anteAt(c, i)].map((x, k) => h('td', {}, k === 3 && !x ? '–' : fmt(x)))));
     const stop = [c.addonAt === i + 1 && tr`ซื้อ add-on`, c.breakEvery && (i + 1) % c.breakEvery === 0 && tr`พักเบรก ${c.breakMin} นาที`].filter(Boolean).join(tr` และ `);
     if (stop) rows.push(h('tr', { class: 'rest' }, h('td', { colspan: 4 }, stop)));
   }
+  return h('table', { class: 'levels' }, h('thead', {}, h('tr', {}, ['Level', 'Small', 'Big', 'Ante'].map(x => h('th', {}, x)))), h('tbody', {}, rows));
+}
+function structure() {
+  const v = view, c = { ...v.cfg, ...v.newRules };
   openDialog(h('h2', {}, tr`โครงสร้างทัวร์`), h('p', {}, tr`${tr(SPEED_NAME[c.speed])} · ขึ้นทุก ${c.levelMin} นาที · ชิปเริ่มต้น ${fmt(c.stack)}`),
     etaText(c) && h('p', {}, etaText(c)),
     v.money && h('p', {}, prizeText(v)), ...(envPart(v) || []),
     h('ul', { class: 'lines' }, ruleLines(c).map(x => h('li', {}, x))),
     isBoss() && v.phase !== 'finished' && h('button', { class: 'btn wide', onclick: rulesDialog }, tr`แก้กติกาและตาราง blind`),
-    h('table', { class: 'levels' }, h('thead', {}, h('tr', {}, ['Level', 'Small', 'Big', 'Ante'].map(x => h('th', {}, x)))), h('tbody', {}, rows)));
+    levelTable(c, v.phase === 'playing' ? v.level : null));
   dlg.scrollTop = 0;
 }
 $('info').addEventListener('click', () => { if (view) view.cfg.mode === 'tournament' ? structure() : rulesDialog(); });

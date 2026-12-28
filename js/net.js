@@ -1,6 +1,6 @@
 // เชื่อมต่อผู้เล่นแบบ P2P: เบราว์เซอร์ของเจ้าห้องถือโต๊ะจริง คนอื่นได้เฉพาะ view ของตัวเอง
 /* global Peer */
-import { Table, randomInt, cleanName } from './engine.js';
+import { Table, randomInt, cleanName, maxSeats } from './engine.js';
 import { RelayHost, relayConnect } from './relay.js';
 import * as cloud from './cloud.js';
 import { newGame, recordHand, tallyHand, gameDoc } from './stats.js';
@@ -124,12 +124,14 @@ export class Host {
       info.last = Date.now();
       if (m.t === 'ping') {
         if (info.token && Number.isInteger(m.n) && m.n !== info.n) this.show(conn, info); // ภาพล่าสุดหายกลางทาง ส่งซ้ำ
+        if (info.gate && !info.token) this.send(conn, { t: 'gate', g: this.gateOf(info.gate) }); // ยังเลือกอยู่ ให้เห็นจำนวนคนและ level ล่าสุด
         return this.send(conn, { t: 'pong' });
       }
       if (m.t === 'hello') {
         if (info.token || info.busy || typeof m.token !== 'string' || m.token.length < 16 || m.token.length > 64) return;
         // token ของเจ้าห้องใช้ได้จากแท็บเจ้าห้องเท่านั้น
         if (m.token === this.token) return this.drop(conn, 'same');
+        if (info.gate) return this.admit(conn, info, m, info.acc); // เลือกแล้วว่าจะเล่นหรือดู บัญชีตรวจไว้แล้วตอนเข้ามา
         if (!cloud.enabled || !cloud.me || typeof m.ticket !== 'string') return this.admit(conn, info, m, null);
         info.busy = true;
         within(5000, cloud.readTicket(m.ticket, this.code).catch(() => null)).then(acc => {
@@ -161,8 +163,13 @@ export class Host {
       if (m.anon) return this.drop(conn, 'needlogin'); // ต้องมีบัญชีถึงจะเข้าห้องได้
       if (!accounts[token]) return this.drop(conn, 'verify'); // เคยตรวจผ่านในห้องนี้แล้วเท่านั้นที่ให้ต่อกลับโดยไม่มีตั๋ว
     }
+    if (m.ask && this.isNew(token)) {
+      info.gate = token; info.acc = acc;
+      return this.send(conn, { t: 'gate', g: this.gateOf(token) });
+    }
     for (const [c, i] of [...this.conns]) if (i.token === token) { i.token = null; this.drop(c, 'replaced'); }
     if (m.watch && [...this.conns.values()].filter(i => i.token && i.watch).length >= MAX_WATCH) return this.drop(conn, 'watchfull');
+    info.gate = info.acc = null;
     info.token = token; info.name = accounts[token]?.name || m.name;
     if (okFace(m.face)) this.faces.set(token, m.face);
     if (okTheme(m.theme)) this.themes.set(token, m.theme);
@@ -171,9 +178,28 @@ export class Host {
     if (!info.watch) {
       t.join(token, info.name, now);
       if (p) t.backInTurn(p.id, now);
+      if (m.play && t.byToken(token)?.seat == null) t.sit(token, info.name, now) || t.enqueue(token, info.name, now); // กดเล่นแล้วโต๊ะเต็ม ต่อคิวให้เลย
     }
     this.publish();
     this.send(conn, { t: 'chat', list: this.chatLog() });
+  }
+
+  // ---------- ก่อนเข้าห้อง ----------
+
+  // ยังไม่มีที่ในห้องนี้ ต้องเลือกก่อนว่าจะเล่นหรือดู คนที่หลุดแล้วกลับมา ต่อคิวอยู่ หรือลงทัวร์ไปแล้วไม่ต้องเลือกใหม่
+  isNew(token) {
+    const t = this.table, p = t.byToken(token);
+    return !t.s.queue.some(q => q.token === token) && (!p || (t.cash && p.seat == null));
+  }
+
+  // สิ่งที่คนที่ยังไม่เข้าห้องเห็น: กติกาที่ตั้งไว้จริงกับสถานะของเกม ไม่มีไพ่และชิปของใคร
+  gateOf(token) {
+    const t = this.table, { s } = t, v = t.viewFor(undefined, Date.now(), token), sat = s.players.filter(p => p.seat != null && p.out == null);
+    return {
+      cfg: { ...s.cfg, ...s.newRules }, phase: v.phase, level: v.level, sb: v.sb, bb: v.bb, money: v.money, startAt: v.startAt, startMin: v.startMin,
+      names: sat.map(p => p.name), canPlay: v.canQueue, full: v.queue.n > 0 || sat.length >= maxSeats(s.cfg),
+      canWatch: [...this.conns.values()].filter(i => i.token && i.watch).length < MAX_WATCH,
+    };
   }
 
   // ---------- ผู้ชม ----------
@@ -450,8 +476,8 @@ export class Host {
 }
 
 export class Client {
-  constructor({ code, token, name, take = false, watch = false, face = '', theme = '', onView, onStatus, onSay, onHistory, onSeason, onRecap, onChat, onFace }) {
-    Object.assign(this, { code, token, name, take, watch, face, theme, onView, onStatus, onSay, onHistory, onSeason, onRecap, onChat, onFace, isHost: false });
+  constructor({ code, token, name, take = false, watch = false, ask = false, face = '', theme = '', onGate, onView, onStatus, onSay, onHistory, onSeason, onRecap, onChat, onFace }) {
+    Object.assign(this, { code, token, name, take, watch, ask, face, theme, onGate, onView, onStatus, onSay, onHistory, onSeason, onRecap, onChat, onFace, isHost: false });
     this.connect();
     this.timer = setInterval(() => this.loop(), LINK.ping);
     this.wake = () => { if (document.visibilityState === 'visible') this.loop(); };
@@ -466,7 +492,7 @@ export class Client {
     this.hangUp();
     const round = this.round = {};
     this.last = Date.now();
-    this.live = this.weak = false; this.n = 0; this.hello = null;
+    this.live = this.weak = this.gated = false; this.n = 0; this.hello = null;
     if (!this.missing) this.onStatus(this.failed ? 'slow' : 'connecting');
     if (!RELAY_ONLY) this.tryDirect(round);
     round.timer = setTimeout(() => this.tryRelay(round), RELAY_ONLY || this.usedRelay ? 0 : 4000);
@@ -509,7 +535,7 @@ export class Client {
       clearTimeout(round.timer); clearTimeout(round.giveUp);
       if (relay) round.peer?.destroy(); else round.relay?.close();
       const hello = ticket => {
-        this.hello = () => { if (conn === this.conn && conn.open) conn.send({ t: 'hello', token: this.token, name: this.name, face: this.face, theme: this.theme, ticket, take: this.take, watch: this.watch, anon: !cloud.me }); };
+        this.hello = () => { if (conn === this.conn && conn.open) conn.send({ t: 'hello', token: this.token, name: this.name, face: this.face, theme: this.theme, ticket, take: this.take, watch: this.watch, ask: this.ask, play: this.play, anon: !cloud.me }); };
         this.hello();
       };
       if (!cloud.me) return hello(null);
@@ -522,10 +548,15 @@ export class Client {
       if (this.weak) { this.weak = false; this.onStatus('ok'); }
       if (m?.t === 'view') {
         const back = !this.live;
-        this.missing = this.failed = this.take = false; this.live = this.seated = true; this.watch = !!m.v.watch; this.n = m.n || 0;
+        this.missing = this.failed = this.take = this.ask = this.play = this.gated = false; this.live = this.seated = true; this.watch = !!m.v.watch; this.n = m.n || 0;
         if (this.want && (m.v.turnNo !== this.want.turnNo || !m.v.me || m.v.turn !== m.v.me)) this.want = null; // เจ้าห้องได้รับแล้ว หรือหมดตาไปแล้ว
         this.onStatus('ok'); this.onView(m.v);
         if (back && this.want) this.send(this.want);
+      }
+      else if (m?.t === 'gate') {
+        if (!this.ask) return; // เลือกไปแล้ว ข้อความนี้มาช้า
+        this.missing = this.failed = false; this.gated = this.seated = true;
+        this.onStatus('ok'); this.onGate(m.g);
       }
       else if (m?.t === 'say') this.onSay(m.id, m.text, m.name);
       else if (m?.t === 'face') { if (okFace(m.img)) this.onFace(m.id, m.img); }
@@ -546,6 +577,12 @@ export class Client {
     });
   }
 
+  // เลือกในหน้าก่อนเข้าห้องแล้ว ถ้าสายหลุดอยู่ จะส่งเองตอนต่อติด
+  choose(watch) {
+    this.ask = this.gated = false; this.watch = watch; this.play = !watch;
+    this.hello?.();
+  }
+
   hangUp() {
     const r = this.round, conn = this.conn;
     this.round = this.conn = null;
@@ -564,7 +601,7 @@ export class Client {
     const quiet = Date.now() - this.last;
     if (quiet > LINK.dead) return this.connect();
     if (quiet > LINK.weak && this.live && !this.weak) this.doubt();
-    if (!this.live) this.hello?.(); // คำทักทายอาจหายกลางทาง เจ้าห้องที่รับแล้วจะไม่สนใจตัวซ้ำ
+    if (!this.live && !this.gated) this.hello?.(); // คำทักทายอาจหายกลางทาง เจ้าห้องที่รับแล้วจะไม่สนใจตัวซ้ำ
     if (this.want) this.send(this.want); // ปุ่มที่กดอาจหายกลางทาง turnNo กันไม่ให้โดนสองครั้ง
     this.send({ t: 'ping', n: this.n });
   }
