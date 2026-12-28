@@ -79,7 +79,7 @@ const lerp = (row, bb) => { // ตารางมีเป็นช่วงๆ 
 const openList = (c, behind) => OPENS[c.game][clamp(behind, 1, MAX_BEHIND)] || OPENS.cash[1];
 
 // น้ำหนักของมือ 169 แบบ จากสิ่งที่คนนั้นทำก่อน flop
-function preRange(c, who, until, loose) {
+export function preRange(c, who, until, loose) {
   const w = Array(169).fill(1), mul = f => { for (let k = 0; k < 169; k++) w[k] *= f(k); };
   let raises = 0, limped = false;
   for (const a of c.line) {

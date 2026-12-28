@@ -1,0 +1,24 @@
+<!doctype html><meta charset="utf-8"><title>ช่วงมือที่มาถึง flop</title><pre id="out"></pre>
+<script type="module">
+// ช่วงมือที่มาถึง flop ของแต่ละแบบ (ใช้ตัวเดียวกับหน้าวิเคราะห์มือ) เปิดหน้านี้แล้วเก็บข้อความเป็น ranges.txt ให้ flop.exe อ่าน
+// บรรทัดละ: ชื่อ แน่นหรือหลวม(0/1) คนที่ 0 (พูดก่อน) น้ำหนัก 169 มือ / คนที่ 1
+import { preRange, orderOf, replay } from '../../js/coach.js';
+import { jamTable } from '../../js/train.js';
+import { KIND } from '../../js/river.js';
+import jamText from '../../js/jam.js';
+const jam = jamTable(jamText), N = 8, order = orderOf(N), BB = 100;
+// ที่นั่ง 0 = BTN 1 = SB 2 = BB  back = มีคนข้างหลังกี่คน
+const seat = back => order[N - 1 - back];
+const CASES = {
+  btn: [[2, 2.2], [0, 2.2]], late: [[4, 2.2], [0, 2.2]], early: [[6, 2.2], [0, 2.2]], sb: [[1, 3], [0, 3]], cold: [[5, 2.2], [2, 2.2]],
+  bb3: [[2, 2.2], [0, 9], [2, 9]], ip3: [[5, 2.2], [2, 7], [5, 7]],
+};
+let text = '';
+for (const [name, acts] of Object.entries(CASES)) {
+  const h = { me: 0, bb: BB, each: 0, bomb: false, seats: Array.from({ length: N }, () => ({ stack: 40 * BB })), acts: [{ street: 0, who: 1, name: 'SB', to: BB / 2 }, { street: 0, who: 2, name: 'BB', to: BB }, { street: 0, who: 2, name: 'Ante', to: BB },
+    ...acts.map(([back, to], i) => ({ street: 0, who: seat(back), name: i && acts[i - 1][1] === to ? 'Call' : 'Raise', to: to * BB }))] };
+  const c = { n: N, line: replay(h), order, jam, ante: 1, game: 'tour', bbSeat: 2, eff: () => 40 }, who = [...new Set(acts.map(a => seat(a[0])))].sort((a, b) => ((a || N) - (b || N)));
+  for (const loose of [0, 1]) text += [name, loose, ...who.map(w => preRange(c, w, 99, !!loose).map(x => +x.toFixed(3)).join(','))].join(' ') + '\n';
+}
+document.getElementById('out').textContent = text;
+</script>
