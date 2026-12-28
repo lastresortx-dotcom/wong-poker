@@ -76,9 +76,9 @@
 .rvacts .chose { font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
 .rvbar { position: relative; height: 18px; border-radius: 4px; background: color-mix(in srgb, currentColor 12%, transparent); overflow: hidden; }
 .rvbar i { position: absolute; inset: 0 auto 0 0; }
-.rvbar em { position: absolute; right: 6px; top: 0; font-style: normal; font-size: .8rem; line-height: 18px; font-weight: 600; }
+.rvbar em { position: absolute; right: 2px; top: 2px; padding: 0 4px; border-radius: 3px; background: var(--paper); font-style: normal; font-size: .8rem; line-height: 14px; font-weight: 600; } /* มีพื้นของตัวเอง แถบข้างใต้มีหลายสี */
 .rvgrid span { color: #fff; background: #0007; }
-.rvgrid .none { color: color-mix(in srgb, var(--onmat) 45%, transparent); background: none; }
+.rvgrid .none { color: color-mix(in srgb, var(--onmat) 62%, transparent); background: none; }
 .river .tkey { flex-wrap: wrap; }
 
 /* คำถาม คำตอบ ปุ่ม: สูงเท่ากันก่อนและหลังตอบ ปุ่มจะได้ไม่ขยับหนีนิ้ว */
