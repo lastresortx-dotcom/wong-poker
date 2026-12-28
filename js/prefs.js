@@ -144,12 +144,13 @@ const SOUNDS = {
   champ: () => [[0, 523], [.14, 523], [.28, 523], [.42, 698], [.7, 587], [.84, 698], [1, 880]].forEach(([d, f]) => { tone(d, f, .4, .28, 'triangle'); tone(d, f / 2, .4, .16, 'sawtooth'); }),
   say: () => { tone(0, 620, .07, .18, 'sine', 900); tone(.07, 900, .09, .16); },
   end: () => rake(0),
+  closing: () => [0, .7].forEach(d => { tone(d, 1319, .4, .32, 'triangle'); tone(d + .24, 988, .5, .32, 'triangle'); }), // กริ่งเตือนก่อนปิด rebuy
   // นาฬิกางาน onsite ต้องได้ยินทั้งห้อง: ก่อนขึ้นเป็นกริ่งติ๊งต่องสองครั้ง ตอนขึ้นเป็นแตรไล่ขึ้น
   blindsoon: () => [0, .9].forEach(d => { tone(d, 1319, .5, .5, 'triangle'); tone(d + .28, 988, .7, .5, 'triangle'); }),
   blindup: () => [[0, 392, .2], [.2, 523, .2], [.4, 659, .2], [.6, 784, .9]].forEach(([d, f, l]) => { tone(d, f, l + .12, .42, 'sawtooth'); tone(d, f * 2, l + .12, .3, 'triangle'); tone(d, f / 2, l + .12, .3, 'square'); }),
 };
 export const audioOn = () => ctx?.state === 'running';
-const SWITCH = { turn: 'sTurn', soon: 'sSoon', warn: 'sTime', tock: 'sClock', tick: 'sTime', deal: 'sCards', card: 'sCards', win: 'sWin', end: 'sWin', bounty: 'sWin', ko: 'sWin', champ: 'sWin', say: 'sSay', blindsoon: 'sBlind', blindup: 'sBlind' };
+const SWITCH = { turn: 'sTurn', soon: 'sSoon', warn: 'sTime', tock: 'sClock', tick: 'sTime', closing: 'sTime', deal: 'sCards', card: 'sCards', win: 'sWin', end: 'sWin', bounty: 'sWin', ko: 'sWin', champ: 'sWin', say: 'sSay', blindsoon: 'sBlind', blindup: 'sBlind' };
 
 export function play(name, delay = 0) {
   if (!SOUNDS[name] || !prefs.sound || !prefs[SWITCH[name] || 'sAction'] || ctx?.state !== 'running') return false;
