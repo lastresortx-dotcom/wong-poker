@@ -8,12 +8,14 @@ export function gateUI({ h, root, lines, table, prize, start, onPick, onBack }) 
   let g = null, pick = null, key = '';
 
   function facts(c) {
-    const tour = c.mode === 'tournament';
+    const tour = c.mode === 'tournament', rake = tour ? c.feePct : c.rakePct;
     return h('dl', { class: 'facts' }, [
       [tour ? tr`ชิปเริ่มต้น` : tr`ชิปต่อการซื้อหนึ่งครั้ง`, fmt(c.stack)],
       [tour ? tr`Blind เริ่มที่` : 'Blind', `${fmt(c.sb)}/${fmt(c.sb * 2)}`],
       tour && [tr`Blind ขึ้นทุก`, tr`${c.levelMin} นาที`],
       [tr`เวลาคิดต่อตา`, tr`${c.turnSec} วินาที`],
+      tour && c.buyIn > 0 && [tr`ค่าเข้า`, fmt(c.buyIn)],
+      (!tour || c.buyIn > 0) && ['Rake', rake ? rake + '%' : tr`ไม่หัก`],
     ].filter(Boolean).map(([k, x]) => h('div', {}, h('dt', {}, k), h('dd', {}, x))));
   }
 
