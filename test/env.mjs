@@ -32,6 +32,7 @@ if (typeof document === 'undefined') {
   set('document', new Page(''));
   set('NodeFilter', { SHOW_TEXT: 4 });
   set('DOMParser', class { parseFromString(html) { return new Page(html); } });
+  set('matchMedia', () => ({ matches: false, addEventListener() {} }));
   set('addEventListener', () => {});
   set('removeEventListener', () => {});
   // อ่านไฟล์ในโปรเจกต์ได้อย่างเดียว เทสต์จึงไม่มีทางยิงไปที่ Firebase จริง

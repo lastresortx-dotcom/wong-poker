@@ -16,7 +16,7 @@ import { tableOdds } from './stats.js';
 import { FEW } from './style.js';
 import { GHOSTS, GHOSTS_EN } from './ghosts.js';
 import { tr, trLine, lang, locale } from './lang.js';
-import { prefs, setPref, applyPrefs, canTall, THEMES, DIGITS, GROUPS, play, buzz, soundsFor, awardAt } from './prefs.js';
+import { prefs, setPref, applyPrefs, canTall, THEMES, DIGITS, GROUPS, play, buzz, soundsFor, awardAt, addonBuys, COIN_GAP } from './prefs.js';
 import { topThemes } from './popular.js';
 
 const $ = id => document.getElementById(id);
@@ -574,6 +574,7 @@ function enter(code, name, host, take = false) { // take = ย้ายที่
   view = null; barKey = null; plan = null; autoTurn = 0; seen = { hand: 0, board: 0, board2: 0 };
   for (const id of ['seats', 'ghosts', 'board', 'board2', 'potText', 'say', 'bar', 'bubbles', 'fly']) $(id).replaceChildren();
   $('crowd').hidden = true;
+  buyers = []; buyersTill = 0;
   clearPot(); setPile(0);
   $('info').textContent = tr`ห้อง ${code}`;
   const opts = { code, token, name, onView, onStatus, onSay, onHistory, onSeason, onRecap, onChat, onFace, face: myFace(), theme: prefs.theme };
@@ -674,12 +675,43 @@ function onView(v) {
   const put = prev && prefs.anim && !still.matches && !document.hidden ? v.players.filter(p => p.seat != null && p.bet > (same && prev.players.find(q => q.id === p.id)?.bet || 0)) : [];
   if (!same) $('fly').replaceChildren(); // หน้าต่างที่ถูกบังไว้อาจมีชิปของมือก่อนค้างอยู่
   placed = new Set(put.map(p => p.id));
+  const bought = addonBuys(prev, v);
+  if (bought.length) { buyersTill = t + 3500; setTimeout(() => view && drawBuyers(), 3550); }
   render();
+  bought.filter(p => p.seat != null).forEach((p, i) => coins(p, i * COIN_GAP));
   placed.clear();
   for (const p of put) fly(Math.min(5, chipsIn(p.bet, BET_CHIPS)), BET_HIGH, [[spot(SEAT, p.seat), 0], [betSpot(p), 260]]);
   moveChips(prev, v, bets);
   scenes(prev, v);
   if (old) moved(old, v);
+}
+
+// ---------- add-on ----------
+
+// เหรียญเด้งขึ้นจากหัวคนที่เพิ่งซื้อ อยู่ใน #bubbles เพราะ #fly ถูกล้างตอนแจกมือใหม่ ซึ่งมาทันทีที่คนสุดท้ายตอบ
+function coins(p, wait) {
+  if (!prefs.anim || still.matches || document.hidden) return;
+  const el = h('div', { class: 'coins', style: { ...pos(SEAT, (p.seat - (me()?.seat ?? 0) + MAX_SEATS) % MAX_SEATS), '--wait': wait + 'ms' }, 'aria-hidden': 'true' },
+    [0, 1, 2].map(i => h('i', { style: { '--i': i } }, h('u'))), h('b', {}, '+' + amt(view.cfg.addonStack)));
+  $('bubbles').append(el);
+  setTimeout(() => el.remove(), 2200 + wait);
+}
+
+// กลางโต๊ะบอกว่าใครซื้อแล้วบ้าง คนล่าสุดอยู่หน้า ขึ้นตลอดช่วงซื้อ และค้างต่ออีกนิดหลังคนสุดท้ายซื้อถ้ายังไม่เปิดไพ่กลาง
+const BUYERS = 6;
+let buyers = [], buyersTill = 0;
+function drawBuyers() {
+  const v = view, box = $('buyers'), ids = v.players.filter(p => p.addon).map(p => p.id);
+  buyers = [...ids.filter(id => !buyers.includes(id)).reverse(), ...buyers.filter(id => ids.includes(id))];
+  const on = v.phase === 'playing' && !v.paused && !v.deal && (v.rest ? !!v.rest.addon : !v.board.length && performance.now() < buyersTill);
+  box.hidden = !on;
+  $('say').hidden = on;
+  const key = on ? 'on,' + buyers.join() : '';
+  if (on && key === box.dataset.key) return; // รายชื่อเดิม ไม่วาดซ้ำ ไม่งั้นชื่อเด้งใหม่ทุกครั้งที่วาดโต๊ะ
+  const had = (box.dataset.key || '').split(',');
+  box.dataset.key = key;
+  box.replaceChildren(...(on ? [h('b', {}, buyers.length ? tr`ซื้อ add-on แล้ว ${buyers.length} คน` : tr`ช่วงซื้อ add-on`),
+    ...(buyers.length ? [h('div', {}, buyers.slice(0, BUYERS).map(id => h('span', { class: had.includes(id) ? '' : 'new' }, h('u'), h('span', {}, player(id).name))), buyers.length > BUYERS && h('em', {}, `+${buyers.length - BUYERS}`))] : [])] : []));
 }
 
 // ---------- กองชิป ----------
@@ -918,6 +950,7 @@ function render() {
   $('made').hidden = !named;
   $('made').textContent = named ? bestHand([...my.cards, ...v.board]).name : '';
   $('say').textContent = centerText();
+  drawBuyers();
   $('inviteBtn').classList.toggle('late', v.phase !== 'lobby');
 
   $('crowd').hidden = !v.watchers?.length;
