@@ -131,6 +131,23 @@ function countCards(g, rows, full, pidOf) {
   }
 }
 
+// ใครลงเงินเล่นเองและใคร raise ก่อน flop บ้าง
+function preflop(hand) {
+  const voluntary = new Set(), raised = new Set();
+  let top = hand.bb;
+  for (const [street, id, name, n] of hand.acts) if (street === 0) {
+    if (['Call', 'Bet', 'Raise', 'All-in'].includes(name)) { voluntary.add(id); if (n > top) raised.add(id); }
+    if (name !== 'Ante') top = Math.max(top, n);
+  }
+  return { voluntary, raised };
+}
+
+// นับ [มือ, VPIP, PFR] ของแต่ละที่นั่งไว้โชว์บนโต๊ะ เพิ่มตอนจบมือเท่านั้น ระหว่างมือจึงไม่บอกอะไรเกินที่เห็น
+export function tallyHand(t, hand) {
+  const { voluntary, raised } = preflop(hand);
+  for (const { id } of hand.rows) { const x = t[id] ??= [0, 0, 0]; x[0]++; x[1] += voluntary.has(id); x[2] += raised.has(id); }
+}
+
 // hand = รายการเดียวกับมือย้อนหลัง บวก full (ไพ่กลางครบ 5 ใบ), pots, runAt (ไพ่กลางกี่ใบตอนที่ไม่มีใครเล่นต่อได้แล้ว), wins, showdown, out
 // pidOf(id) = บัญชีของผู้เล่น หรือ undefined ถ้าไม่ได้ login
 export function recordHand(g, hand, pidOf) {
@@ -139,13 +156,7 @@ export function recordHand(g, hand, pidOf) {
   g.hands++; g.rake = (g.rake || 0) + cbb(hand.rake || 0);
   countCards(g, rows, hand.full, pidOf);
 
-  const voluntary = new Set(), raised = new Set(), jammed = new Set();
-  let top = bb;
-  for (const [street, id, name, n] of hand.acts) {
-    if (name === 'All-in') jammed.add(id);
-    if (street === 0 && ['Call', 'Bet', 'Raise', 'All-in'].includes(name)) { voluntary.add(id); if (n > top) raised.add(id); }
-    if (street === 0 && name !== 'Ante') top = Math.max(top, n);
-  }
+  const { voluntary, raised } = preflop(hand), jammed = new Set(hand.acts.filter(a => a[2] === 'All-in').map(a => a[1]));
 
   const shown = hand.showdown ? rows.filter(r => !r.folded && r.show) : [];
   const brief = (row, val, more = {}) => ({

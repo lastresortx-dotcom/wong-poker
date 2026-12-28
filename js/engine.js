@@ -259,6 +259,7 @@ export function cleanRules(c = {}, cash = true) {
     bombEvery: cash ? clamp(c.bombEvery, 0, 100, 0) : 0,
     bombBB: clamp(c.bombBB, 1, 50, 5),
     straddle: cash && !!c.straddle,
+    hud: !!c.hud, // แตะรูปแล้วเห็น VPIP กับ PFR ของเกมนี้
     runTwice: cash && !!c.runTwice,
     rakePct: cash ? cleanPct(c.rakePct) : 0, rakeCap: clamp(c.rakeCap, 0, 1000, 3), // หัก % จาก pot เข้าระบบ ไม่เกินกี่ BB ต่อมือ (0 = ไม่จำกัด)
     shuffleEvery: clamp(c.shuffleEvery, 0, 240, 0), shuffleBy: !cash && c.shuffleBy === 'level' ? 'level' : 'min', // สลับที่นั่งทุกกี่นาที/level
@@ -281,6 +282,7 @@ export const is72o = ([a, b]) => a[1] !== b[1] && [a[0], b[0]].sort().join('') =
 export const cleanName = n => String(n ?? '').replace(/\s+/g, ' ').trim().slice(0, 16) || 'ไม่มีชื่อ';
 const sum = (arr, f) => arr.reduce((t, x) => t + f(x), 0);
 
+const LOG_BYTES = 1800, bytes = new TextEncoder();
 const RUNOUT_MS = 2400; // all-in แล้วเว้นก่อนเปิดไพ่ใบถัดไป ให้ทันอ่านโอกาสชนะ
 const START_MAX = 30 * 86400000; // ตั้งเวลาเริ่มล่วงหน้าได้ไม่เกิน 30 วัน
 const GO_MS = 30000; // คนครบแล้วนับถอยหลังเท่านี้ก่อนเริ่มเอง ให้ทันตั้งตัว
@@ -319,7 +321,7 @@ export class Table {
     // เติมช่องที่ห้องซึ่งเซฟไว้ก่อนอัปเดตยังไม่มี
     this.s = { bomb: false, bombNext: false, board2: null, vote: null, runs: 0, bankOn: false, newRules: null, acts: [], history: [],
       ante: 0, each: 0, handLevel: state.level, breakDue: null, breakEnds: null, addonOpen: false, addonOnly: false, waitEnds: null, outNo: 100, queue: [], deal: null, dealAsk: null, dealHand: null, dealt: null, env: null, season: { no: 0, rows: {} },
-      runAt: null, rec: null, reel: null, recap: null, chat: [], shuffleAt: null, shuffleLv: 0, shuffled: 0, rake: 0, accounts: {}, statsOn: null, desk: false, startAt: null, startLate: false, startMin: null, startGo: null, side: null, calm: null, round: null, ...state }; // rec = สถิติของเกมนี้, reel = จดไว้ทำไฮไลต์, recap = ไฮไลต์ของทัวร์ล่าสุด, calm = เพิ่งจัดโต๊ะใหม่ แจกได้เมื่อไร, round = มือที่แจกพร้อมกันสองโต๊ะตอนใกล้ได้เงิน, accounts = token -> บัญชี
+      runAt: null, rec: null, reel: null, recap: null, chat: [], shuffleAt: null, shuffleLv: 0, shuffled: 0, rake: 0, accounts: {}, statsOn: null, desk: false, startAt: null, startLate: false, startMin: null, startGo: null, side: null, calm: null, round: null, tally: {}, ...state }; // tally = { id: [มือ, VPIP, PFR] ของเกมนี้ }, rec = สถิติของเกมนี้, reel = จดไว้ทำไฮไลต์, recap = ไฮไลต์ของทัวร์ล่าสุด, calm = เพิ่งจัดโต๊ะใหม่ แจกได้เมื่อไร, round = มือที่แจกพร้อมกันสองโต๊ะตอนใกล้ได้เงิน, accounts = token -> บัญชี
     this.s.cfg = cleanConfig({ payTable: OLD_PAY, ...this.s.cfg });
     for (const p of this.s.players) {
       p.tb ??= 0; p.bank ??= this.s.cfg.bankSec * 1000; p.straddle ??= false;
@@ -357,6 +359,13 @@ export class Table {
   }
   log(text) { this.s.log.push(text); if (this.s.log.length > 40) this.s.log.shift(); }
   tell(text) { for (const t of this.tables) t.log(text); } // เรื่องของทั้งทัวร์
+  // เหตุการณ์ล่าสุดที่ส่งให้ทุกจอ 15 บรรทัด น้อยกว่านั้นถ้าบรรทัดยาวมาก (แบ่งกองกันหลายคน) เพราะข้อความหนึ่งมีได้ไม่เกิน 16 KB
+  recent() {
+    const out = [];
+    let left = LOG_BYTES;
+    for (const x of this.s.log.slice(-15).reverse()) { left -= bytes.encode(JSON.stringify(x)).length; if (left < 0) break; out.unshift(x); }
+    return out;
+  }
 
   // เลื่อนเวลาทุกตัว (ใช้ตอนเลิกพัก หรือเจ้าห้องรีเฟรชหน้า)
   shift(ms) {
@@ -1437,12 +1446,13 @@ export class Table {
       pot: sum(this.here(), p => p.total) + s.ante, pots: this.pots(p => p.total - p.bet).map(p => p.amount),
       bomb: s.bomb, board2: s.board2, vote: s.vote && { yes: s.vote, left: left(s.nextAt) }, bankOn: s.bankOn, newRules: s.newRules,
       bombNext: s.bombNext, bombIn: !this.cash ? null : s.bombNext ? 1 : s.cfg.bombEvery ? s.cfg.bombEvery - s.handNo % s.cfg.bombEvery : null,
-      rake: s.rake, result: s.result, recap: !!s.recap, shuffled: s.handNo > 0 && s.shuffled === s.handNo, log: s.log.slice(-15), opts: me && s.turn === me.id ? this.options(me) : null,
+      rake: s.rake, result: s.result, recap: !!s.recap, shuffled: s.handNo > 0 && s.shuffled === s.handNo, log: this.recent(), opts: me && s.turn === me.id ? this.options(me) : null,
       players: s.players.map(p => p.seat == null || p.tb !== this.no ? { // ไม่ได้นั่งโต๊ะนี้: ส่งเท่าที่ใช้ในหน้าสรุป
         id: p.id, name: p.name, seat: null, ...(two && p.seat != null && { tb: p.tb }), conn: p.conn, stack: p.stack, total: p.total, bought: p.bought, place: p.place, buys: p.buys, ...(this.cash && { tops: p.tops }), addon: p.addon, noRebuy: p.noRebuy, boo: p.boo, cards: [], ...bonus(p),
       } : ({
         id: p.id, name: p.name, seat: p.seat, conn: p.conn, stack: p.stack, bought: p.bought, sitOut: p.sitOut,
         place: p.place, inHand: p.inHand, folded: p.folded, allIn: p.allIn, bet: p.bet, total: p.total, last: p.last, show: p.show,
+        ...(s.cfg.hud && { hud: s.tally[p.id] || [0, 0, 0] }),
         acted: p.acted, bank: p.bank, straddle: p.straddle, buys: p.buys, ...(this.cash && { tops: p.tops }), addon: p.addon, noRebuy: p.noRebuy, ...(p.out != null && { boo: p.boo }), ...bonus(p),
         ...(p === me && { pick: this.picked(p) }), // คนอื่นไม่รู้ว่าเลือกอะไรไว้จนกว่าจะจบมือ
         cards: p === me || p.show ? p.cards : p.cards.map((c, i) => s.street === 'end' && this.picked(p)[i] ? c : null),

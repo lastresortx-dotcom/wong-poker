@@ -2,7 +2,7 @@ import './env.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Table, bestHand, score5, newDeck, randomInt, cleanConfig, levelsFor, SPEEDS, estimate, estimateLeft, prizeList, dealShares, payoutFor, cleanPay, PAY_TABLE, positions, halves, maxSeats, anteAt, antesFor, roundAnte, envelopes, CHAMP_FROM } from '../js/engine.js';
-import { fastScore, equity, tableOdds, newGame, recordHand, gameDoc, addCards } from '../js/stats.js';
+import { fastScore, equity, tableOdds, newGame, recordHand, tallyHand, gameDoc, addCards } from '../js/stats.js';
 import { GHOSTS } from '../js/ghosts.js';
 import { recapOf, nicknames } from '../js/recap.js';
 import { rangeOf, totals, season, SEASON, points, ranked, rivals, AWARDS, LUCK, usual, readLuck, mood } from '../js/rank.js';
@@ -499,6 +499,24 @@ function tracked(stacks, rules, guests = []) {
   return { t, g };
 }
 
+test('สถิติบนโต๊ะ: ตรงกับใบผลเกม ขยับตอนจบมือเท่านั้น ทุกคนเห็นเท่ากัน และไม่ส่งถ้าไม่ได้เปิด', () => {
+  const t = table([5000, 5000, 5000, 5000], { hud: true, straddle: true, bombEvery: 7 }), g = newGame('g', 0), ps = t.s.players, seen = id => JSON.stringify(t.viewFor(id, 0).players.map(p => p.hud));
+  t.onHand = hand => { recordHand(g, hand, id => id); tallyHand(t.s.tally, hand); };
+  assert.equal(seen(null), '[[0,0,0],[0,0,0],[0,0,0],[0,0,0]]');
+  for (let i = 0, was = seen(null), hands = 0; i < 1500; i++) {
+    const q = t.byId(t.s.turn), k = randomInt(6);
+    if (q) { const o = t.options(q); t.act(q.id, k === 0 && o.toCall ? 'fold' : k === 1 && o.canRaise ? 'raise' : o.toCall ? 'call' : 'check', o.minTo, 0); q.sitOut = false; }
+    else { if (t.s.street === 'end') for (const p of ps) if (!p.stack) t.rebuy(p.id); t.tick(t.s.nextAt); }
+    if (g.hands === hands) assert.equal(seen(null), was);
+    was = seen(null); hands = g.hands;
+  }
+  assert.ok(g.hands > 30, g.hands); const rows = ps.map(p => { const { h, v, r } = g.players[p.id]; return [h, v, r]; });
+  assert.equal(seen(null), JSON.stringify(rows)); assert.ok(rows.every(([h, v, r]) => v > 0 && v <= h && r <= v));
+  for (const p of ps) assert.equal(seen(p.id), seen(null));
+  t.s.cfg.hud = false; assert.ok(t.viewFor(ps[0].id, 0).players.every(p => !('hud' in p)));
+  t.s.cfg.hud = true; const old = JSON.parse(JSON.stringify(t.s)); delete old.tally; assert.deepEqual(new Table(old).viewFor(null, 0).players[0].hud, [0, 0, 0]); // ห้องที่เซฟไว้ก่อนมีของนี้
+});
+
 test('สถิติ: ตัวคิดคะแนนแบบเร็วตรงกับตัวหลัก', () => {
   for (let n = 0; n < 4000; n++) {
     const d = newDeck(), a = d.slice(0, 7), b = [...d.slice(7, 9), ...d.slice(2, 7)], k = x => fastScore(ints(x.join(' ')));
@@ -940,6 +958,12 @@ test('ประวัติมือ: ไพ่ที่ไม่ได้เป
   assert.equal(row('p2', 'p1').cards, null); assert.equal(row('p1', 'p1').cards.length, 2); assert.equal(row(undefined, 'p2').cards, null);
   assert.deepEqual(t.historyFor('p1')[0].rows.map(r => r.net), [150, -50, -100]);
   t.showCards('p1'); assert.equal(row('p2', 'p1').cards.length, 2);
+});
+
+test('เหตุการณ์ล่าสุด: ปกติส่ง 15 บรรทัด บรรทัดยาวมากส่งเท่าที่ไหว โดยเอาของใหม่ไว้ก่อน', () => {
+  const t = Table.create({ mode: 'cash', sb: 5, stack: 1000 }), got = x => { t.s.log = Array.from({ length: 40 }, (_, i) => i + ' ' + x); return t.viewFor(null, 0).log.map(y => parseInt(y)); };
+  assert.deepEqual(got('ต้น ได้ 1,500 · Two Pair'), Array.from({ length: 15 }, (_, i) => 25 + i));
+  assert.deepEqual(got('ก'.repeat(200)), [38, 39]);
 });
 
 test('ข้อความที่ส่งให้เพื่อนเล็กกว่า 16 KB เสมอ', () => {
