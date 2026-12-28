@@ -78,7 +78,7 @@ export function why(s, a) {
 }
 const span = ([a, b]) => pct(a) === pct(b) ? pct(a) + '%' : `${pct(a)}–${pct(b)}%`;
 
-export function coachUI({ h, tiny, openDialog, onSignedOut }) {
+export function coachUI({ h, tiny, openDialog, share, onSignedOut }) {
   let run = 0, table = null;
   const done = new Map(); // เกมที่วิเคราะห์แล้ว เปิดซ้ำไม่ต้องคิดใหม่
   const none = text => h('p', { class: 'hint' }, text), wait = ms => new Promise(r => setTimeout(r, ms));
@@ -130,7 +130,8 @@ export function coachUI({ h, tiny, openDialog, onSignedOut }) {
     return h('details', { class: 'past coached', open }, h('summary', {}, badge(x.k), h('span', { class: 'pair' }, me.cards.map(tiny)), h('small', {}, me.pos, ' #' + g.no), signed(me.net, g.bb)),
       fine && h('p', { class: 'cheer' }, tr`ตัดสินใจถูกแล้ว แค่ไพ่ไม่เข้าข้าง`),
       !x.k && none(tr`มือนี้ยังตัดสินให้ไม่ได้`),
-      streets, shown.length > 0 && h('p', { class: 'others' }, tr`ไพ่ที่เปิด: `, shown.map(s => h('span', { class: 'shown' }, s.name + ' ', s.cards.map(c => c ? tiny(c) : h('span', { class: 'tiny hid' }, '?')), ' '))));
+      streets, shown.length > 0 && h('p', { class: 'others' }, tr`ไพ่ที่เปิด: `, shown.map(s => h('span', { class: 'shown' }, s.name + ' ', s.cards.map(c => c ? tiny(c) : h('span', { class: 'tiny hid' }, '?')), ' '))),
+      h('button', { class: 'btn small', onclick: () => share(g) }, tr`แชร์มือนี้`));
   }
 
   function result(list, box) {

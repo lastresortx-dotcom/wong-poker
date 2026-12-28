@@ -1,0 +1,57 @@
+/* ดูมือที่แชร์มา: เวทีวาดที่ 360x470 แล้ว js/handview.js ย่อขยายทั้งแผ่น */
+#hand { max-width: 560px; margin: 0 auto; padding: max(10px, env(safe-area-inset-top)) 14px 32px; display: grid; gap: 8px; }
+#hand > header { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+#hand .langs { width: 150px; color: var(--ink); box-shadow: 0 0 0 1px var(--line); }
+#hand .langs span { min-height: 34px; font-size: .86rem; }
+#hand > .stackv { margin-top: 8px; }
+.hs { display: grid; gap: 6px; }
+.hs-box { width: min(100%, max(288px, (100dvh - 214px) * .766)); aspect-ratio: 360 / 470; margin: 0 auto; overflow: hidden; }
+dialog .hs-box { width: min(100%, max(240px, (86dvh - 190px) * .766)); }
+.hs-look summary { min-height: 40px; display: flex; align-items: center; cursor: pointer; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.hs-stage { position: relative; width: 360px; height: 470px; transform-origin: 0 0; color: var(--onfelt); --cw: 36px; }
+.hs-felt { position: absolute; inset: 40px 34px 44px; border-radius: 146px; border: 8px solid var(--rim); background: var(--feltimg), radial-gradient(closest-side, var(--felt2), var(--felt)); box-shadow: 0 4px 0 var(--rim2), 0 10px 18px #0006, inset 0 0 0 2px var(--rim2), inset 0 4px 16px #0007; }
+.hs-at { position: absolute; translate: -50% -50%; }
+.hs-board { display: flex; gap: 4px; }
+.hs-board.twice { --cw: 32px; }
+.hs-pot { padding: 0 12px; border-radius: 20px; background: #0009; color: #fff; font-size: 14px; font-weight: 600; line-height: 1.6; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.hs-bet { z-index: 2; display: flex; align-items: center; gap: 5px; padding: 0 8px 0 6px; border-radius: 20px; background: var(--gold); color: #231a12; font-size: 13px; line-height: 1.55; white-space: nowrap; font-variant-numeric: tabular-nums; --c: 13px; }
+.hs-bet .chip { margin-bottom: 2px; }
+.hs-bet.left { translate: 0 -50%; }
+.hs-bet.right { translate: -100% -50%; }
+.hs-bet.fly { z-index: 4; }
+.hs-seat { width: 76px; height: 34px; }
+.hs-cards { position: absolute; left: 50%; bottom: 29px; translate: -50%; display: flex; gap: 2px; --cw: 29px; }
+.hs-seat.me .hs-cards { --cw: 42px; gap: 3px; bottom: 30px; }
+.hs-plate { position: relative; z-index: 1; height: 34px; padding: 1px 4px; border-radius: 8px; background: var(--paper); color: var(--ink); display: grid; align-content: center; text-align: center; line-height: 1.2; box-shadow: 0 0 0 1px var(--edge), 0 2px 5px #0006; }
+.hs-plate span { font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hs-plate b { font-size: 13px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+/* ตำแหน่งกับสิ่งที่ทำล่าสุด อยู่ใต้ป้าย ไม่บังดอกไพ่ */
+.hs-tags { position: absolute; z-index: 3; left: 50%; top: 31px; translate: -50%; display: flex; border-radius: 6px; overflow: hidden; box-shadow: 0 0 0 1px #fff6; font-size: 10.5px; font-weight: 700; line-height: 15px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.hs-seat.left .hs-tags { left: 1px; translate: none; }
+.hs-seat.right .hs-tags { left: auto; right: 1px; translate: none; }
+.hs-tags span { padding: 0 5px; background: #1d1712; color: #fff; }
+.hs-tags .btn-pos { background: #fff; color: #16161c; }
+.hs-tags .does { background: #4a4f58; }
+.hs-tags .good { background: var(--gold); color: #231a12; }
+.hs-seat.now .hs-plate { box-shadow: 0 0 0 3px var(--gold), 0 2px 8px #0008; }
+.hs-seat.won .hs-plate { box-shadow: 0 0 0 3px var(--gold), 0 0 16px var(--gold); }
+.hs-seat.out .hs-plate { background: color-mix(in srgb, var(--paper) 45%, var(--felt)); color: color-mix(in srgb, var(--ink) 62%, var(--felt)); box-shadow: 0 0 0 1px var(--edge); }
+.hs-seat.out .hs-tags { filter: brightness(.75); }
+.hs-seat.out .hs-cards { filter: brightness(.6); }
+.hs-ctl { display: grid; gap: 4px; }
+.hs-say { min-height: 1.5em; text-align: center; font-weight: 600; font-size: 1.05rem; overflow-wrap: anywhere; }
+.hs-btns { display: grid; grid-template-columns: 1fr 1.6fr 1fr 1fr; gap: 8px; }
+.hs-btns .btn { display: grid; place-content: center; padding: 0; }
+.hs-btns svg { width: 22px; height: 22px; fill: currentColor; }
+.hs-btns .btn:nth-child(2) { background: var(--pink); color: #fff; }
+.hs input[type=range] { height: 30px; margin: 0; }
+
+/* มือถือแนวนอน: โต๊ะซ้าย ปุ่มขวา */
+@media (max-height: 520px) and (min-width: 560px) {
+  #hand { max-width: 900px; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto auto 1fr; gap: 10px 20px; padding-bottom: 10px; }
+  #hand .hs { display: contents; }
+  #hand .hs-box { grid-area: 1 / 1 / 4 / 2; width: calc((100dvh - 20px) * .766); min-width: 230px; }
+  #hand > header { grid-area: 1 / 2; }
+  #hand .hs-ctl { grid-area: 2 / 2; }
+  #hand > .stackv { grid-column: 2; margin: 0; align-self: start; }
+}
