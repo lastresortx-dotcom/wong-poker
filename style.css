@@ -562,6 +562,14 @@ button.env.sel { opacity: 1; outline: 3px solid #ffd34d; outline-offset: 2px; }
 #sayBtn { position: absolute; right: 8px; bottom: 6px; width: 44px; height: 44px; padding: 0; border-radius: 50%; border: 1.5px solid var(--edge); background: var(--paper); font-size: 1.4rem; line-height: 1; cursor: pointer; }
 #crowd { position: absolute; left: 8px; bottom: 6px; z-index: 1; min-width: 44px; height: 36px; padding: 0 10px; border-radius: 18px; border: 1.5px solid var(--edge); background: var(--paper); color: inherit; font: inherit; font-size: .9rem; font-variant-numeric: tabular-nums; cursor: pointer; }
 #crowd[hidden] { display: none; }
+/* สถิติของคนบนโต๊ะ: ปุ่มใสทับรูป กล่องไม่รับการแตะ จึงไม่ขวางปุ่มหรือไพ่ */
+.peekbtn { position: absolute; top: -8px; left: 50%; translate: -50%; width: calc(var(--f) + 14px); height: calc(var(--f) - 1px); padding: 0; border: 0; border-radius: 50% 50% 0 0; background: none; cursor: pointer; touch-action: manipulation; }
+.seat:not(.me) .hole { pointer-events: none; } /* ไพ่และป้าย FOLD ของคนอื่นทับรูปอยู่ แตะทะลุได้ */
+#peek { position: absolute; z-index: 4; width: max-content; max-width: 210px; padding: 8px 12px; border: 1.5px solid var(--edge); border-radius: 10px; background: var(--paper); color: var(--ink); box-shadow: 0 4px 14px #0008; line-height: 1.35; pointer-events: none; }
+#peek > b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#peek div { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 2px 0 4px; }
+#peek p { display: grid; align-content: start; font-variant-numeric: tabular-nums; } #peek p b { font-size: .8rem; } #peek strong { font-size: 1.3rem; line-height: 1.2; }
+#peek small { font-size: .78rem; }
 .crowd { list-style: none; margin: 0; padding: 0; }
 .crowd li { display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 48px; border-bottom: 1px solid var(--line); }
 .crowd b { min-width: 0; overflow-wrap: anywhere; }

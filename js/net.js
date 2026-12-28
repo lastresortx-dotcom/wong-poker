@@ -3,7 +3,7 @@
 import { Table, randomInt, cleanName } from './engine.js';
 import { RelayHost, relayConnect } from './relay.js';
 import * as cloud from './cloud.js';
-import { newGame, recordHand, gameDoc } from './stats.js';
+import { newGame, recordHand, tallyHand, gameDoc } from './stats.js';
 import { logHand } from './hands.js';
 import { recapOf } from './recap.js';
 import { okTheme } from './popular.js';
@@ -248,6 +248,7 @@ export class Host {
 
   record(hand) {
     const s = this.table.s;
+    tallyHand(s.tally, hand); // นับไว้เสมอ เปิดดูกลางเกมจะได้มีตัวเลขเลย
     if (!this.table.cash) recordHand(s.reel ??= newGame('', 0), hand, id => id); // ไฮไลต์นับทุกคน ไม่ต้อง login
     const now = Date.now(), pidOf = id => s.accounts[this.table.byId(id)?.token]?.pid;
     if (!cloud.me || (!s.rec && hand.rows.filter(r => pidOf(r.id)).length < 2)) return; // เก็บเมื่อมีคน login เล่นด้วยกันอย่างน้อย 2 คน
