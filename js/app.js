@@ -3,6 +3,7 @@ import { bestHand, positions, MAX_SEATS, maxSeats, SPEEDS, MAX_LEVELS, levelsFor
 import { Host, Client, EMOJI, CHEERS, okFace, newCode, parseCode, savedRoom } from './net.js';
 import * as cloud from './cloud.js';
 import { accountUI } from './account.js';
+import { usageNote } from './overview.js';
 import { rankUI, pct as share } from './rank.js';
 import { recapUI } from './recap.js';
 import { liveUI, liveRoute } from './liveui.js';
@@ -97,9 +98,10 @@ async function checkAsks(gap = 0) { // gap = ถามไปไม่เกิ�
   try { asks = await cloud.waiting(); } catch { return; }
   drawAsks();
 }
-setInterval(() => { if (!document.hidden) checkAsks(50000); }, 30000); // คนที่รออนุมัติเช็กทุก 30 วิ ผู้ดูแลทุก 60 วิ
-document.addEventListener('visibilitychange', () => { if (!document.hidden) checkAsks(5000); });
+setInterval(() => { if (!document.hidden) { checkAsks(50000); cloud.markSeen(); } }, 30000); // คนที่รออนุมัติเช็กทุก 30 วิ ผู้ดูแลทุก 60 วิ
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { checkAsks(5000); cloud.markSeen(); } });
 const showRank = rankUI({ h, openDialog, tiny: c => tiny(c), signed: n => signed(n), ownNet: n => ownNet(n), onSignedOut: () => { if (!net) drawAccount(); } });
+const openRank = () => { cloud.used('rank'); showRank(); };
 const showCoach = coachUI({ h, openDialog, tiny: c => tiny(c), share: x => hand.share(x), onSignedOut: () => { if (!net) drawAccount(); } });
 const onRecap = recapUI({ h, openDialog, tiny: c => tiny(c), signed: n => signed(n), myId: () => view?.me });
 const OUTSIDE = 'openExternalBrowser'; // พารามิเตอร์ที่ LINE ใช้เปิดลิงก์ในเบราว์เซอร์จริง
@@ -126,13 +128,16 @@ function drawTabs() {
   $('train').hidden = !training;
   if (training) train.draw($('train')); else train.close();
 }
+// บอกสมาชิกหนึ่งครั้งต่อเครื่องว่าผู้ดูแลเห็นอะไรบ้าง กดรับทราบแล้วไม่ขึ้นอีก (อ่านซ้ำได้ในบัญชีของฉัน)
+const TOLD_KEY = 'poker-told' + profile;
+const tellUsage = () => !store.get(TOLD_KEY) && h('div', { class: 'warnbox told' }, usageNote(), h('button', { class: 'btn small', onclick: e => { store.set(TOLD_KEY, '1'); e.currentTarget.parentNode.remove(); } }, tr`รับทราบ`));
 function drawAccount() {
   const shared = handRoute(); // ลิงก์มือที่เพื่อนแชร์มา ดูได้เลยไม่ต้องเข้าสู่ระบบ
   if (shared != null) { train.close(); if (live.on) live.close(); $('home').hidden = true; return hand.open(shared); }
   hand.close();
   drawTabs();
   const at = liveRoute();
-  if (at?.id && cloud.me) { $('home').hidden = true; return live.open(at.id, at.tv); }
+  if (at?.id && cloud.me) { cloud.used('live'); $('home').hidden = true; return live.open(at.id, at.tv); }
   if (live.on) live.close();
   $('home').hidden = false;
   if (onsite) live.drawHome($('onsite'));
@@ -144,8 +149,8 @@ function drawAccount() {
   $('resume').hidden = locked || !mine;
   if (mine) $('resume').textContent = tr`กลับไปเปิดห้อง ${s.code} ต่อ`;
   if (cloud.enabled) $('account').replaceChildren(cloud.me
-    ? h('div', { class: 'stackv' }, h('div', { class: 'whoami' }, h('b', {}, cloud.me.name), h('button', { class: 'btn', onclick: ui.account }, tr`บัญชีของฉัน`)), askBox,
-      h('button', { class: 'btn wide', onclick: showRank }, tr`อันดับของกลุ่ม`), h('button', { class: 'btn wide', onclick: () => showCoach() }, tr`วิเคราะห์มือของฉัน`))
+    ? h('div', { class: 'stackv' }, h('div', { class: 'whoami' }, h('b', {}, cloud.me.name), h('button', { class: 'btn', onclick: ui.account }, tr`บัญชีของฉัน`)), tellUsage(), askBox,
+      h('button', { class: 'btn wide', onclick: openRank }, tr`อันดับของกลุ่ม`), h('button', { class: 'btn wide', onclick: () => showCoach() }, tr`วิเคราะห์มือของฉัน`))
     : cloud.hold ? ui.waitBox()
     : h('div', { class: 'stackv' }, forgetful(), h('p', {}, code ? tr`เข้าสู่ระบบก่อน แล้วค่อยเข้าห้อง ${code}` : onsite ? at?.id ? tr`เข้าสู่ระบบก่อน แล้วจะเห็นรายละเอียดงานและกดสมัครได้` : tr`เข้าสู่ระบบก่อนใช้ ใช้บัญชีเดียวกับที่เล่นออนไลน์` : tr`เข้าสู่ระบบก่อนเปิดหรือเข้าห้อง`), h('button', { class: 'btn primary wide', onclick: () => ui.signIn() }, tr`เข้าสู่ระบบ`),
       h('button', { class: 'btn wide', onclick: () => ui.signUp() }, tr`สมัครบัญชีใหม่`), h('p', { class: 'hint' }, tr`สมัครครั้งเดียว ใช้รหัสเชิญของกลุ่ม`)));
@@ -640,6 +645,7 @@ function onView(v) {
   // สลับไปดูอีกโต๊ะ หรือแยก/ย้าย/รวมโต๊ะ: เป็นคนละภาพกัน ไม่ต้องต่อท่าจากภาพเดิม
   const old = view, jump = !!old && old.tb !== v.tb, prev = jump ? null : old, t = performance.now();
   view = v;
+  if (v.watch) cloud.used('watch');
   if (jump) { seen = { hand: v.handNo, board: v.board.length, board2: v.board2?.length || 0 }; $('fly').replaceChildren(); for (const el of $('bubbles').querySelectorAll('.bubble')) el.remove(); closeScene(); }
   turnEnd = t + (v.turnLeft ?? 0);
   levelEnd = t + (v.levelLeft ?? 0);
@@ -1720,7 +1726,7 @@ $('menuBtn').addEventListener('click', () => {
   if (v) add(tr`มือย้อนหลัง`, () => net.do({ t: 'history' }));
   if (v?.recap) add(tr`ไฮไลต์ทัวร์ล่าสุด`, () => net.do({ t: 'recap' }));
   if (v?.cfg.mode === 'tournament') add(tr`คะแนนสะสมของห้องนี้`, () => askSeason());
-  if (v && cloud.me) add(tr`อันดับของกลุ่ม`, showRank);
+  if (v && cloud.me) add(tr`อันดับของกลุ่ม`, openRank);
   if (v?.cfg.mode === 'tournament') add(tr`โครงสร้างทัวร์และตาราง blind`, structure);
   if (v) add(isBoss() ? tr`แก้กติกา` : tr`กติกา`, rulesDialog);
   add(tr`ตั้งค่าเสียง หน้าจอ และธีมโต๊ะ`, settings);
@@ -1824,4 +1830,4 @@ syncForm();
 const saved = savedRoom();
 if (saved && saved.token === token && linkCode() === saved.code) resume(); // เจ้าห้องรีเฟรช
 else { let note = ''; try { note = sessionStorage.getItem(NOTE_KEY); sessionStorage.removeItem(NOTE_KEY); } catch { /* โหมดส่วนตัว */ } showHome(note); }
-cloud.sync().then(() => { syncFace(); if (!net) drawAccount(); }).catch(() => { if (!net) drawAccount(); }).finally(() => checkAsks());
+cloud.sync().then(() => { syncFace(); if (!net) drawAccount(); }).catch(() => { if (!net) drawAccount(); }).finally(() => { checkAsks(); cloud.markSeen(); });
