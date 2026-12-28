@@ -8,6 +8,7 @@ import { recapUI } from './recap.js';
 import { liveUI, liveRoute } from './liveui.js';
 import { trainUI } from './trainui.js';
 import { coachUI } from './coachui.js';
+import { fromRoom, handRoute, handUI } from './handview.js';
 import { tableOdds } from './stats.js';
 import { GHOSTS, GHOSTS_EN } from './ghosts.js';
 import { tr, trLine, lang, locale } from './lang.js';
@@ -97,12 +98,13 @@ async function checkAsks(gap = 0) { // gap = ถามไปไม่เกิ�
 setInterval(() => { if (!document.hidden) checkAsks(50000); }, 30000); // คนที่รออนุมัติเช็กทุก 30 วิ ผู้ดูแลทุก 60 วิ
 document.addEventListener('visibilitychange', () => { if (!document.hidden) checkAsks(5000); });
 const showRank = rankUI({ h, openDialog, tiny: c => tiny(c), signed: n => signed(n), ownNet: n => ownNet(n), onSignedOut: () => { if (!net) drawAccount(); } });
-const showCoach = coachUI({ h, openDialog, tiny: c => tiny(c), onSignedOut: () => { if (!net) drawAccount(); } });
+const showCoach = coachUI({ h, openDialog, tiny: c => tiny(c), share: x => hand.share(x), onSignedOut: () => { if (!net) drawAccount(); } });
 const onRecap = recapUI({ h, openDialog, tiny: c => tiny(c), signed: n => signed(n), myId: () => view?.me });
 const OUTSIDE = 'openExternalBrowser'; // พารามิเตอร์ที่ LINE ใช้เปิดลิงก์ในเบราว์เซอร์จริง
 const live = liveUI({ h, root: $('live'), openDialog, closeDialog: () => dlg.close(), settings: () => settings(), goHome: m => showHome(m), outside: OUTSIDE,
   face: (name, i, img) => img && okFace(img) ? h('img', { class: 'face', src: img, alt: '' }) : initial(name, i) });
-const linkCode = () => liveRoute() ? null : parseCode(location.hash);
+const hand = handUI({ h, root: $('hand'), card: c => card(c), pct: l => pct(l), openDialog, dlg: $('dlg'), langs: () => langPicker('hand-lang', reloadHome), goHome: () => { history.replaceState(null, '', location.pathname + location.search); showHome(); } });
+const linkCode = () => liveRoute() || handRoute() != null ? null : parseCode(location.hash);
 
 const train = trainUI({ h, card: c => card(c), tiny: c => tiny(c), openDialog, closeDialog: () => dlg.close() });
 train.watch(() => !!net && !!view && me()?.seat != null);
@@ -123,6 +125,9 @@ function drawTabs() {
   if (training) train.draw($('train')); else train.close();
 }
 function drawAccount() {
+  const shared = handRoute(); // ลิงก์มือที่เพื่อนแชร์มา ดูได้เลยไม่ต้องเข้าสู่ระบบ
+  if (shared != null) { train.close(); if (live.on) live.close(); $('home').hidden = true; return hand.open(shared); }
+  hand.close();
   drawTabs();
   const at = liveRoute();
   if (at?.id && cloud.me) { $('home').hidden = true; return live.open(at.id, at.tv); }
@@ -1513,8 +1518,8 @@ const ownNet = n => h('p', { class: 'mypts' }, tr`เงินสุทธิข
 const signed = n => h('b', { class: n > 0 ? 'up' : n < 0 ? 'down' : '' }, (n > 0 ? '+' : n < 0 ? '−' : '') + fmt(Math.abs(n)));
 
 function onHistory(list) {
-  const hand = (g, i) => {
-    const name = id => g.rows.find(r => r.id === id)?.name, won = g.rows.filter(r => r.net > 0), mine = g.rows.find(r => r.me);
+  const past = (g, i) => {
+    const link = fromRoom(g), name = id => g.rows.find(r => r.id === id)?.name, won = g.rows.filter(r => r.net > 0), mine = g.rows.find(r => r.me);
     const steps = STREET.map((s, k) => [s, g.acts.filter(a => a[0] === k)]).filter(x => x[1].length);
     return h('details', { class: 'past', open: i === 0 },
       h('summary', {}, h('span', {}, h('b', {}, `#${g.no}`), g.tb != null && h('small', {}, ' ' + tr`โต๊ะ ${g.tb + 1}`), g.bomb && ' Bomb pot', ' ', won.map(r => r.name).join(', ') || tr`เสมอ`, g.bounty > 0 && ' (7-2)', g.rake > 0 && h('small', {}, ` rake ${fmt(g.rake)}`)), mine && signed(mine.net)),
@@ -1522,10 +1527,11 @@ function onHistory(list) {
       h('div', { class: 'scroll' }, h('table', {}, h('thead', {}, h('tr', {}, [tr`ชื่อ`, tr`ไพ่`, tr`ลง`, tr`ได้เสีย`].map(x => h('th', {}, x)))),
         h('tbody', {}, [...g.rows].sort((a, b) => b.net - a.net).map(r => h('tr', {},
           h('td', {}, r.name, r.hand && h('small', {}, r.hand)), h('td', {}, r.cards ? r.cards.map(c => c ? tiny(c) : h('span', { class: 'tiny hid', title: tr`ไม่เปิด` }, '?')) : r.folded ? 'Fold' : tr`ไม่เปิด`), h('td', {}, fmt(r.put)), h('td', {}, signed(r.net))))))),
-      steps.map(([s, acts], k) => h('p', { class: 'steps' }, h('b', {}, s + ' '), !k && g.each > 0 && tr`Ante คนละ ${fmt(g.each)}, `, acts.map(([, id, a, n]) => `${name(id)} ${a}${n ? ' ' + fmt(n) : ''}`).join(', '))));
+      steps.map(([s, acts], k) => h('p', { class: 'steps' }, h('b', {}, s + ' '), !k && g.each > 0 && tr`Ante คนละ ${fmt(g.each)}, `, acts.map(([, id, a, n]) => `${name(id)} ${a}${n ? ' ' + fmt(n) : ''}`).join(', '))),
+      link && h('button', { class: 'btn small', onclick: () => hand.share(link) }, tr`แชร์มือนี้`));
   };
   openDialog(h('h2', {}, tr`มือย้อนหลัง`), list.length ? h('p', { class: 'hint' }, tr`${list.length} มือล่าสุด ไพ่ที่ไม่ได้เปิดจะเห็นแค่ของตัวเอง`) : h('p', {}, tr`ยังไม่มีมือที่เล่นจบ`),
-    h('div', {}, list.map(hand)));
+    h('div', {}, list.map(past)));
   dlg.scrollTop = 0;
 }
 
@@ -1723,7 +1729,7 @@ addEventListener('hashchange', () => { if (!net) showHome(); });
 
 // ---------- เริ่ม ----------
 
-if (IN_APP === 'LINE' && cloud.enabled && !cloud.me && !new URLSearchParams(location.search).has(OUTSIDE)) {
+if (IN_APP === 'LINE' && cloud.enabled && !cloud.me && handRoute() == null && !new URLSearchParams(location.search).has(OUTSIDE)) {
   const u = new URL(location.href);
   u.searchParams.set(OUTSIDE, '1');
   location.replace(u);
