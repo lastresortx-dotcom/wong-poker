@@ -1,6 +1,7 @@
 /* global Peer */
 import { bestHand, positions, MAX_SEATS, maxSeats, SPEEDS, MAX_LEVELS, levelsFor, antesFor, sbAt, anteAt, cleanConfig, cleanPay, pctOk, payoutFor, PAY_TABLE, PAY_ROWS, MAX_ENTRIES, estimate, estimateLeft, dealShares, envelopes, KO_MAX, CHAMP_FROM } from './engine.js';
 import { Host, Client, EMOJI, CHEERS, okFace, newCode, parseCode, savedRoom } from './net.js';
+import { topOf, remember } from './top.js';
 import * as cloud from './cloud.js';
 import { accountUI } from './account.js';
 import { usageNote } from './overview.js';
@@ -8,6 +9,7 @@ import { rankUI, pct as share } from './rank.js';
 import { recapUI } from './recap.js';
 import { liveUI, liveRoute } from './liveui.js';
 import { trainUI } from './trainui.js';
+import { gateUI } from './gate.js';
 import { coachUI } from './coachui.js';
 import { fromRoom, handRoute, handUI } from './handview.js';
 import { tableOdds } from './stats.js';
@@ -166,6 +168,7 @@ function forgetful() {
 }
 
 function showHome(message) {
+  gate.close();
   net = view = null;
   if (lang !== builtIn) { // เปลี่ยนภาษาไว้ในห้อง ฟอร์มหน้านี้สร้างเป็นภาษาเดิม โหลดใหม่ทั้งหน้า
     try { sessionStorage.setItem(NOTE_KEY, message || ''); } catch { /* โหมดส่วนตัว */ }
@@ -552,7 +555,7 @@ $('joinForm').addEventListener('submit', e => {
   const code = parseCode($('code').value);
   if (!code) return openDialog(h('p', {}, tr`รหัสห้องต้องมี 6 ตัว ลองดูจากลิงก์ที่เพื่อนส่งมา`));
   const name = getName();
-  if (name) enter(code, name, null, false, e.submitter?.id === 'watchBtn');
+  if (name) enter(code, name, null, false);
 });
 $('resume').addEventListener('click', resume);
 
@@ -564,7 +567,7 @@ function resume() {
   enter(saved.code, cloud.me?.name || mine?.name || nameInput.value.trim() || tr`เจ้าห้อง`, { saved });
 }
 
-function enter(code, name, host, take = false, watch = false) { // take = ย้ายที่นั่งจากเครื่องที่เปิดห้องมาเครื่องนี้
+function enter(code, name, host, take = false) { // take = ย้ายที่นั่งจากเครื่องที่เปิดห้องมาเครื่องนี้
   if (typeof Peer === 'undefined') { showHome(); return openDialog(h('p', {}, tr`โหลดระบบเชื่อมต่อไม่สำเร็จ เช็กอินเทอร์เน็ตแล้วรีเฟรชหน้านี้`)); }
   history.replaceState(null, '', location.pathname + location.search + '#' + code);
   $('home').hidden = true; $('room').hidden = false;
@@ -576,9 +579,14 @@ function enter(code, name, host, take = false, watch = false) { // take = ย้
   $('info').textContent = tr`ห้อง ${code}`;
   const opts = { code, token, name, onView, onStatus, onSay, onHistory, onSeason, onRecap, onChat, onFace, face: myFace(), theme: prefs.theme };
   onStatus('connecting');
-  net = host ? new Host({ ...opts, ...host }) : new Client({ ...opts, take, watch });
+  net = host ? new Host({ ...opts, ...host }) : new Client({ ...opts, take, ask: !take, onGate: g => { $('room').hidden = true; gate.show(g, code); } });
   keepAwake();
 }
+
+// ยังไม่มีที่ในห้องนี้: เลือกก่อนว่าจะเล่นหรือดู พร้อมอ่านกติกาของห้อง
+const gate = gateUI({ h, root: $('gate'), lines: c => ruleLines(c), table: (c, level) => levelTable(c, level), prize: g => prizeText(g), start: g => startText(g), onBack: () => exit(),
+  onPick: watch => { closeGate(); onStatus('connecting'); net.choose(watch); } });
+function closeGate() { if (gate.on) { gate.close(); $('room').hidden = false; } }
 
 async function keepAwake() {
   try { await navigator.wakeLock?.request('screen'); } catch { /* ไม่รองรับก็ข้าม */ }
@@ -619,6 +627,7 @@ function onStatus(s) {
   if (BYE[s]) { history.replaceState(null, '', location.pathname + location.search); return showHome(tr(BYE[s])); }
   $('notice').hidden = !NOTICE[s];
   $('notice').textContent = tr(NOTICE[s] || '');
+  gate.note(tr(NOTICE[s] || ''));
 }
 
 // ---------- วาดโต๊ะ ----------
@@ -646,6 +655,7 @@ function onView(v) {
   // สลับไปดูอีกโต๊ะ หรือแยก/ย้าย/รวมโต๊ะ: เป็นคนละภาพกัน ไม่ต้องต่อท่าจากภาพเดิม
   const old = view, jump = !!old && old.tb !== v.tb, prev = jump ? null : old, t = performance.now();
   view = v;
+  closeGate(); // หลุดตอนเลือกอยู่ แล้วกลับมาพบว่ามีที่นั่งแล้ว
   if (v.watch) cloud.used('watch');
   if (jump) { seen = { hand: v.handNo, board: v.board.length, board2: v.board2?.length || 0 }; $('fly').replaceChildren(); for (const el of $('bubbles').querySelectorAll('.bubble')) el.remove(); closeScene(); }
   turnEnd = t + (v.turnLeft ?? 0);
@@ -1364,7 +1374,7 @@ function drawBar() {
   }
   if (v.rest && isBoss() && !v.paused && (!my || my.place > 1 || v.canRebuy || my.tb != null)) out.push(btn(tr`เล่นต่อเลย`, { t: 'endbreak' }, ''));
   if (cheering() && prefs.emotes && !isDesk()) out.push(h('div', { class: 'cheers' }, QUICK.map(x => h('button', { class: 'btn', onclick: () => net.do({ t: 'say', text: x }) }, x)),
-    h('button', { class: 'btn', 'aria-label': tr`อีโมจิทั้งหมด`, onclick: sayPanel }, '＋')));
+    h('button', { class: 'btn', 'aria-label': tr`อีโมจิทั้งหมด`, onclick: () => sayPanel(true) }, '＋')));
   bar.replaceChildren(h('div', { class: 'idle' }, out));
   tickClock();
 }
@@ -1629,23 +1639,37 @@ function drawChat() {
   $('unread').textContent = unread > 9 ? '9+' : unread;
 }
 
-function sayPanel() {
-  const send = text => { if (text.trim()) net.do({ t: 'say', text }); dlg.close(); };
-  if (cheering()) {
-    chatBox = h('ul', { class: 'chat', 'aria-label': tr`ข้อความย้อนหลัง`, tabindex: 0 });
-    openDialog(h('h2', {}, tr`ส่งอีโมจิ`), chatBox, h('div', { class: 'emoji' }, CHEERS.map(x => h('button', { class: 'btn', onclick: () => send(x) }, x))),
-      h('p', { class: 'hint' }, tr`ผู้ชมส่งได้แค่อีโมจิ ถ้าอยากพิมพ์คุยต้องลงเล่น`));
-    return drawChat();
-  }
-  const input = h('input', { maxlength: 40, placeholder: tr`พิมพ์เอง ไม่เกิน 40 ตัว`, 'aria-label': tr`ข้อความ`, autocomplete: 'off' });
-  chatBox = h('ul', { class: 'chat', 'aria-label': tr`ข้อความย้อนหลัง`, tabindex: 0 });
-  openDialog(h('h2', {}, tr`ข้อความ`), chatBox,
-    h('div', { class: 'emoji' }, EMOJI.map(x => h('button', { class: 'btn', onclick: () => send(x) }, x))),
-    h('div', { class: 'phrases' }, PHRASES.map(x => h('button', { class: 'btn small', onclick: () => send(x) }, tr(x)))),
-    h('form', { class: 'joinrow', onsubmit: e => { e.preventDefault(); send(input.value); } }, input, h('button', { class: 'btn primary' }, tr`ส่ง`)));
-  drawChat();
+// โชว์ 5 ปุ่มที่ใช้บ่อย ปุ่ม + เปิดที่เหลือต่อท้าย เปิดได้ทีละชุด กล่องข้อความย้อนหลังจึงได้ที่เหลือทั้งหมด
+const usedOf = key => { try { const x = JSON.parse(store.get(key)); return Array.isArray(x) ? x : []; } catch { return []; } };
+function picker({ key, list, base, cls, small, label, all, send }) {
+  const top = topOf(list, base, usedOf(key)), rest = list.filter(x => !top.includes(x));
+  const pick = x => h('button', { class: 'btn' + (small ? ' small' : ''), onclick: () => { store.set(key, JSON.stringify(remember(usedOf(key), x))); send(x); } }, label(x));
+  const more = h('button', { class: 'btn more' + (small ? ' small' : ''), 'aria-label': all }), box = h('div', { class: cls });
+  const open = on => {
+    more.textContent = on ? '−' : '＋'; more.setAttribute('aria-expanded', on);
+    box.replaceChildren(...top.map(pick), more, ...(on ? rest.map(pick) : []));
+  };
+  open(false);
+  return { box, more, open };
 }
-$('sayBtn').addEventListener('click', sayPanel);
+
+function sayPanel(full = false) {
+  const send = text => { if (text.trim()) net.do({ t: 'say', text }); dlg.close(); };
+  const face = { cls: 'emoji', label: x => x, all: tr`อีโมจิทั้งหมด`, send }, watching = cheering();
+  const sets = watching ? [picker({ ...face, key: 'poker-top-cheer', list: CHEERS, base: QUICK })]
+    : [picker({ ...face, key: 'poker-top-emoji', list: EMOJI, base: ['😂', '😭', '👏', '🔥', '👍'] }),
+      picker({ key: 'poker-top-phrase', list: PHRASES, base: PHRASES.slice(0, 5), cls: 'phrases', small: true, label: x => tr(x), all: tr`ข้อความด่วนทั้งหมด`, send })];
+  const show = set => { for (const x of sets) x.open(x === set); chatBox.scrollTop = chatBox.scrollHeight; };
+  for (const x of sets) x.more.addEventListener('click', () => { show(x.more.getAttribute('aria-expanded') === 'true' ? null : x); x.more.focus(); });
+  chatBox = h('ul', { class: 'chat', 'aria-label': tr`ข้อความย้อนหลัง`, tabindex: 0 });
+  const input = h('input', { maxlength: 40, placeholder: tr`พิมพ์เอง ไม่เกิน 40 ตัว`, 'aria-label': tr`ข้อความ`, autocomplete: 'off' });
+  openDialog(h('div', { class: 'say' }, h('h2', {}, watching ? tr`ส่งอีโมจิ` : tr`ข้อความ`), chatBox, sets.map(x => x.box),
+    watching ? h('p', { class: 'hint' }, tr`ผู้ชมส่งได้แค่อีโมจิ ถ้าอยากพิมพ์คุยต้องลงเล่น`)
+      : h('form', { class: 'joinrow', onsubmit: e => { e.preventDefault(); send(input.value); } }, input, h('button', { class: 'btn primary' }, tr`ส่ง`))));
+  drawChat();
+  if (full) show(sets[0]);
+}
+$('sayBtn').addEventListener('click', () => sayPanel());
 
 // อีโมจิของผู้ชมลอยขึ้นจากมุมล่างซ้าย ไม่ทับไพ่ใคร ไม่มีเสียง และไม่เข้าข้อความย้อนหลัง
 function cheer(text, name) {
@@ -1713,20 +1737,24 @@ function rulesDialog() {
 }
 
 // ตาราง blind ของทัวร์ ทุกคนเปิดดูได้
-function structure() {
-  const v = view, c = { ...v.cfg, ...v.newRules }, on = v.phase === 'playing', rows = [];
-  for (let i = 0; i < Math.max(c.levels.length, v.level + 2); i++) {
-    const sb = sbAt(c.levels, i), now = on && i === v.level;
-    rows.push(h('tr', { class: now ? 'now' : on && i < v.level ? 'gone' : '', 'aria-current': now }, [i + 1, sb, sb * 2, anteAt(c, i)].map((x, k) => h('td', {}, k === 3 && !x ? '–' : fmt(x)))));
+function levelTable(c, level) { // level = ตอนนี้อยู่ level ไหน (นับจาก 0) ยังไม่เริ่มเป็น null
+  const rows = [];
+  for (let i = 0; i < Math.max(c.levels.length, (level ?? 0) + 2); i++) {
+    const sb = sbAt(c.levels, i), now = i === level;
+    rows.push(h('tr', { class: now ? 'now' : level != null && i < level ? 'gone' : '', 'aria-current': now }, [i + 1, sb, sb * 2, anteAt(c, i)].map((x, k) => h('td', {}, k === 3 && !x ? '–' : fmt(x)))));
     const stop = [c.addonAt === i + 1 && tr`ซื้อ add-on`, c.breakEvery && (i + 1) % c.breakEvery === 0 && tr`พักเบรก ${c.breakMin} นาที`].filter(Boolean).join(tr` และ `);
     if (stop) rows.push(h('tr', { class: 'rest' }, h('td', { colspan: 4 }, stop)));
   }
+  return h('table', { class: 'levels' }, h('thead', {}, h('tr', {}, ['Level', 'Small', 'Big', 'Ante'].map(x => h('th', {}, x)))), h('tbody', {}, rows));
+}
+function structure() {
+  const v = view, c = { ...v.cfg, ...v.newRules };
   openDialog(h('h2', {}, tr`โครงสร้างทัวร์`), h('p', {}, tr`${tr(SPEED_NAME[c.speed])} · ขึ้นทุก ${c.levelMin} นาที · ชิปเริ่มต้น ${fmt(c.stack)}`),
     etaText(c) && h('p', {}, etaText(c)),
     v.money && h('p', {}, prizeText(v)), ...(envPart(v) || []),
     h('ul', { class: 'lines' }, ruleLines(c).map(x => h('li', {}, x))),
     isBoss() && v.phase !== 'finished' && h('button', { class: 'btn wide', onclick: rulesDialog }, tr`แก้กติกาและตาราง blind`),
-    h('table', { class: 'levels' }, h('thead', {}, h('tr', {}, ['Level', 'Small', 'Big', 'Ante'].map(x => h('th', {}, x)))), h('tbody', {}, rows)));
+    levelTable(c, v.phase === 'playing' ? v.level : null));
   dlg.scrollTop = 0;
 }
 $('info').addEventListener('click', () => { if (view) view.cfg.mode === 'tournament' ? structure() : rulesDialog(); });
