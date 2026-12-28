@@ -10,6 +10,7 @@ import { trainUI } from './trainui.js';
 import { coachUI } from './coachui.js';
 import { fromRoom, handRoute, handUI } from './handview.js';
 import { tableOdds } from './stats.js';
+import { FEW } from './style.js';
 import { GHOSTS, GHOSTS_EN } from './ghosts.js';
 import { tr, trLine, lang, locale } from './lang.js';
 import { prefs, setPref, applyPrefs, canTall, THEMES, DIGITS, GROUPS, play, buzz, soundsFor, awardAt } from './prefs.js';
@@ -299,6 +300,7 @@ function rulesForm(cfg, cash, { locked = false, closed = false } = {}) { // lock
     bomb: row('Bomb pot', tr`ทุกคนลงเท่ากันแล้วเปิด flop เลย`, cfg.bombEvery, [inline(tr`ทุก`, every, tr`มือ|ทุก`), inline(tr`ลงคนละ`, bombBB, 'BB')], 'cash'),
     twice: row('Run it twice', tr`all-in แล้วเปิดไพ่ที่เหลือสองรอบ ถ้าทุกคนในกองตกลง`, cfg.runTwice, [], 'cash'),
     straddle: row('Straddle', tr`คนถัดจาก big blind ลง 2 BB ก่อนเห็นไพ่ได้`, cfg.straddle, [], 'cash'),
+    hud: row(tr`ดูสถิติบนโต๊ะ`, tr`แตะรูปใครก็เห็น VPIP, PFR และจำนวนมือของเกมนี้ ทุกคนเห็นเท่ากัน`, cfg.hud, []),
     ante: row('Ante', tr`ชิปที่ลงกองทุกมือก่อนเริ่มเล่น`, cfg.anteFrom, [inline('', anteBy, ''), inline(tr`เริ่ม level`, anteFrom, ''), h('small', {})], 'tour'),
     rest: row(tr`พักเบรก`, tr`หยุดเกมและนาฬิกาให้เองเมื่อจบมือ`, cfg.breakEvery, [inline(tr`ทุก`, breakEvery, tr`level|ทุก`), inline(tr`พัก|นาน`, breakMin, tr`นาที`)], 'tour'),
     split: row(tr`แยกเป็น 2 โต๊ะ`, tr`คนเกิน 10 แล้วแยกให้เอง เหลือ 10 คนก็รวมกลับ ถ้าปิดไว้ คนที่ 11 ต้องต่อคิว`, cfg.split, [], 'tour'),
@@ -338,7 +340,7 @@ function rulesForm(cfg, cash, { locked = false, closed = false } = {}) { // lock
     read: () => ({
       sevenTwo: r.seven.on ? val(seven) : 0, bankSec: r.bank.on ? val(bank) : 0, bombEvery: r.bomb.on ? val(every) : 0,
       rakePct: r.rake.on ? percent(rake) : 0, feePct: r.fee.on ? percent(fee) : 0, rakeCap: val(rakeCap), earlyPct: r.early.on ? val(early) : 0, shuffleEvery: r.shuffle.on ? val(turn) : 0, shuffleBy: turnBy.value,
-      bombBB: val(bombBB), runTwice: r.twice.on, straddle: r.straddle.on,
+      bombBB: val(bombBB), runTwice: r.twice.on, straddle: r.straddle.on, hud: r.hud.on,
       ...ante(), breakEvery: r.rest.on ? val(breakEvery) : 0, breakMin: val(breakMin), lateUntil: r.late.on ? val(lateUntil) : 0,
       rebuyMax: r.rebuy.on ? val(rebuyMax) : 0, rebuyUntil: val(rebuyUntil), addonAt: r.addon.on ? val(addonAt) : 0, addonStack: val(addonStack),
       buyIn: r.prize.on ? val(buyIn) : 0, addonCost: val(addonCost), payout: percents(payout.value === 'own' ? own.value : payout.value), payTable: pay.read(),
@@ -507,6 +509,7 @@ const ruleLines = c => [
   c.addonAt && tr`Add-on ${fmt(c.addonStack)} ชิป คนละครั้ง หลังจบ level ${c.addonAt}` + (c.buyIn ? tr` จ่าย ${fmt(c.addonCost)}` : ''),
   c.shuffleEvery && tr`สลับที่นั่งทุก ${c.shuffleEvery} ${c.shuffleBy === 'level' ? 'level' : tr`นาที`}`,
   c.bankSec && tr`เวลาสำรองคนละ ${c.bankSec} วินาที`,
+  c.hud && tr`ดูสถิติบนโต๊ะ: แตะรูปใครก็เห็น VPIP และ PFR ของเกมนี้`,
 ].filter(Boolean);
 
 const isTour = () => $('createForm').elements.mode.value === 'tournament';
@@ -798,6 +801,8 @@ function pickRow(my) {
     my.cards.map((c, i) => h('button', { class: 'btn small' + (my.pick[i] ? ' on' : ''), 'aria-pressed': String(my.pick[i]), 'aria-label': pickLabel(my, i), disabled: end && my.pick[i], onclick: () => pick(i) }, tiny(c), my.pick[i] && ' ' + EYE)));
 }
 
+let peek = null; // กำลังดูสถิติของใคร { id, stay } stay = แตะค้างไว้ ไม่ใช่แค่ชี้
+
 // โอกาสชนะของแต่ละคน ตัวเลขเปลี่ยนหลังไพ่กลางพลิกเสร็จ ไม่งั้นรู้ผลก่อนเห็นไพ่
 let odds = {};
 function oddsFor(v) {
@@ -861,7 +866,7 @@ function render() {
         if (p === my) pickable(el, my, i);
         return el;
       })),
-      h('div', { class: 'pw' }, v.turn === p.id && h('i', { id: 'timer', class: 'ring' + (v.bankOn ? ' bank' : '') }), faceOf(p), v.turn === p.id && h('b', { id: 'secs', class: v.bankOn ? 'bank' : '', 'aria-hidden': 'true' }), h('div', { class: 'plate' },
+      h('div', { class: 'pw' }, v.turn === p.id && h('i', { id: 'timer', class: 'ring' + (v.bankOn ? ' bank' : '') }), faceOf(p), v.turn === p.id && h('b', { id: 'secs', class: v.bankOn ? 'bank' : '', 'aria-hidden': 'true' }), p.hud && h('button', { class: 'peekbtn', 'aria-label': tr`สถิติของ ${p.name}`, 'aria-expanded': String(peek?.id === p.id) }), h('div', { class: 'plate' },
         h('span', { class: 'nm' }, medal && h('b', { class: 'medal m' + medal, title: tr`ชิปมากเป็นที่ ${medal}` }, String(medal)), p.name), h('span', { class: 'st', title: prefs.showBB ? tr`แตะเพื่อดูเป็นจำนวนชิป` : tr`แตะเพื่อดูเป็น BB`, style: { '--len': amt(p.stack).length } }, amt(p.stack))),
         v.money && ['fixed', 'pko'].includes(v.cfg.bountyMode) && p.head > 0 && h('span', { class: 'head', title: tr`ค่าหัว` }, fmt(p.head)),
         v.btn === seat && h('span', { class: 'dealer', title: tr`ปุ่มเจ้ามือ` }, 'D'),
@@ -876,6 +881,7 @@ function render() {
   drawGhosts(gone);
   nodes.sort((a, b) => a.up - b.up); // ที่นั่งแถวบนทับแถวล่าง ป้ายใต้ชื่อจึงไม่โดนไพ่ของคนถัดไปบัง
   $('seats').replaceChildren(...nodes, ...bets.filter(Boolean)); // แถวบนทับกองชิปของแถวล่าง ยอดจึงอ่านออกเสมอ
+  drawPeek();
 
   // กลางโต๊ะ
   const row = (id, cards, m) => {
@@ -1005,7 +1011,7 @@ function facePicker() {
 function centerText() {
   const v = view;
   if (v.phase === 'lobby') {
-    const c = v.cfg, extra = [c.sevenTwo && tr`7-2 ได้คนละ ${c.sevenTwo} BB`, c.bombEvery && tr`Bomb pot ทุก ${c.bombEvery} มือ`, c.runTwice && 'Run it twice', c.straddle && 'Straddle'];
+    const c = v.cfg, extra = [c.sevenTwo && tr`7-2 ได้คนละ ${c.sevenTwo} BB`, c.bombEvery && tr`Bomb pot ทุก ${c.bombEvery} มือ`, c.runTwice && 'Run it twice', c.straddle && 'Straddle', c.hud && tr`ดูสถิติบนโต๊ะได้`];
     if (c.mode !== 'cash') extra.push(tr`${tr(SPEED_NAME[c.speed])} ขึ้นทุก ${c.levelMin} นาที`, c.lateUntil && tr`เข้าสายได้ถึง level ${c.lateUntil}`, c.rebuyMax && tr`Rebuy ${c.rebuyMax} ครั้ง`, v.money && tr`กองรางวัล ${fmt(v.money.pool)} ${prizePct(v).length > 1 ? tr`แบ่ง ` : ''}${pctText(prizePct(v))}`, v.money && c.bountyMode !== 'off' && `Bounty ${tr(BOUNTY_NAME[c.bountyMode])} ${fmt(c.bounty)}`);
     if (v.money && c.bountyMode === 'mystery') { const n = v.players.filter(p => p.conn).length; if (n > 1) extra.push(tr`ซอง: ${envText(envelopes(n, n * c.bounty, c.bounty))}`); }
     return [c.mode === 'cash' ? 'Cash game' : 'Tournament', tr`สุ่มที่นั่งตอนเริ่ม`, ...extra.filter(Boolean)].join('\n');
@@ -1256,6 +1262,25 @@ function redraw() {
 }
 // แตะป้ายใต้รูปใครก็ได้ สลับจำนวนชิปกับ BB ทั้งโต๊ะ (ค่าเดียวกับในหน้าตั้งค่า)
 $('seats').addEventListener('click', e => { if (e.target.closest('.plate')) { setPref('showBB', !prefs.showBB); redraw(); } });
+
+// สถิติของเกมนี้: ชี้เมาส์หรือแตะที่รูป เห็นเมื่อเจ้าห้องเปิดในกติกา ทุกคนได้ตัวเลขเดียวกัน
+function drawPeek() {
+  const box = $('peek'), p = peek && view?.players.find(x => x.id === peek.id), at = p?.hud && $('seats').querySelector(`[data-id="${p.id}"] .pw`);
+  box.hidden = !at;
+  if (!at) { peek = null; return; }
+  const [n, ...x] = p.hud, line = (k, name, about) => h('p', {}, h('b', {}, name), ' ', h('strong', {}, n ? Math.round(x[k] * 100 / n) + '%' : '–'), h('small', {}, about));
+  box.replaceChildren(h('b', {}, p.name), h('div', {}, line(0, 'VPIP', tr`ลงเงินเล่นเอง`), line(1, 'PFR', tr`raise ก่อน flop`)),
+    h('small', {}, n ? tr`${n} มือในเกมนี้` + (n < FEW ? tr` ยังน้อยไป` : '') : tr`ยังไม่มีมือที่เล่นจบในเกมนี้`));
+  // กล่องอยู่ใต้ป้ายของคนแถวบน และเหนือรูปของคนแถวล่าง ไม่เลยขอบโต๊ะ
+  const t = $('table').getBoundingClientRect(), r = at.getBoundingClientRect(), w = box.offsetWidth, high = r.top + r.height / 2 < t.top + t.height / 2;
+  box.style.left = Math.max(4, Math.min(t.width - w - 4, r.left + r.width / 2 - t.left - w / 2)) + 'px';
+  box.style.top = (high ? r.bottom - t.top + 4 : r.top - t.top - box.offsetHeight - 8) + 'px';
+}
+function setPeek(to) { if (peek?.id === to?.id && peek?.stay === to?.stay) return; peek = to; for (const b of document.querySelectorAll('.peekbtn')) b.setAttribute('aria-expanded', String(b.closest('.seat').dataset.id === to?.id)); drawPeek(); }
+const peekAt = e => e.target.closest?.('.peekbtn')?.closest('.seat').dataset.id;
+document.addEventListener('pointerover', e => { if (e.pointerType !== 'mouse' || peek?.stay) return; const id = peekAt(e); setPeek(id ? { id } : null); });
+document.addEventListener('click', e => { const id = peekAt(e); setPeek(id && !(peek?.stay && peek.id === id) ? { id, stay: true } : null); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') setPeek(null); });
 
 function drawBar() {
   const v = view, my = me(), bar = $('bar');

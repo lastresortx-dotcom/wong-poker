@@ -1,7 +1,7 @@
 import './env.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { LINK, EMOJI, CHEERS } from '../js/net.js';
+import { Host, LINK, EMOJI, CHEERS } from '../js/net.js';
 import { room, until } from './line.mjs';
 
 // ย่อเวลาให้ทดสอบเสร็จเร็ว สัดส่วนเดียวกับของจริง
@@ -109,6 +109,17 @@ test('ผู้ชม: เข้ามาดูไม่กินที่นั
   assert.equal(t.s.street, 'pre'); assert.equal(t.s.pausedAt, null); assert.equal(t.s.players.length, 2);
   hostActs(r, 'call'); await sees(() => r.seen.v.turn === r.me()); friendActs(r, 'check');
   await sees(() => w.v.board.length === 3, 'ผู้ชมไม่เห็นไพ่กลาง');
+}));
+
+test('สถิติบนโต๊ะ: เจ้าห้องเปิดกลางเกมแล้วเพื่อนเห็นเลขที่นับไว้แล้ว เริ่มทัวร์ใหม่นับใหม่', () => quick(async (r, t) => {
+  r.host.record = Host.prototype.record; // ห้องจำลองปิดการจดสถิติไว้
+  await turnOf(r, 1); friendActs(r, 'fold');
+  assert.ok(await until(() => t.s.street === 'end' || t.s.handNo > 1, 3000) < Infinity);
+  const n = () => Math.max(...r.seen.v.players.map(p => p.hud?.[0] ?? -1)); assert.equal(n(), -1);
+  r.client.do({ t: 'rules', rules: { hud: true } }); await until(() => false, 200); assert.ok(!t.s.cfg.hud && !t.s.newRules?.hud); // เพื่อนเปิดเองไม่ได้
+  r.host.do({ t: 'rules', rules: { ...t.s.cfg, hud: true } });
+  assert.ok(await until(() => { if (t.s.nextAt != null) t.s.nextAt = 0; return n() > 0; }, 4000) < Infinity, 'เพื่อนไม่เห็นตัวเลข');
+  t.reset(); assert.deepEqual(t.s.tally, {});
 }));
 
 test('ผู้ชม: ส่งได้เฉพาะอีโมจิในชุด ข้อความไม่ผ่าน และไม่ดันข้อความของผู้เล่นหาย', () => quick(async (r, t) => {

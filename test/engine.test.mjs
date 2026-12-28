@@ -2,7 +2,7 @@ import './env.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Table, bestHand, score5, newDeck, randomInt, cleanConfig, levelsFor, SPEEDS, estimate, estimateLeft, prizeList, dealShares, payoutFor, cleanPay, PAY_TABLE, positions, halves, maxSeats, anteAt, antesFor, roundAnte, envelopes, CHAMP_FROM } from '../js/engine.js';
-import { fastScore, equity, tableOdds, newGame, recordHand, gameDoc, addCards } from '../js/stats.js';
+import { fastScore, equity, tableOdds, newGame, recordHand, tallyHand, gameDoc, addCards } from '../js/stats.js';
 import { GHOSTS } from '../js/ghosts.js';
 import { recapOf, nicknames } from '../js/recap.js';
 import { rangeOf, totals, season, SEASON, points, ranked, rivals, AWARDS, LUCK, usual, readLuck, mood } from '../js/rank.js';
@@ -498,6 +498,24 @@ function tracked(stacks, rules, guests = []) {
   t.onHand = hand => recordHand(g, hand, id => t.s.accounts[t.byId(id).token]?.pid);
   return { t, g };
 }
+
+test('สถิติบนโต๊ะ: ตรงกับใบผลเกม ขยับตอนจบมือเท่านั้น ทุกคนเห็นเท่ากัน และไม่ส่งถ้าไม่ได้เปิด', () => {
+  const t = table([5000, 5000, 5000, 5000], { hud: true, straddle: true, bombEvery: 7 }), g = newGame('g', 0), ps = t.s.players, seen = id => JSON.stringify(t.viewFor(id, 0).players.map(p => p.hud));
+  t.onHand = hand => { recordHand(g, hand, id => id); tallyHand(t.s.tally, hand); };
+  assert.equal(seen(null), '[[0,0,0],[0,0,0],[0,0,0],[0,0,0]]');
+  for (let i = 0, was = seen(null), hands = 0; i < 1500; i++) {
+    const q = t.byId(t.s.turn), k = randomInt(6);
+    if (q) { const o = t.options(q); t.act(q.id, k === 0 && o.toCall ? 'fold' : k === 1 && o.canRaise ? 'raise' : o.toCall ? 'call' : 'check', o.minTo, 0); q.sitOut = false; }
+    else { if (t.s.street === 'end') for (const p of ps) if (!p.stack) t.rebuy(p.id); t.tick(t.s.nextAt); }
+    if (g.hands === hands) assert.equal(seen(null), was);
+    was = seen(null); hands = g.hands;
+  }
+  assert.ok(g.hands > 30, g.hands); const rows = ps.map(p => { const { h, v, r } = g.players[p.id]; return [h, v, r]; });
+  assert.equal(seen(null), JSON.stringify(rows)); assert.ok(rows.every(([h, v, r]) => v > 0 && v <= h && r <= v));
+  for (const p of ps) assert.equal(seen(p.id), seen(null));
+  t.s.cfg.hud = false; assert.ok(t.viewFor(ps[0].id, 0).players.every(p => !('hud' in p)));
+  t.s.cfg.hud = true; const old = JSON.parse(JSON.stringify(t.s)); delete old.tally; assert.deepEqual(new Table(old).viewFor(null, 0).players[0].hud, [0, 0, 0]); // ห้องที่เซฟไว้ก่อนมีของนี้
+});
 
 test('สถิติ: ตัวคิดคะแนนแบบเร็วตรงกับตัวหลัก', () => {
   for (let n = 0; n < 4000; n++) {
