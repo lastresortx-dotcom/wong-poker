@@ -1,3 +1,4 @@
+import './env.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { HANDS, STACKS, OPENS, combosOf, handOf, dealHand, range, percent, order, verdict, jamTable, jamSpot, jamCheck, openSpot, openCheck, oddsSpot, oddsCheck, outsOf, shortcut, addScore, blankScore, whereOf, weak } from '../js/train.js';

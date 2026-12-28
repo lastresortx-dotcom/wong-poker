@@ -1,4 +1,5 @@
 // วิเคราะห์มือ: เก็บมือถูกคน ไพ่ที่ไม่ได้เปิดไม่หลุด และคำตัดสินสมเหตุผล
+import './env.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Table, randomInt } from '../js/engine.js';

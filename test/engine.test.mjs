@@ -1,3 +1,4 @@
+import './env.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Table, bestHand, score5, newDeck, randomInt, cleanConfig, levelsFor, SPEEDS, estimate, estimateLeft, prizeList, dealShares, payoutFor, cleanPay, PAY_TABLE, positions, halves, maxSeats, anteAt, antesFor, roundAnte, envelopes, CHAMP_FROM } from '../js/engine.js';
