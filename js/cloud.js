@@ -1,9 +1,11 @@
 // บัญชีผู้เล่นและผลเกมบน Firebase เรียกผ่าน REST ตรงๆ ไม่ต้องโหลด SDK
 import cfg from './cloud-config.js';
 import { tr } from './lang.js';
+import { dayOf } from './daily.js';
+import { firstUse } from './usage.js';
 
 const profile = new URLSearchParams(location.search).get('p') || '';
-const KEY = 'poker-auth' + profile, HOLD = 'poker-hold' + profile, UNSENT = 'poker-unsent' + profile;
+const KEY = 'poker-auth' + profile, HOLD = 'poker-hold' + profile, UNSENT = 'poker-unsent' + profile, SEEN = 'poker-seen' + profile, USED = 'poker-used' + profile;
 const AUTH = cfg.authUrl || 'https://identitytoolkit.googleapis.com/v1', TOKEN = cfg.tokenUrl || 'https://securetoken.googleapis.com/v1';
 const ROOT = `projects/${cfg.projectId}/databases/(default)/documents`, STORE = cfg.storeUrl || 'https://firestore.googleapis.com/v1';
 export const RENAME_DAYS = 30;
@@ -117,10 +119,12 @@ const find = (path, tok) => get(path, tok).catch(e => { if (e.code === 'missing'
 const commit = (writes, tok) => call(`${STORE}/${ROOT}:commit`, { writes }, tok);
 // only = แก้เฉพาะช่องนี้, stamp = ช่องที่ให้เซิร์ฟเวอร์ใส่เวลาเอง
 // push = เพิ่มรายการต่อท้าย array โดยไม่ต้องอ่านของเดิมก่อน รายการที่มีแล้วไม่เพิ่มซ้ำ
-const put = (path, data, { only, exists, stamp, push } = {}) => ({
+// add = บวกเลขเข้ากับของเดิมที่เซิร์ฟเวอร์ หลายเครื่องบวกพร้อมกันได้
+const put = (path, data, { only, exists, stamp, push, add } = {}) => ({
   update: { name: `${ROOT}/${path}`, fields: packAll(data) }, ...(only && { updateMask: { fieldPaths: only } }),
   ...(exists != null && { currentDocument: { exists } }), ...(stamp && { updateTransforms: stamp.map(f => ({ fieldPath: f, setToServerValue: 'REQUEST_TIME' })) }),
   ...(push && { updateTransforms: Object.entries(push).map(([f, list]) => ({ fieldPath: f, appendMissingElements: { values: list.map(pack) } })) }),
+  ...(add && { updateTransforms: Object.entries(add).map(([f, n]) => ({ fieldPath: f, increment: pack(n) })) }),
 });
 const del = path => ({ delete: `${ROOT}/${path}` });
 const query = async (q, under = '') => (await call(`${STORE}/${ROOT}${under}:runQuery`, { structuredQuery: q }, await token()))
@@ -264,6 +268,27 @@ export async function resetCode(pid) {
   await commit([put('resets/' + pid, { code }, { stamp: ['at'] })], await token());
   return code;
 }
+
+// ---------- ภาพรวมกลุ่ม ----------
+
+const SEEN_GAP = 30 * 6e4;
+// จดว่าเราเข้าเว็บล่าสุดเมื่อไร (ผู้ดูแลอ่านได้คนเดียว) ไม่เกินครึ่งชั่วโมงครั้งต่อเครื่อง ส่งไม่ผ่านก็ข้าม ไม่ให้กระทบการเล่น
+export async function markSeen() {
+  const last = load(SEEN, null), now = Date.now();
+  if (!me || last?.pid === me.pid && Math.abs(now - last.at) < SEEN_GAP) return;
+  keep(SEEN, { pid: me.pid, at: now });
+  try { await commit([put('seen/' + me.pid, {}, { stamp: ['at'] })], await token()); } catch (e) { if (!e.code) console.error(e); }
+}
+// นับว่าวันนี้มีคนใช้ฟีเจอร์นี้เพิ่มอีกหนึ่ง เก็บแค่ยอดรวม ไม่ส่งว่าใครใช้
+export async function used(what) {
+  const day = dayOf(Date.now()), next = me && firstUse(load(USED, null), me.pid, day, what);
+  if (!next) return;
+  keep(USED, next);
+  try { await commit([put('usage/' + day, {}, { only: [], add: { [what]: 1 } })], await token()); } catch (e) { if (!e.code) console.error(e); }
+}
+export const lastSeen = () => query({ from: [{ collectionId: 'seen' }], limit: 200 });
+export const usageSince = from => query({ from: [{ collectionId: 'usage' }], where: { fieldFilter: { field: { fieldPath: '__name__' }, op: 'GREATER_THAN_OR_EQUAL', value: { referenceValue: `${ROOT}/usage/${dayOf(from)}` } } }, limit: 40 });
+export const gameTimes = from => query({ from: [{ collectionId: 'games' }], select: { fields: [{ fieldPath: 'at' }] }, where: { fieldFilter: { field: { fieldPath: 'at' }, op: 'GREATER_THAN_OR_EQUAL', value: pack(from) } }, limit: 1000 });
 
 // ---------- ห้องและผลเกม ----------
 

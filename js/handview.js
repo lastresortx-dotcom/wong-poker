@@ -4,6 +4,7 @@ import { decodeHand, encodeHand, frames, hide } from './handlink.js';
 import { tableOdds } from './stats.js';
 import { prefs } from './prefs.js';
 import { tr } from './lang.js';
+import { used } from './cloud.js';
 
 export { fromRoom, handRoute } from './handlink.js';
 
@@ -109,8 +110,8 @@ export function handUI({ h, root, card, pct, openDialog, dlg, langs, goHome }) {
 
   const title = x => tr`มือ #${x.no}`;
   const linkOf = x => `${location.origin}${location.pathname}#h=${encodeHand(x)}`;
-  const copyBtn = (cls, url, input) => { const b = h('button', { type: 'button', class: 'btn wide ' + cls, onclick: async () => { try { await navigator.clipboard.writeText(url()); b.textContent = tr`คัดลอกแล้ว`; } catch { input?.select(); } } }, tr`คัดลอกลิงก์`); return b; };
-  const sendBtn = (cls, url, x) => navigator.share && h('button', { type: 'button', class: 'btn wide ' + cls, onclick: () => navigator.share({ title: title(x), text: tr`ดูมือนี้หน่อย Pot ${fmt(x.pot)}`, url: url() }).catch(() => {}) }, tr`แชร์ไปแอปอื่น`);
+  const copyBtn = (cls, url, input) => { const b = h('button', { type: 'button', class: 'btn wide ' + cls, onclick: async () => { try { await navigator.clipboard.writeText(url()); used('share'); b.textContent = tr`คัดลอกแล้ว`; } catch { input?.select(); } } }, tr`คัดลอกลิงก์`); return b; };
+  const sendBtn = (cls, url, x) => navigator.share && h('button', { type: 'button', class: 'btn wide ' + cls, onclick: () => navigator.share({ title: title(x), text: tr`ดูมือนี้หน่อย Pot ${fmt(x.pot)}`, url: url() }).then(() => used('share')).catch(() => {}) }, tr`แชร์ไปแอปอื่น`);
 
   // หน้าต่างแชร์: เลือกได้ว่าจะใส่ชื่อเพื่อนกับไพ่ของเราไหม และกางดูก่อนได้ว่าเพื่อนจะเห็นอะไร
   function share(hand) {

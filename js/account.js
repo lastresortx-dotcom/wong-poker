@@ -1,6 +1,7 @@
 // หน้าจอบัญชี: login, สมัคร, ลืม PIN, เปลี่ยนชื่อ/PIN, เกมล่าสุด และงานของผู้ดูแล
 import * as cloud from './cloud.js';
 import { tr, locale } from './lang.js';
+import { overviewUI, usageNote } from './overview.js';
 
 const day = d => d.toLocaleDateString(locale(), { day: 'numeric', month: 'short', year: '2-digit' });
 const signed = n => (n > 0 ? '+' : n < 0 ? '−' : '') + Math.abs(n).toLocaleString('en-US');
@@ -36,7 +37,7 @@ export function accountUI({ h, openDialog, closeDialog, onChange, onWaiting }) {
 
   function signUp(n = '') {
     const again = pin(tr`ใส่ PIN อีกครั้ง`, 'new-password'), first = pin(tr`ตั้ง PIN 6 หลัก`, 'new-password');
-    form(tr`สมัครบัญชี`, tr`สมัครครั้งเดียว ใช้ชื่อกับ PIN นี้ได้ทุกเครื่อง อย่าใช้ PIN เดียวกับธนาคาร สมัครแล้วผู้ดูแลกลุ่มต้องกดอนุมัติก่อนถึงจะเล่นได้`, [name(n), first, again, text(tr`รหัสเชิญของกลุ่ม`, { autocomplete: 'off' })], tr`สมัคร`, async (a, b, c, code) => {
+    form(tr`สมัครบัญชี`, tr`สมัครครั้งเดียว ใช้ชื่อกับ PIN นี้ได้ทุกเครื่อง อย่าใช้ PIN เดียวกับธนาคาร สมัครแล้วผู้ดูแลกลุ่มต้องกดอนุมัติก่อนถึงจะเล่นได้` + ' ' + usageNote(), [name(n), first, again, text(tr`รหัสเชิญของกลุ่ม`, { autocomplete: 'off' })], tr`สมัคร`, async (a, b, c, code) => {
       if (b !== c) throw Object.assign(new Error(tr`PIN สองช่องไม่ตรงกัน`), { code: 'match' });
       await cloud.signUp(a, b, code); done();
     }, h('div', { class: 'stackv gap' }, link(tr`มีบัญชีแล้ว`, () => signIn())));
@@ -45,15 +46,16 @@ export function accountUI({ h, openDialog, closeDialog, onChange, onWaiting }) {
   const forgot = () => form(tr`ลืม PIN`, tr`ขอรหัสรีเซ็ตจากผู้ดูแลกลุ่ม ชื่อและสถิติเดิมยังอยู่ครบ`, [name(), text(tr`รหัสรีเซ็ต`, { autocomplete: 'off', autocapitalize: 'characters' }), pin(tr`ตั้ง PIN ใหม่ 6 หลัก`, 'new-password')], tr`ตั้ง PIN ใหม่`,
     async (a, code, p) => { await cloud.claim(a, p, code); done(); });
 
+  const overview = overviewUI({ h, openDialog });
   async function account() {
     const games = h('div', {}, h('p', { class: 'hint' }, tr`กำลังโหลด…`));
     openDialog(h('h2', {}, cloud.me.name),
       h('h3', {}, tr`เกมล่าสุด`), games,
       h('div', { class: 'stackv gap' },
         link(tr`เปลี่ยนชื่อ`, rename), link(tr`เปลี่ยน PIN`, changePin),
-        cloud.me.admin && link(tr`คนรออนุมัติ`, approvals),
+        cloud.me.admin && link(tr`ภาพรวมกลุ่ม`, overview), cloud.me.admin && link(tr`คนรออนุมัติ`, approvals),
         cloud.me.admin ? link(tr`รีเซ็ต PIN ให้เพื่อน`, members) : link(tr`ฉันเป็นผู้ดูแลกลุ่ม`, beAdmin),
-        h('button', { class: 'btn wide danger', onclick: () => { if (confirm(tr`ออกจากระบบในเครื่องนี้ไหม`)) { cloud.signOut(); done(); } } }, tr`ออกจากระบบ`)));
+        h('button', { class: 'btn wide danger', onclick: () => { if (confirm(tr`ออกจากระบบในเครื่องนี้ไหม`)) { cloud.signOut(); done(); } } }, tr`ออกจากระบบ`)), h('p', { class: 'hint' }, usageNote()));
     try {
       const { pid } = cloud.me, list = (await cloud.recentGames(50)).filter(g => g.players[pid]).slice(0, 10);
       games.replaceChildren(list.length ? h('div', { class: 'scroll' }, h('table', {}, h('thead', {}, h('tr', {}, [tr`วันที่`, tr`เกม`, tr`มือ`, tr`ผล`].map(x => h('th', {}, x)))),

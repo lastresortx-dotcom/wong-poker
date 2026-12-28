@@ -1,5 +1,6 @@
-// หน้าจอโหมดฝึก: แท็บ "ฝึก" ในหน้าแรก โจทย์กับคำตอบมาจาก train.js เล่นคนเดียวในเครื่อง ไม่ใช้ฐานข้อมูล
+// หน้าจอโหมดฝึก: แท็บ "ฝึก" ในหน้าแรก โจทย์กับคำตอบมาจาก train.js เล่นคนเดียวในเครื่อง ไม่ใช้ฐานข้อมูล (นอกจากนับว่าวันนี้มีคนใช้)
 import { locale, tr } from './lang.js';
+import { used } from './cloud.js';
 import { HANDS, EDGE, JAM, OPENOPT, ODDS, percent, verdict, jamTable, jamSpot, openSpot, oddsSpot, outsOf, shortcut, addScore, blankScore, whereOf, weak } from './train.js';
 import { RIVER, riverJob } from './river.js';
 import { CHECK, PLAN, dailyAdd, dailySpot, dailyState, dayOf, grid as squares } from './daily.js';
@@ -119,6 +120,7 @@ export function trainUI({ h, card, tiny, openDialog, closeDialog }) {
     if (done) return;
     const r = CHECK[drill](spot, a);
     if (quiz && !keep(a, r)) return next();
+    used(quiz ? 'quiz' : 'train');
     done = { ...r, at: Date.now() };
     if (!quiz) { scores[drill] = addScore(scores[drill], whereOf(spot), r); save(SCORE_KEY, scores); }
     draw();
