@@ -173,8 +173,8 @@ export class River {
     return v;
   }
   step() {
-    const t = ++this.t, x = t ** 1.5;
-    this.up = x / (x + 1); this.old = (t / (t + 1)) ** 2;
+    const t = ++this.t, x = t * Math.sqrt(t), y = t / (t + 1);
+    this.up = x / (x + 1); this.old = y * y;
     for (const me of [0, 1]) this.walk(this.root, me, this.p[me].w, this.p[1 - me].w);
   }
 
@@ -248,7 +248,15 @@ const GAME = { cash: { stack: 100, open: 2.5, dead: .5 }, tour: { stack: 40, ope
 
 // กว่าจะถึง river แต่ละคนทิ้งมือไปบ้างแล้ว: ให้ทุกมือที่ถือได้เล่นอย่างที่คนเล่นเป็นจะเล่น แล้วเหลือไว้ตามสัดส่วน
 // q = มือนี้แข็งแค่ไหนเทียบกับมืออื่นของตัวเอง (0-1), hit = โอกาสที่ไพ่ใบหลังทำให้กลายเป็นมือใหญ่
-const rise = (x, at, soft) => 1 / (1 + Math.exp((at - x) / soft));
+const rise = (x, at, soft) => 1 / (1 + exp((at - x) / soft));
+// Math.exp และ ** ของแต่ละเบราว์เซอร์ปัดเศษทศนิยมตัวท้ายไม่เหมือนกัน แล้วบานปลายจนได้คนละโจทย์ Daily Quiz ต้องเหมือนกันทุกเครื่อง ไฟล์นี้จึงใช้แค่บวก ลบ คูณ หาร และ sqrt
+export function exp(x) {
+  const r = x / 1024;
+  let y = 1;
+  for (let i = 8; i > 0; i--) y = 1 + y * r / i;
+  for (let i = 0; i < 10; i++) y *= y;
+  return y;
+}
 export const PLAY = {
   small: (q, hit) => Math.min(.9, .45 + .42 * rise(q, .7, .04) + (q < .6 ? .6 * hit : 0)),
   big: (q, hit) => Math.min(.86, .14 + .72 * rise(q, .66, .06) + (q < .6 ? 2.4 * hit : 0)),

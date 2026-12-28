@@ -165,7 +165,10 @@ function showHome(message) {
   }
   document.title = tr`The Final Table · Texas Hold'em กับเพื่อน`;
   $('room').hidden = true;
+  const daily = location.hash === '#daily'; // ลิงก์ Daily Quiz ที่เพื่อนแชร์ เปิดแล้วเอาออกจากที่อยู่ กดกลับจะได้ไม่เด้งเข้ามาอีก
+  if (daily) { store.set(TAB_KEY, 'train'); history.replaceState(null, '', location.pathname + location.search); }
   drawAccount();
+  if (daily) train.daily();
   const code = linkCode();
   if (code) $('code').value = code;
   if (message) openDialog(h('p', {}, message));
