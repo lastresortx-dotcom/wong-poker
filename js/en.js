@@ -385,6 +385,7 @@ export const EN = {
   'ไม่เอา': 'No thanks',
   'ซื้อ add-on': 'Buy add-on',
   'ซื้อ add-on แล้ว': 'Add-on bought',
+  'ซื้อ add-on แล้ว {0} คน': '{0} bought the add-on',
   'ไม่ซื้อ add-on': 'No add-on',
   'กลับมาเล่น': 'I\'m back',
   'เล่นต่อเลย': 'Resume now',

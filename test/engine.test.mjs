@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Table, bestHand, score5, newDeck, randomInt, cleanConfig, levelsFor, SPEEDS, estimate, estimateLeft, prizeList, dealShares, payoutFor, cleanPay, PAY_TABLE, positions, halves, maxSeats, anteAt, antesFor, roundAnte, envelopes, CHAMP_FROM } from '../js/engine.js';
 import { fastScore, equity, tableOdds, newGame, recordHand, tallyHand, gameDoc, addCards } from '../js/stats.js';
+import { soundsFor, addonBuys, COIN_GAP } from '../js/prefs.js';
 import { GHOSTS } from '../js/ghosts.js';
 import { recapOf, nicknames } from '../js/recap.js';
 import { rangeOf, totals, season, SEASON, points, ranked, rivals, AWARDS, LUCK, usual, readLuck, mood } from '../js/rank.js';
@@ -340,6 +341,19 @@ test('Add-on: เปิดหลัง level ที่ตั้ง คนละ�
   assert.ok(t.s.addonOpen); assert.equal(t.tick(400001), false);
   assert.ok(t.takeAddon('p1', true)); assert.equal(t.takeAddon('p1', true), false); assert.ok(t.takeAddon('p2', false));
   t.tick(400002); assert.equal(t.s.handNo, 2); assert.equal(chips(t), 2500); assert.equal(t.takeAddon('p2', true), false);
+});
+
+test('Add-on: ภาพที่ส่งบอกว่าใครเพิ่งซื้อ คนละเหรียญ คนไม่ซื้อไม่มีเหรียญ', () => {
+  const t = T([1000, 1000, 1000], { addonAt: 1, addonStack: 500, turnSec: 180 }), see = () => JSON.parse(JSON.stringify(t.viewFor(t.byId('p3').token, 0)));
+  t.s.deadline = 1e9; t.tick(300000); act(t, 'fold'); act(t, 'fold'); t.tick(400000);
+  const a = see(); assert.equal(a.rest.addon, true);
+  t.takeAddon('p1', false); const b = see();
+  assert.deepEqual(addonBuys(a, b), []); assert.deepEqual(soundsFor(a, b), []);
+  t.takeAddon('p2', true); t.takeAddon('p3', true); const c = see();
+  assert.deepEqual(addonBuys(b, c).map(p => p.id), ['p2', 'p3']); assert.deepEqual(soundsFor(b, c), [['coin', 0], ['coin', COIN_GAP]]);
+  t.tick(400002); const d = see(); // คนสุดท้ายตอบแล้วแจกต่อทันที ภาพอาจมาถึงพร้อมมือใหม่
+  assert.equal(d.rest, null); assert.equal(addonBuys(c, d).length, 0); assert.equal(addonBuys(b, d).length, 2);
+  assert.equal(addonBuys(null, c).length, 0); // เพิ่งเข้าห้องหรือสลับโต๊ะ ไม่ย้อนเล่นของเก่า
 });
 
 test('คนตกรอบคืนที่นั่งให้คนใหม่ คนที่ยังซื้อใหม่ได้มีเวลา 1 นาที', () => {

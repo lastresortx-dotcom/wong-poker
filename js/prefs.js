@@ -142,6 +142,8 @@ const SOUNDS = {
   bounty: () => [784, 988, 1175, 1568, 1175, 1568].forEach((f, i) => tone(i * .08, f, .26, .28, 'triangle')),
   ko: () => { tone(0, 220, .35, .5, 'square', 60); noise(0, 500, .25, .5); tone(.18, 880, .25, .2, 'triangle', 440); },
   champ: () => [[0, 523], [.14, 523], [.28, 523], [.42, 698], [.7, 587], [.84, 698], [1, 880]].forEach(([d, f]) => { tone(d, f, .4, .28, 'triangle'); tone(d, f / 2, .4, .16, 'sawtooth'); }),
+  // เหรียญ add-on: สามโน้ตไล่ขึ้นแบบเกมตู้ แต่งเองไม่ได้ยกมาจากเกมไหน ปิดท้ายด้วยเหรียญตกกระทบ
+  coin: () => { tone(0, 1047, .07, .15, 'square'); tone(.06, 1568, .07, .15, 'square'); tone(.12, 2093, .4, .15, 'square'); tone(.12, 4186, .3, .08); chip(.62, .3); },
   say: () => { tone(0, 620, .07, .18, 'sine', 900); tone(.07, 900, .09, .16); },
   end: () => rake(0),
   // นาฬิกางาน onsite ต้องได้ยินทั้งห้อง: ก่อนขึ้นเป็นกริ่งติ๊งต่องสองครั้ง ตอนขึ้นเป็นแตรไล่ขึ้น
@@ -164,6 +166,10 @@ export const awardAt = v => v.result?.showdown ? 1000 : 480;
 
 const ACTION = { Fold: 'fold', Check: 'check', Call: 'call', Bet: 'raise', Raise: 'raise', 'All-in': 'allin' };
 
+// ใครเพิ่งซื้อ add-on ระหว่างภาพก่อนกับภาพนี้ เหรียญของแต่ละคนห่างกัน COIN_GAP ms
+export const COIN_GAP = 220;
+export const addonBuys = (a, b) => !a || b.phase !== 'playing' ? [] : b.players.filter(p => p.addon && a.players.some(q => q.id === p.id && !q.addon));
+
 // เทียบภาพโต๊ะก่อน/หลัง แล้วบอกว่าเกิดอะไรขึ้นบ้าง: [ชื่อเสียง, หน่วงเวลา ms]
 export function soundsFor(a, b) {
   const list = [];
@@ -171,6 +177,7 @@ export function soundsFor(a, b) {
   if (!a || b.phase !== 'playing') return list;
   if (b.result?.out && b.street === 'end' && a.street !== 'end') list.push(['ko', awardAt(b) + 1700]);
   if ((b.canRebuy && !a.canRebuy) || (b.canAddon && !a.canAddon) || (b.deal?.mine === null && !a.deal) || (a.rest && !b.rest) || (a.queue?.pos && !b.queue.pos && b.players.some(p => p.id === b.me && p.seat != null))) list.push(['turn', 400]);
+  addonBuys(a, b).forEach((_, i) => list.push(['coin', i * COIN_GAP]));
   if (b.street && a.handNo !== b.handNo) list.push(['deal', 0], ['blind', 320]);
   else for (const p of b.players) {
     const q = a.players.find(x => x.id === p.id);

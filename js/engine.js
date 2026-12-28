@@ -1432,7 +1432,7 @@ export class Table {
       sb: this.midHand ? s.sb : cur.sb, bb: this.midHand ? s.bb : cur.bb,
       curBet: s.curBet, turn: s.turn, turnNo: s.turnNo, turnLeft: left(s.deadline), turnMs: s.turnMs,
       ante: cur.ante, level: s.level, levelLeft: left(s.levelEnds), next, canSeat: this.canSeatNew(),
-      breakDue: !!s.breakDue, rest: s.breakEnds == null ? null : { left: left(s.breakEnds), addonOnly: s.addonOnly },
+      breakDue: !!s.breakDue, rest: s.breakEnds == null ? null : { left: left(s.breakEnds), addonOnly: s.addonOnly, addon: s.addonOpen },
       waitLeft: left(s.waitEnds), rebuyOpen: this.rebuyOpen, canRebuy: this.canReenter(me), canAddon: this.canAddon(me),
       queue: { pos, n: line.length, names: line.slice(0, 10).map(q => q.name) }, canQueue: !pos && this.canEnter(token),
       keepLeft: line.length && this.canReenter(me) && me.seat != null && !me.noRebuy ? left(me.keepTill) : null,
