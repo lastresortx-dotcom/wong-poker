@@ -20,7 +20,8 @@ export const ALL = CA.length;
 
 const tidy = n => n >= 10 ? Math.round(n * 2) / 2 : Math.round(n * 10) / 10;
 // line = มือจริงที่เล่นไปแล้ว: ยอดรวมที่แต่ละตาลงไปบน river (-1 = fold) ขนาดที่ใช้จริงจะอยู่ในต้นไม้แน่นอน และ d.real บอกว่าเลือกทางไหน
-export function betTree(pot, stack, sizes = [1 / 3, .75, 1.5], line = []) {
+// most = bet กับ raise รวมกันได้กี่ครั้ง (ไม่นับที่เกิดขึ้นจริง)
+export function betTree(pot, stack, sizes = [1 / 3, .75, 1.5], line = [], most = 3) {
   const all = [];
   const bets = real => {
     const out = [];
@@ -48,8 +49,8 @@ export function betTree(pot, stack, sizes = [1 / 3, .75, 1.5], line = []) {
     } else {
       add('fold', me, () => end('fold', paid, 1 - who));
       add('call', other, () => end('show', put(other)));
-      if (other < stack && (raises < 3 || real > other)) {
-        const want = other * (raises === 1 ? 3 : 2.5), to = want >= stack * .65 ? stack : tidy(want), up = real > other ? [...(Math.abs(to / real - 1) > .2 ? [to] : []), real].sort((a, b) => a - b) : [to];
+      if (other < stack && (raises < most || real > other)) {
+        const want = other * (raises === 1 ? 3 : 2.5), to = want >= stack * .65 ? stack : tidy(want), up = real > other ? [...(raises < most && Math.abs(to / real - 1) > .2 ? [to] : []), real].sort((a, b) => a - b) : [to];
         for (const x of up) add('raise', x, l => node(1 - who, put(x), raises + 1, l));
       }
     }
@@ -61,24 +62,28 @@ export function betTree(pot, stack, sizes = [1 / 3, .75, 1.5], line = []) {
 // ให้ทุกทางมีคนเผลอเลือกบ้างนิดเดียว ไม่งั้นคำตอบหลังทางที่ไม่มีใครเลือกจะไม่ถูกฝึก และบอก EV ของทางนั้นผิด
 const SLIP = .002;
 
-// hands = [{ a, b, w }] ของแต่ละคน ไพ่เป็นเลข 0-51
+// hands = [{ a, b, w }] ของแต่ละคน ไพ่เป็นเลข 0-51 เรียงตามแต้มบนกระดานนี้
+export function sides(hands, board) {
+  const p = hands.map(list => {
+    const l = list.map(x => ({ ...x, s: fastScore([x.a, x.b, ...board]) })).sort((x, y) => x.s - y.s), n = l.length;
+    return { n, a: Uint8Array.from(l, x => x.a), b: Uint8Array.from(l, x => x.b), s: Float64Array.from(l, x => x.s), w: Float64Array.from(l, x => x.w), k: l.map(x => x.k) };
+  });
+  for (const me of [0, 1]) { // มือเดียวกันเป๊ะของอีกฝั่ง ใช้ตอนหักไพ่ซ้ำ
+    const at = new Map(), P = p[me], O = p[1 - me];
+    for (let j = 0; j < O.n; j++) at.set(O.a[j] * 52 + O.b[j], j);
+    P.same = Int32Array.from({ length: P.n }, (_, i) => at.get(P.a[i] * 52 + P.b[i]) ?? -1);
+  }
+  return p;
+}
+
 export class River {
-  constructor({ board, pot, stack, hands, sizes, line }) {
-    this.pot = pot; this.t = 0;
-    this.p = hands.map(list => {
-      const l = list.map(x => ({ ...x, s: fastScore([x.a, x.b, ...board]) })).sort((x, y) => x.s - y.s), n = l.length;
-      return { n, a: Uint8Array.from(l, x => x.a), b: Uint8Array.from(l, x => x.b), s: Float64Array.from(l, x => x.s), w: Float64Array.from(l, x => x.w), k: l.map(x => x.k) };
-    });
-    for (const me of [0, 1]) { // มือเดียวกันเป๊ะของอีกฝั่ง ใช้ตอนหักไพ่ซ้ำ
-      const at = new Map(), P = this.p[me], O = this.p[1 - me];
-      for (let j = 0; j < O.n; j++) at.set(O.a[j] * 52 + O.b[j], j);
-      P.same = Int32Array.from({ length: P.n }, (_, i) => at.get(P.a[i] * 52 + P.b[i]) ?? -1);
-    }
-    Object.assign(this, betTree(pot, stack, sizes, line));
-    const N = Math.max(this.p[0].n, this.p[1].n), prep = d => {
+  constructor({ board, pot, stack, hands, sizes, line, raises, p = sides(hands, board) }) {
+    this.pot = pot; this.t = 0; this.p = p;
+    Object.assign(this, betTree(pot, stack, sizes, line, raises));
+    const N = Math.max(p[0].n, p[1].n), prep = d => {
       d.v = new Float64Array(N);
       if (d.end) return;
-      const size = d.kids.length * this.p[d.who].n;
+      const size = d.kids.length * p[d.who].n;
       d.reg = new Float64Array(size); d.sum = new Float64Array(size); d.now = new Float64Array(size);
       d.reach = new Float64Array(N); d.kids.forEach(prep);
     };
@@ -113,7 +118,8 @@ export class River {
     }
     return out;
   }
-  finish(d, me, theirs) {
+  // mine กับ best ใช้ตอน turn ที่จบรอบแล้วยังต้องเล่น river ต่อ (turn.js)
+  finish(d, me, theirs, mine, best) {
     const n = this.p[me].n, v = d.v;
     if (d.end === 'fold') {
       const gain = d.winner === me ? this.pot + d.c[1 - me] : -d.c[me];
@@ -137,7 +143,7 @@ export class River {
     }
   }
   walk(d, me, mine, theirs) {
-    if (d.end) return this.finish(d, me, theirs);
+    if (d.end) return this.finish(d, me, theirs, mine);
     const N = this.p[d.who].n, n = this.p[me].n, A = d.kids.length, { now, reg, sum, v, reach } = d;
     this.plan(d); v.fill(0);
     if (d.who !== me) {
@@ -176,7 +182,7 @@ export class River {
   average() {
     for (const d of this.all) {
       const N = this.p[d.who].n, A = d.kids.length;
-      d.avg ??= new Float64Array(A * N);
+      d.avg ??= new Float64Array(d.now.length);
       for (let i = 0; i < N; i++) {
         let t = 0;
         for (let a = 0; a < A; a++) t += d.sum[a * N + i];
@@ -187,18 +193,22 @@ export class River {
   }
   keep() { this.average(); for (const d of this.all) d.old = d.avg.slice(); }
   swap() { for (const d of this.all) [d.avg, d.old] = [d.old, d.avg]; }
-  // ถึงตาคนที่ route พาไป: น้ำหนักของแต่ละมือที่เล่นมาถึงตรงนี้ และ EV ของแต่ละทางเทียบกับทิ้งไพ่ตอนนี้ (ถ้าเล่นต่อดีที่สุด)
-  look(route) {
+  // เล่นมาตาม route แล้วอยู่จุดไหน และแต่ละมือของทั้งคู่เหลือน้ำหนักเท่าไร
+  reach(route) {
     const w = this.p.map(p => p.w);
     let d = this.root;
     for (const a of route) { const { who, avg } = d, N = this.p[who].n; w[who] = w[who].map((x, i) => x * avg[a * N + i]); d = d.kids[a]; }
-    const me = d.who, n = this.p[me].n, all = this.versus(me, w[1 - me], new Float64Array(n));
+    return { d, w };
+  }
+  // ถึงตาคนที่ route พาไป: น้ำหนักของแต่ละมือที่เล่นมาถึงตรงนี้ และ EV ของแต่ละทางเทียบกับทิ้งไพ่ตอนนี้ (ถ้าเล่นต่อดีที่สุด)
+  look(route) {
+    const { d, w } = this.reach(route), me = d.who, n = this.p[me].n, all = this.versus(me, w[1 - me], new Float64Array(n));
     const evs = d.kids.map(kid => { const v = this.value(kid, me, w[1 - me], true); return Array.from({ length: n }, (_, i) => all[i] > 0 ? v[i] / all[i] + d.paid[me] : 0); });
     return { d, me, mine: w[me], theirs: w[1 - me], all, evs };
   }
   // มูลค่าของแต่ละมือเมื่ออีกฝั่งเล่นตามแผนเฉลี่ย best = เราเลือกทางที่ดีที่สุดทุกมือ ไม่งั้นเล่นตามแผนเช่นกัน
   value(d, me, theirs, best = false) {
-    if (d.end) return this.finish(d, me, theirs);
+    if (d.end) return this.finish(d, me, theirs, null, best);
     const N = this.p[d.who].n, n = this.p[me].n, A = d.kids.length, v = d.v, mine = d.who === me;
     v.fill(mine && best ? -Infinity : 0);
     for (let a = 0; a < A; a++) {

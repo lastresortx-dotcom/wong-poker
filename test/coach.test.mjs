@@ -179,6 +179,23 @@ test('วิเคราะห์: river ตัวต่อตัว ขนา�
   assert.deepEqual(judge(hand({ ...o, me: 'BB', cards: '6s 5s', line: pre + 'BB x, BTN b14, BB f' })), judge(hand({ ...o, me: 'BB', cards: '6s 5s', line: pre + 'BB x, BTN b14, BB f' }))); // เปิดกี่ครั้งก็ได้คำตอบเดิม
 });
 
+test('วิเคราะห์: turn ตัวต่อตัว ไม่รู้ river ล่วงหน้า และบอกทางที่ดีกว่า', () => {
+  const pre = 'UTG f, HJ f, CO f, BTN r2.2, SB f, BB c2.2 / BB x, BTN b2, BB c2 / ', o = { stacks: [40, 40, 40, 40, 40, 40], board: 'Ks 8d 4c 2h' };
+  const turn = x => { const h = hand({ ...o, ...x }), l = replay(h), s = judge(h, x.info).spots.filter(y => y.street === 2).at(-1); return { ...s, text: why(s, l.find(a => a.at === s.at)).join(' ') }; };
+  let s = turn({ me: 'BTN', cards: 'Kd Kc', line: pre + 'BB x, BTN x' }); assert.equal(s.src, 'turn'); assert.equal(s.k, 'miss'); assert.equal(s.best, 'bet'); assert.ok(s.lost > 1.5); assert.ok(/แทนการ check/.test(s.text), s.text); // set ใหญ่สุดไม่ bet
+  s = turn({ me: 'BTN', cards: 'Kd Kc', line: pre + 'BB x, BTN b6, BB f' }); assert.ok(['good', 'right'].includes(s.k)); assert.equal(s.lost, 0);
+  s = turn({ me: 'BTN', cards: 'Kd Kc', line: pre + 'BB x, BTN b1, BB f' }); assert.ok(['miss', 'soft'].includes(s.k) && s.sizing); assert.ok(/เล็กไป/.test(s.text), s.text);
+  s = turn({ me: 'BB', cards: '4s 4d', line: pre + 'BB x, BTN b6, BB f' }); assert.equal(s.k, 'miss'); assert.notEqual(s.best, 'fold'); // set ทิ้ง
+  s = turn({ me: 'BB', cards: 'Qs Ts', line: pre + 'BB x, BTN b12, BB c12' }); assert.equal(s.k, 'miss'); assert.equal(s.best, 'fold'); assert.ok(s.eq[1] < s.need); // ไม่มีคู่ ไม่มีลุ้น เจอ bet ใหญ่
+  s = turn({ me: 'BB', cards: 'Qs Ts', line: pre + 'BB x, BTN b12, BB f' }); assert.ok(['good', 'right'].includes(s.k));
+  s = turn({ me: 'BTN', cards: 'Qd Jc', line: pre + 'BB x, BTN x' }); assert.ok(s.k !== 'miss'); // ไม่ได้ bluff ไม่นับว่าพลาด
+  // river ออกอะไร หรือเล่น river ยังไง คำตัดสินของ turn ต้องเหมือนเดิม
+  const same = ['Ks 8d 4c 2h', 'Ks 8d 4c 2h Kd', 'Ks 8d 4c 2h 7s'].map((board, i) => turn({ me: 'BB', cards: '8s 7c', board, line: pre + 'BB x, BTN b6, BB c6' + ['', ' / BB x, BTN x', ' / BB j29.8, BTN f'][i], net: i * 900 }));
+  assert.deepEqual(same[1], same[0]); assert.deepEqual(same[2], same[0]);
+  // สามคนยังใช้วิธีเดิม ไม่คำนวณเป็นตัวต่อตัว
+  assert.ok(!judge(hand({ ...o, me: 'BTN', cards: 'Kd Kc', line: 'UTG f, HJ f, CO r2.2, BTN c2.2, SB f, BB c2.2 / BB x, CO x, BTN x / BB x, CO x, BTN x' })).spots.some(x => x.src === 'turn'));
+});
+
 test('วิเคราะห์: จัดกลุ่มจุดพลาด', () => {
   const f = { kind: 'fold' }, c = { kind: 'call' }, r = { kind: 'raise' };
   assert.deepEqual([kindOf({ best: 'play' }, f), kindOf({ best: 'fold' }, c), kindOf({ best: 'raise' }, c), kindOf({ best: 'check' }, r), kindOf({ best: 'fold' }, r), kindOf({ best: 'raise', small: 2 }, r), kindOf({ best: 'bet', sizing: true }, r)], ['tight', 'loose', 'passive', 'wild', 'wild', 'size', 'size']);

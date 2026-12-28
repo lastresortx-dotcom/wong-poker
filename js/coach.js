@@ -3,14 +3,18 @@
 // ไพ่ของคู่แข่งเป็นการประมาณ จึงคิดสองแบบเสมอ (เขาเล่นแน่น / เล่นหลวม) จะบอกว่าพลาดเมื่อทั้งสองแบบเห็นตรงกัน
 import { HANDS, OPENS, STACKS, MAX_BEHIND, EDGE, range, handOf } from './train.js';
 import { ALL, BBCALL, CA, CB, KIND, PLAY, River, narrow, not } from './river.js';
+import { Turn, thin } from './turn.js';
 import { fastScore } from './stats.js';
 import { defend, spotOf, wider } from './defend.js';
 
 const RANKS = '23456789TJQKA', SUITS = 'shdc', toInt = c => RANKS.indexOf(c[0]) * 4 + SUITS.indexOf(c[1]);
 const sum = l => l.reduce((a, b) => a + b, 0), clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 const JAM_MAX = 13; // ชิปไม่เกินกี่ BB ใช้ตาราง all-in หรือ fold
-const ROUNDS = 160; // รอบคำนวณ river ต่อหนึ่งแบบ
-const SMALL = 2.6; // กอง river เล็กกว่านี้ (BB) และไม่มีใครลงเยอะ ไม่วิเคราะห์
+const ROUNDS = 160; // รอบคำนวณต่อหนึ่งแบบ ทั้ง river และ turn
+const MOST = 200; // ช่วงมือตอน turn เก็บไว้ราวกี่คู่ไพ่
+const SMALL = 2.6; // กองเล็กกว่านี้ (BB) และไม่มีใครลงเยอะ ไม่วิเคราะห์
+// ผิดกี่ส่วนของกอง (และอย่างน้อยกี่ BB) ถึงเรียกว่าพลาด / พอได้ และไม่เกินเท่าไรถือว่าถูก turn คำนวณแบบย่อ คลาดเคลื่อนได้มากกว่า จึงเผื่อไว้มากกว่า
+const BAR = { 2: { miss: [.08, .6], soft: [.04, .3], fine: [.04, .15] }, 3: { miss: [.06, .4], soft: [.03, .2], fine: [.03, .1] } };
 const RARE = .04; // GTO แทบไม่เล่นแบบที่คู่แข่งเล่นมา ช่วงมือที่คำนวณได้จึงเชื่อไม่ได้
 
 // ลำดับสุ่มตายตัว เปิดดูมือเดิมกี่ครั้งก็ได้คำตอบเดิม
@@ -268,20 +272,21 @@ function* callOdds(c, a, rand) {
   return out.eq[0] >= need ? { ...out, k: big && last && out.eq[0] < .75 && out.eq[0] > need + .04 ? 'good' : 'right', best: 'play', lost: null } : { ...out, k: 'edge', lost: 0 };
 }
 
-// river ตัวต่อตัว: คำนวณ GTO ของมือจริงทั้งรอบ แล้วเทียบทุกตาของเรา
-function* riverSpots(c, foe, rand) {
-  const acts = c.line.filter(a => a.street === 3), first = acts[0], who = [first.who, first.who === c.me ? foe : c.me], me = who.indexOf(c.me), round = x => Math.round(x / c.bb * 100) / 100;
+// turn กับ river ตัวต่อตัว: คำนวณ GTO ของมือจริงทั้งรอบ แล้วเทียบทุกตาของเรา (turn เป็นแบบย่อ ดู turn.js)
+function* solved(c, foe, rand, street) {
+  const acts = c.line.filter(a => a.street === street), first = acts[0], who = [first.who, first.who === c.me ? foe : c.me], me = who.indexOf(c.me), round = x => Math.round(x / c.bb * 100) / 100;
   const pot = round(first.pot), stack = round(Math.min(first.left[c.me], first.left[foe])), games = [];
   const line = acts.map(a => a.kind === 'fold' ? -1 : round(a.kind === 'check' ? a.bet[a.who] : Math.min(a.to, first.left[c.me], first.left[foe])));
   for (const loose of [false, true]) {
-    const w = yield* rangesAt(c, foe, first.at, 2, loose, rand), river = c.board[4], both = [w[0], w[1]].map((x, side) => {
+    const w = yield* rangesAt(c, foe, first.at, street - 1, loose, rand), card = c.board[street + 1], both = [w[0], w[1]].map((x, side) => {
       const top = Math.max(...x), l = [];
-      for (let i = 0; i < ALL; i++) if (x[i] > top * .03 && CA[i] !== river && CB[i] !== river && (!side || (!c.hole.includes(CA[i]) && !c.hole.includes(CB[i])))) l.push({ a: CA[i], b: CB[i], w: x[i], k: KIND[i] });
-      return l;
+      for (let i = 0; i < ALL; i++) if (x[i] > top * .03 && CA[i] !== card && CB[i] !== card && (!side || (!c.hole.includes(CA[i]) && !c.hole.includes(CB[i])))) l.push({ a: CA[i], b: CB[i], w: x[i], k: KIND[i] });
+      return street === 2 ? thin(l, MOST, c.board.slice(0, 4), rand, x => !side && x.a === CA[c.combo] && x.b === CB[c.combo]) : l;
     });
     if (both.some(l => l.length < 3)) return [];
-    const g = new River({ board: c.board, pot, stack, line, hands: me ? [both[1], both[0]] : both });
-    for (let i = 0; i < ROUNDS; i++) { g.step(); if (i % 4 === 3) yield; }
+    const o = { board: c.board.slice(0, street + 2), pot, stack, line, hands: me ? [both[1], both[0]] : both, rand }, g = street === 2 ? new Turn(o) : new River(o);
+    if (g.deal) yield* g.deal();
+    for (let i = 0; i < ROUNDS; i++) { g.step(); if (street === 2 || i % 4 === 3) yield; }
     games.push(g.average());
   }
   const out = [], route = [], often = [1, 1]; // often = คู่แข่งเล่นมาแบบนี้บ่อยแค่ไหนตาม GTO
@@ -289,21 +294,26 @@ function* riverSpots(c, foe, rand) {
   for (const a of acts) {
     const pick = d[0].real;
     if (pick == null) break;
-    if (a.who !== c.me) games.forEach((g, m) => { const P = g.p[1 - me], w = g.look(route).mine, t = sum(w); often[m] = t ? w.reduce((s, x, i) => s + x * d[m].avg[pick * P.n + i], 0) / t : 0; });
-    if (a.who === c.me && !a.auto && Math.min(...often) < RARE) out.push({ at: a.at, street: 3, ...(a.toCall && a.kind !== 'raise' ? yield* callOdds(c, a, rand) : null) });
+    if (a.who !== c.me) games.forEach((g, m) => { const P = g.p[1 - me], w = g.reach(route).w[1 - me], t = sum(w); often[m] = t ? w.reduce((s, x, i) => s + x * d[m].avg[pick * P.n + i], 0) / t : 0; });
+    if (a.who === c.me && !a.auto && Math.min(...often) < RARE) out.push({ at: a.at, street, ...(a.toCall && a.kind !== 'raise' ? yield* callOdds(c, a, rand) : null) });
     else if (a.who === c.me && !a.auto) {
-      const looks = games.map(g => {
+      const looks = [];
+      for (const g of games) {
         const x = g.look(route), P = g.p[me], i = P.a.findIndex((v, j) => v === Math.max(...c.hole) && P.b[j] === Math.min(...c.hole));
         const r = g.ahead(me, x.theirs, new Float64Array(P.n))[i];
-        return { evs: x.evs.map(e => e[i]), eq: (1 + r / x.all[i]) / 2 };
-      });
+        looks.push({ evs: x.evs.map(e => e[i]), eq: (1 + r / x.all[i]) / 2 }); yield;
+      }
       const now = pot + d[0].paid[0] + d[0].paid[1], losses = looks.map(l => Math.max(...l.evs) - l.evs[pick]), tops = looks.map(l => l.evs.indexOf(Math.max(...l.evs)));
+      if (street === 2) { // ทางเดียวกันที่ดีกว่าในทั้งสองแบบ เช่น fold ทั้งที่ call หรือ raise ก็ดีกว่ามาก
+        const gain = d[0].acts.map((_, i) => Math.min(...looks.map(l => l.evs[i] - l.evs[pick]))), i = gain.indexOf(Math.max(...gain));
+        losses.push(gain[i]); tops.fill(i);
+      }
       const lost = Math.min(...losses), names = tops.map(t => d[0].acts[t].name), chose = d[0].acts[pick], best = d[0].acts[tops[0]], agree = names[0] === names[1];
       const other = Math.min(...looks.map(l => Math.max(...l.evs) - Math.max(...l.evs.filter((_, i) => d[0].acts[i].name !== chose.name)))); // ถ้าเลือกอย่างอื่นจะเสียเท่าไร
-      const grade = lost > Math.max(.06 * now, .4) ? agree ? 'miss' : 'soft' : Math.max(...losses) <= Math.max(.03 * now, .1) ? now >= 6 && other > .08 * now && chose.name !== 'check' && (chose.name !== 'fold' || c.pretty(3)) ? 'good' : 'right' : lost > Math.max(.03 * now, .2) ? 'soft' : 'edge';
+      const bar = k => Math.max(BAR[street][k][0] * now, BAR[street][k][1]), grade = lost > bar('miss') ? agree ? 'miss' : 'soft' : Math.max(...losses) <= bar('fine') ? now >= 6 && other > .08 * now && chose.name !== 'check' && (chose.name !== 'fold' || c.pretty(street)) ? 'good' : 'right' : lost > bar('soft') ? 'soft' : 'edge';
       const bluff = ['miss', 'soft'].includes(grade) && ['bet', 'raise'].includes(best.name) && !['bet', 'raise'].includes(chose.name) && Math.max(...looks.map(l => l.eq)) < .4, k = bluff ? 'soft' : grade; // ไม่ได้ bluff ไม่นับว่าพลาด เพราะจะได้ผลไหมขึ้นกับว่าเขายอม fold หรือเปล่า
       const owe = Math.max(0, d[0].paid[1 - me] - d[0].paid[me]);
-      out.push({ at: a.at, street: 3, src: 'river', k, lost: ['miss', 'soft'].includes(k) && !bluff ? lost : 0, bluff, best: best.name, chose: chose.name, sizing: chose.name === best.name, to: best.to, part: (best.to - d[0].paid[1 - me]) / (now + owe), mine: (chose.to - d[0].paid[1 - me]) / (now + owe), allIn: best.allIn, eq: looks.map(l => l.eq).sort((x, y) => x - y), need: owe / (now + owe) });
+      out.push({ at: a.at, street, src: street === 2 ? 'turn' : 'river', k, lost: ['miss', 'soft'].includes(k) && !bluff ? lost : 0, bluff, best: best.name, chose: chose.name, sizing: chose.name === best.name, to: best.to, part: (best.to - d[0].paid[1 - me]) / (now + owe), mine: (chose.to - d[0].paid[1 - me]) / (now + owe), allIn: best.allIn, eq: looks.map(l => l.eq).sort((x, y) => x - y), need: owe / (now + owe) });
     }
     route.push(pick); d = d.map(x => x.kids[pick]);
     if (d[0].end) break;
@@ -313,7 +323,7 @@ function* riverSpots(c, foe, rand) {
 
 // ใกล้ได้เงิน: ตารางกับ odds คิดแค่ชิป การทิ้งไพ่แน่นกว่านั้นอาจถูกแล้ว และทัวร์ที่มีค่าหัว ตามหลวมกว่านั้นอาจถูกแล้ว
 function allow(c, a, r) {
-  if (!r || !['miss', 'soft'].includes(r.k) || !['jam', 'odds', 'rfi'].includes(r.src)) return r;
+  if (!r || !['miss', 'soft'].includes(r.k) || !['jam', 'odds', 'rfi', 'turn'].includes(r.src)) return r;
   if (c.icm && a.kind === 'fold' && (r.lost ?? 1) < 1.5) return { ...r, k: 'edge', lost: 0, icm: true };
   if (c.ko && a.kind !== 'fold' && a.others.some(i => a.left[i] === 0 && a.bet[i] <= a.left[c.me] + a.bet[c.me]) && (r.lost ?? 1) < 1.5) return { ...r, k: 'edge', lost: 0, ko: true };
   return r;
@@ -334,7 +344,8 @@ export function* review(h, { jam, mode, paid = 0, ko = false }) {
       return fastScore([...hole, ...b]) >= 16 ** 5 && hole.some(x => b.some(y => x >> 2 === y >> 2)) || hole[0] >> 2 === hole[1] >> 2;
     },
   };
-  const rand = seeded(h.no * 7919 + hole[0] * 53 + hole[1]), spots = [], own = line.filter(a => a.who === me && !a.auto), odd = h.bomb || h.acts.some(a => a.name === 'Straddle');
+  const rand = seeded(h.no * 7919 + hole[0] * 53 + hole[1]), spots = [], done = {}, own = line.filter(a => a.who === me && !a.auto), odd = h.bomb || h.acts.some(a => a.name === 'Straddle');
+  const tiny = a => a.kind === 'raise' && !a.allIn && a.to / a.pot < .2 && a.pot / bb >= 6 ? { src: 'small', k: 'soft', lost: null, best: 'raise', mine: a.to / a.pot } : null;
   const add = (a, r) => { r = allow(c, a, r); spots.push({ at: a.at, street: a.street, ...(r || {}) }); };
   for (const a of own) {
     yield;
@@ -352,17 +363,18 @@ export function* review(h, { jam, mode, paid = 0, ko = false }) {
       else add(a, facingRaise(c, a, raises, raises.length === 1 && !limps && !before.some(x => x.who === me)));
       continue;
     }
-    if (a.street === 3 && a.others.length === 1 && a.left[me] + a.bet[me] > 0) {
-      const first = line.find(x => x.street === 3), foe = a.others[0];
+    if (a.street >= 2 && a.others.length === 1 && a.left[me] + a.bet[me] > 0) {
+      const first = line.find(x => x.street === a.street), foe = a.others[0];
       if (first.others.length === 1 && first.left[foe] > 0 && first.left[me] > 0) {
-        if (first.pot < SMALL * bb && !line.some(x => x.street === 3 && x.to >= SMALL * bb)) { add(a, null); continue; } // กองเล็กมาก ได้เสียไม่ถึง 1 BB ไม่คุ้มเวลาคำนวณ
-        if (!spots.some(s => s.src === 'river')) spots.push(...(yield* riverSpots(c, foe, rand)));
-        continue;
+        if (first.pot < SMALL * bb && !line.some(x => x.street === a.street && x.to >= SMALL * bb)) { add(a, a.street === 2 && a.toCall ? yield* callOdds(c, a, rand) : null); continue; } // กองเล็กมาก ได้เสียไม่ถึง 1 BB ไม่คุ้มเวลาคำนวณ
+        const r = done[a.street] ??= yield* solved(c, foe, a.street === 2 ? seeded(h.no * 7919 + hole[0] * 53 + hole[1] + 1) : rand, a.street); // turn สุ่มแยก คำตอบของ river จะได้ไม่ขึ้นกับมัน
+        const s = r.find(x => x.at === a.at);
+        if (a.street === 3) { if (s) spots.push(s); continue; }
+        if (s?.k) { add(a, s); continue; } // turn ที่คำนวณไม่ได้ ใช้วิธีเดิมข้างล่าง
       }
     }
     if (a.toCall) add(a, yield* callOdds(c, a, rand));
-    else if (a.kind === 'raise' && !a.allIn && a.to / a.pot < .2 && a.pot / bb >= 6) add(a, { src: 'small', k: 'soft', lost: null, best: 'raise', mine: a.to / a.pot });
-    else add(a, null);
+    else add(a, tiny(a));
   }
   const has = k => spots.some(s => s.k === k);
   return { spots, k: ['miss', 'soft', 'good', 'right', 'edge'].find(has) || null, lost: sum(spots.map(s => s.lost || 0)) };
