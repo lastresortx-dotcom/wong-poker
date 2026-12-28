@@ -419,6 +419,13 @@ dialog .eta { top: -20px; }
 .champ .shout { font-family: "Bai Jamjuree", sans-serif; font-weight: 700; color: #ffd34d; }
 #scene.champ { background: #0b0c0ef5; cursor: pointer; }
 .champ .card-in { padding: 20px; }
+#closing { position: absolute; z-index: 5; inset: 0 0 auto; text-align: center; pointer-events: none; } /* เตือนก่อนปิด rebuy: หัวโต๊ะ ไม่ทับข้อความกลางโต๊ะ */
+#closing .card-in { padding: 8px 14px 12px; gap: 2px; border-radius: 12px; background: #ffd34d; color: #231a12; box-shadow: 0 4px 16px #000a; }
+#closing.last .card-in { background: #8e1420; color: #fff; }
+#closing .shout { font: 700 clamp(2rem, 10vw, 3.2rem)/1.15 "Bai Jamjuree", sans-serif; }
+#closing p { font-size: 1.05rem; font-weight: 600; line-height: 1.35; }
+#closing span { white-space: nowrap; }
+#closing .more { margin-top: 4px; padding: 1px 12px; border-radius: 12px; background: #231a12; color: #ffd34d; }
 .cup { font-size: 4.6rem; line-height: 1.1; }
 .champ ol { margin: 8px 0 14px; padding-left: 24px; width: min(280px, 80vw); text-align: left; font-variant-numeric: tabular-nums; }
 .champ li { padding: 4px 0; border-bottom: 1px solid #fff3; }
@@ -803,3 +810,4 @@ th { white-space: nowrap; }
 }
 @media (max-width: 374px) { #tables small { display: block; margin: 0; font-size: .74rem; line-height: 1.1; } }
 @media (max-width: 340px) { :root:not(.wide) #potText span { display: block; font-size: .8rem; line-height: 1.1; } }
+@media (max-height: 500px) and (min-width: 560px) { #closing .card-in { padding: 3px 12px 5px; gap: 0; } #closing .shout { font-size: 1.35rem; } #closing p { font-size: .82rem; line-height: 1.3; } #closing .more { margin: 0; } } /* มือถือแนวนอน ไม่บังไพ่กลาง */

@@ -18,6 +18,7 @@ import { GHOSTS, GHOSTS_EN } from './ghosts.js';
 import { tr, trLine, lang, locale } from './lang.js';
 import { prefs, setPref, applyPrefs, canTall, THEMES, DIGITS, GROUPS, play, buzz, soundsFor, awardAt, addonBuys, COIN_GAP } from './prefs.js';
 import { topThemes } from './popular.js';
+import { closing, markAt } from './closing.js';
 
 const $ = id => document.getElementById(id);
 const fmt = n => Number(n).toLocaleString('en-US');
@@ -570,7 +571,7 @@ function enter(code, name, host, take = false) { // take = ย้ายที่
   if (typeof Peer === 'undefined') { showHome(); return openDialog(h('p', {}, tr`โหลดระบบเชื่อมต่อไม่สำเร็จ เช็กอินเทอร์เน็ตแล้วรีเฟรชหน้านี้`)); }
   history.replaceState(null, '', location.pathname + location.search + '#' + code);
   $('home').hidden = true; $('room').hidden = false;
-  closeScene(); onChat([]); faces.clear();
+  closeScene(); hideClosing(); closingSaid = ''; onChat([]); faces.clear();
   view = null; barKey = null; plan = null; autoTurn = 0; seen = { hand: 0, board: 0, board2: 0 };
   for (const id of ['seats', 'ghosts', 'board', 'board2', 'potText', 'say', 'bar', 'bubbles', 'fly']) $(id).replaceChildren();
   $('crowd').hidden = true;
@@ -1500,6 +1501,7 @@ function tickClock() {
     const then = cfg.breakEvery && (level + 1) % cfg.breakEvery === 0 ? tr`พักเบรก` : cfg.addonAt === level + 1 ? tr`ช่วง add-on` : `→ ${fmt(next.sb)}/${fmt(next.bb)}` + (next.ante && !view.ante ? tr` เริ่มมี ante` : '');
     lv.textContent = tr`Lv ${level + 1} อีก ${clock(s)} ${then}`;
   }
+  tellClosing(t);
   const startNote = $('startNote');
   if (startNote) {
     const go = view.goLeft != null, min = view.startMin, here = view.players.filter(p => p.conn && (p.seat != null || p.tb != null)).length;
@@ -1527,6 +1529,27 @@ function tickClock() {
   }
 }
 setInterval(tickClock, 200);
+
+// ป้ายใหญ่บนหัวโต๊ะ ไม่บังไพ่กลางและปุ่ม เพิ่งเข้ามาระหว่าง level สุดท้ายก็ได้เห็นหนึ่งครั้ง
+let closingSaid = '', closingTimer = 0;
+function hideClosing() { clearTimeout(closingTimer); $('closing').hidden = true; }
+function tellClosing(t) {
+  const c = view.phase === 'playing' && view.levelLeft != null && !view.deal && closing(view);
+  if (!c) return hideClosing();
+  if (view.paused) return;
+  const s = Math.max(0, Math.ceil((levelEnd - t) / 1000)), mark = markAt(s, view.cfg.levelMin), key = [c.level, c.late, c.rebuy, mark].join();
+  if (key === closingSaid || !s) return;
+  closingSaid = key;
+  const what = c.late && c.rebuy ? tr`จบ level นี้ ปิด buy-in เข้าสาย และ rebuy` : c.late ? tr`จบ level นี้ ปิด buy-in เข้าสาย` : tr`จบ level นี้ ปิด rebuy`;
+  const left = mark && mark - s < 5 ? tr`เหลือ ${mark / 60} นาที` : tr`เหลือ ${clock(s)}`;
+  $('closing').className = mark === 60 ? 'last' : '';
+  $('closing').replaceChildren(h('div', { class: 'card-in' }, h('b', { class: 'shout' }, mark ? left : tr`Level สุดท้าย!`), h('p', {}, what, !mark && [' · ', h('span', {}, left)]),
+    c.addon && h('p', { class: 'more' }, tr`ยังมี add-on ${fmt(c.addon.chips)} ชิป หลังจบ level ${c.addon.at}`)));
+  $('closing').hidden = false;
+  play('closing');
+  clearTimeout(closingTimer);
+  closingTimer = setTimeout(hideClosing, 7000);
+}
 
 // ---------- หน้าต่างย่อย ----------
 
