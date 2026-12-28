@@ -282,6 +282,7 @@ export const is72o = ([a, b]) => a[1] !== b[1] && [a[0], b[0]].sort().join('') =
 export const cleanName = n => String(n ?? '').replace(/\s+/g, ' ').trim().slice(0, 16) || 'ไม่มีชื่อ';
 const sum = (arr, f) => arr.reduce((t, x) => t + f(x), 0);
 
+const LOG_BYTES = 1800, bytes = new TextEncoder();
 const RUNOUT_MS = 2400; // all-in แล้วเว้นก่อนเปิดไพ่ใบถัดไป ให้ทันอ่านโอกาสชนะ
 const START_MAX = 30 * 86400000; // ตั้งเวลาเริ่มล่วงหน้าได้ไม่เกิน 30 วัน
 const GO_MS = 30000; // คนครบแล้วนับถอยหลังเท่านี้ก่อนเริ่มเอง ให้ทันตั้งตัว
@@ -358,6 +359,13 @@ export class Table {
   }
   log(text) { this.s.log.push(text); if (this.s.log.length > 40) this.s.log.shift(); }
   tell(text) { for (const t of this.tables) t.log(text); } // เรื่องของทั้งทัวร์
+  // เหตุการณ์ล่าสุดที่ส่งให้ทุกจอ 15 บรรทัด น้อยกว่านั้นถ้าบรรทัดยาวมาก (แบ่งกองกันหลายคน) เพราะข้อความหนึ่งมีได้ไม่เกิน 16 KB
+  recent() {
+    const out = [];
+    let left = LOG_BYTES;
+    for (const x of this.s.log.slice(-15).reverse()) { left -= bytes.encode(JSON.stringify(x)).length; if (left < 0) break; out.unshift(x); }
+    return out;
+  }
 
   // เลื่อนเวลาทุกตัว (ใช้ตอนเลิกพัก หรือเจ้าห้องรีเฟรชหน้า)
   shift(ms) {
@@ -1432,7 +1440,7 @@ export class Table {
       pot: sum(this.here(), p => p.total) + s.ante, pots: this.pots(p => p.total - p.bet).map(p => p.amount),
       bomb: s.bomb, board2: s.board2, vote: s.vote && { yes: s.vote, left: left(s.nextAt) }, bankOn: s.bankOn, newRules: s.newRules,
       bombNext: s.bombNext, bombIn: !this.cash ? null : s.bombNext ? 1 : s.cfg.bombEvery ? s.cfg.bombEvery - s.handNo % s.cfg.bombEvery : null,
-      rake: s.rake, result: s.result, recap: !!s.recap, shuffled: s.handNo > 0 && s.shuffled === s.handNo, log: s.log.slice(-15), opts: me && s.turn === me.id ? this.options(me) : null,
+      rake: s.rake, result: s.result, recap: !!s.recap, shuffled: s.handNo > 0 && s.shuffled === s.handNo, log: this.recent(), opts: me && s.turn === me.id ? this.options(me) : null,
       players: s.players.map(p => p.seat == null || p.tb !== this.no ? { // ไม่ได้นั่งโต๊ะนี้: ส่งเท่าที่ใช้ในหน้าสรุป
         id: p.id, name: p.name, seat: null, ...(two && p.seat != null && { tb: p.tb }), conn: p.conn, stack: p.stack, total: p.total, bought: p.bought, place: p.place, buys: p.buys, ...(this.cash && { tops: p.tops }), addon: p.addon, noRebuy: p.noRebuy, boo: p.boo, cards: [], ...bonus(p),
       } : ({

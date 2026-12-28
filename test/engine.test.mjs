@@ -960,6 +960,12 @@ test('ประวัติมือ: ไพ่ที่ไม่ได้เป
   t.showCards('p1'); assert.equal(row('p2', 'p1').cards.length, 2);
 });
 
+test('เหตุการณ์ล่าสุด: ปกติส่ง 15 บรรทัด บรรทัดยาวมากส่งเท่าที่ไหว โดยเอาของใหม่ไว้ก่อน', () => {
+  const t = Table.create({ mode: 'cash', sb: 5, stack: 1000 }), got = x => { t.s.log = Array.from({ length: 40 }, (_, i) => i + ' ' + x); return t.viewFor(null, 0).log.map(y => parseInt(y)); };
+  assert.deepEqual(got('ต้น ได้ 1,500 · Two Pair'), Array.from({ length: 15 }, (_, i) => 25 + i));
+  assert.deepEqual(got('ก'.repeat(200)), [38, 39]);
+});
+
 test('ข้อความที่ส่งให้เพื่อนเล็กกว่า 16 KB เสมอ', () => {
   const size = x => new TextEncoder().encode(JSON.stringify(x)).length;
   const top = cleanConfig({ mode: 'tournament', sb: 100000, stack: 1e7, levels: Array(40).fill(1e9), antes: Array(40).fill(1e9), anteBy: 'all' });
