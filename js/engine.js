@@ -1334,6 +1334,12 @@ export class Table {
     if (s.history.length > HISTORY * this.tables.length) s.history.shift();
     // ส่วนที่ตัววิเคราะห์มือต้องใช้: ตำแหน่ง ชิปตอนเริ่มมือ และทัวร์เหลือกี่คน
     const more = { pos, stacks: Object.fromEntries(this.here().filter(p => p.inHand).map(p => [p.id, p.startStack])), left: this.main.s.players.filter(p => p.inHand || p.stack > 0).length };
+    if (this.main.closed && this.money()) { // เงินรางวัลนิ่งแล้ว ตกรอบคือตกจริง: ชิปของคนที่ไม่ได้อยู่ในมือนี้ และค่าหัวตอนเริ่มมือ (mystery = เฉลี่ยซองที่เหลือ)
+      const mode = s.cfg.bountyMode, shut = this.main.s.env?.filter(e => !e.to) || [], head = p => mode === 'mystery' ? Math.round(sum(shut, e => e.v) / (shut.length || 1)) : p.head;
+      const chips = p => p.tb !== this.no && p.inHand && this.at(p).midHand ? p.startStack : p.stack; // อีกโต๊ะเล่นค้างอยู่ ใช้ชิปก่อนเริ่มมือนั้น
+      const others = this.main.s.players.filter(p => !(p.tb === this.no && p.inHand) && p.out == null && chips(p) > 0);
+      Object.assign(more, { others: others.map(chips) }, mode !== 'off' && { heads: Object.fromEntries(this.here().filter(p => p.inHand).map(p => [p.id, head(p)])), otherHeads: others.map(head) });
+    }
     s.ante = 0;
     for (const p of this.here()) { p.bet = 0; p.total = 0; p.allIn = p.allIn && p.stack === 0; }
 

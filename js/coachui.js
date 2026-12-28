@@ -3,6 +3,7 @@ import * as cloud from './cloud.js';
 import { readHands } from './hands.js';
 import { replay, review } from './coach.js';
 import { jamTable } from './train.js';
+import { equityTable, prizesOf } from './icm.js';
 import { FEW, readStyle, sumStyle, usualOf } from './style.js';
 import { locale, tr } from './lang.js';
 
@@ -85,6 +86,9 @@ export function why(s, a) {
     else if (s.bluff) out.push(turn ? tr`ไพ่ยังเป็นรอง แต่ตรงนี้เป็นจังหวะ bluff ที่ดี (${best}) ถ้าคิดว่าเขายอม fold` : tr`เปิดไพ่น่าจะแพ้ แต่ตรงนี้เป็นจังหวะ bluff ที่ดี (${best}) ถ้าคิดว่าเขายอม fold`);
     else out.push(s.sizing && a.kind === 'raise' ? s.part > s.mine ? tr`ลงเล็กไป ควร ${best}` : tr`ลงใหญ่ไป ควร ${best}` : tr`ควร ${best} แทนการ ${did}`);
   }
+  if (s.src === 'jam' && s.money) out.push(tr`คิดจากเงินรางวัลและชิปจริงของทุกคน`);
+  if (s.src === 'odds' && s.money && s.need - s.chip >= .02) out.push(tr`ถ้านับแค่ชิป ชนะ ${pct(s.chip)}% ก็พอ แต่ชิปที่เสียมีค่ากว่าชิปที่ได้เมื่อคิดเป็นเงินรางวัล`);
+  if (s.src === 'odds' && s.money && s.chip - s.need >= .02) out.push(s.heads ? tr`ถ้านับแค่ชิปต้องชนะ ${pct(s.chip)}% แต่มีค่าหัวให้ จึงตามได้หลวมขึ้น` : tr`ถ้านับแค่ชิปต้องชนะ ${pct(s.chip)}% แต่ถ้ามีคนตกรอบ อันดับคุณขยับขึ้นด้วย`);
   if (s.icm) out.push(tr`ใกล้ได้เงินรางวัล fold แน่นกว่าปกติได้`);
   if (s.ko) out.push(tr`มีค่าหัวให้ลุ้น call หลวมกว่าปกติได้`);
   return out;
@@ -92,7 +96,7 @@ export function why(s, a) {
 const span = ([a, b]) => pct(a) === pct(b) ? pct(a) + '%' : `${pct(a)}–${pct(b)}%`;
 
 export function coachUI({ h, tiny, openDialog, share, onSignedOut }) {
-  let run = 0, table = null;
+  let run = 0, table = null, eq = null;
   const done = new Map(); // เกมที่วิเคราะห์แล้ว เปิดซ้ำไม่ต้องคิดใหม่
   const none = text => h('p', { class: 'hint' }, text), wait = ms => new Promise(r => setTimeout(r, ms));
   const when = g => new Date(g.at).toLocaleDateString(locale(), { day: 'numeric', month: 'short' }) + ' ' + new Date(g.at).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' });
@@ -102,9 +106,10 @@ export function coachUI({ h, tiny, openDialog, share, onSignedOut }) {
   async function analyse(id, hands, info, alive, tell) {
     if (done.has(id)) return done.get(id);
     table ??= jamTable((await import('./jam.js')).default);
+    eq ??= equityTable((await import('./eq2.js')).default);
     const out = [];
     for (const [i, hand] of hands.entries()) {
-      const job = review(hand, { jam: table, ...info });
+      const job = review(hand, { jam: table, eq, ...info });
       let r = null;
       try {
         for (let end = performance.now() + 20; ;) {
@@ -212,7 +217,9 @@ export function coachUI({ h, tiny, openDialog, share, onSignedOut }) {
           if (!on()) return;
           const hands = doc ? readHands(doc.list) : [], say = none(tr`กำลังวิเคราะห์…`), bar = h('i', {});
           if (doc) box.replaceChildren(say, h('div', { class: 'bar' }, bar));
-          const list = await analyse(g.id, hands, { mode: doc?.mode, paid: doc?.paid, ko: doc?.ko }, on, i => { bar.style.width = (i + 1) / hands.length * 100 + '%'; say.textContent = tr`กำลังวิเคราะห์ ${num(i + 1)}/${num(hands.length)} มือ`; });
+          const old = doc?.mode === 'tournament' && doc.paid && !hands[0]?.pay, prizes = old ? prizesOf(await cloud.gameSheet(g.id).catch(() => null), doc.paid) : null; // เกมก่อนมีเงินรางวัลเก็บไว้กับมือ
+          if (!on()) return;
+          const list = await analyse(g.id, hands, { mode: doc?.mode, paid: doc?.paid, ko: doc?.ko, prizes }, on, i => { bar.style.width = (i + 1) / hands.length * 100 + '%'; say.textContent = tr`กำลังวิเคราะห์ ${num(i + 1)}/${num(hands.length)} มือ`; });
           if (list && on()) result(g.id, list, box, styles);
         } catch (e) { if (on()) failed(e, () => open(g)); }
       };

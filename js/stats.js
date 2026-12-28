@@ -254,7 +254,7 @@ export function gameDoc(g, t, { room, host, done, ended = done, now, accounts = 
   // คนที่เล่นไปแล้วแต่ไม่ได้อยู่ในรายชื่อโต๊ะแล้ว ยังเก็บสถิติไว้
   for (const pid in g.players) players[pid] ??= { ...g.players[pid], name: Object.values(accounts).find(a => a.pid === pid)?.name || '' };
   const themes = countThemes(g.themes, Object.keys(players).filter(pid => players[pid].h));
-  const extra = { mode: c.mode, ...(m && { paid: Math.min(s.players.length, payoutFor(c, s.players.length).length), ko: c.bountyMode !== 'off' }) }, hands = ended ? splitHands(g.log) : {};
+  const extra = { mode: c.mode, ...(m && { paid: Math.min(s.players.length, payoutFor(c, s.players.length).length), ko: c.bountyMode !== 'off' }) }, hands = ended ? splitHands(g.log, m && { prizes: m.prizes, ko: c.bountyMode }) : {};
   return {
     id: g.id, v: 1, room, host, mode: c.mode, at: g.at, end: now, done, hands: g.hands, rake: g.rake || 0, bb: c.bb,
     entries: s.players.length, guests: s.players.filter(p => !accounts[p.token]).length, prizes: !!m,
