@@ -368,7 +368,7 @@ dialog .eta { top: -20px; }
 #table > #stat span { padding: 0; background: none; color: inherit; }
 #table > #stat span:nth-child(odd) { justify-self: end; }
 .raising #table > #stat, .twice > #stat { display: none; } /* โต๊ะเหลือที่ไม่พอ */
-.mine td { background: color-mix(in srgb, var(--call) 45%, transparent); }
+.mine td { background: color-mix(in srgb, var(--ink) 14%, transparent); } /* จากสีตัวหนังสือ เลขเขียวแดงจะได้อ่านออกทุกธีม */
 
 /* ฉากตกรอบและแชมป์ */
 #scene { position: fixed; inset: 0; z-index: 4; display: grid; place-items: center; overflow: hidden; color: #fff; text-align: center; }
@@ -429,7 +429,7 @@ button.env.sel { opacity: 1; outline: 3px solid #ffd34d; outline-offset: 2px; }
 .no-anim :is(.env, .big, .paper, .flap, .got) { animation: none; }
 
 /* อันดับของกลุ่ม */
-.seg { border: 0; margin: 0; padding: 0; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; min-width: 0; border-radius: 10px; background: var(--field); }
+.seg { border: 0; margin: 0; padding: 0; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; min-width: 0; border-radius: 10px; background: var(--field); color: var(--ink); }
 .seg label { position: relative; cursor: pointer; }
 .seg input { position: absolute; opacity: 0; }
 .seg span { display: grid; place-items: center; min-height: 42px; padding: 4px; border-radius: 10px; font-weight: 600; font-size: .95rem; }
