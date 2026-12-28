@@ -48,8 +48,8 @@ export function handUI({ h, root, card, pct, openDialog, dlg, langs, goHome }) {
       if (!odds.has(k)) odds.set(k, tableOdds({ street: 'run', board: f.board, board2: f.board2, players: seats.map(s => ({ id: s.i, inHand: true, folded: f.folded[s.i], show: true, cards: s.cards || [] })) }));
       return odds.get(k);
     }
-    const made = (s, f) => { // เปิดสองรอบได้มือแบบเดียวกันบอกครั้งเดียว
-      if (f.folded[s.i] || !s.cards?.every(Boolean) || f.board.length < 5) return '';
+    const made = (s, f) => { // ชนะเพราะคนอื่น fold ไม่บอกชื่อมือ เปิดสองรอบได้มือแบบเดียวกันบอกครั้งเดียว
+      if (f.folded.filter(x => !x).length < 2 || f.folded[s.i] || !s.cards?.every(Boolean) || f.board.length < 5) return '';
       return [...new Set([f.board, f.board2].filter(Boolean).map(b => bestHand([...s.cards, ...b]).name))].join(' / ');
     };
 
