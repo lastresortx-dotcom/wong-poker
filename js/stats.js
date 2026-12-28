@@ -2,6 +2,7 @@
 // ยอดที่เป็น BB เก็บเป็น BB x 100 (จำนวนเต็ม) และไม่เก็บไพ่ที่ไม่ได้เปิดให้เห็นบนโต๊ะ
 import { payoutFor, fullPts } from './engine.js';
 import { splitHands } from './hands.js';
+import { countThemes } from './popular.js';
 
 const RANKS = '23456789TJQKA', SUITS = 'shdc';
 const toInt = c => RANKS.indexOf(c[0]) * 4 + SUITS.indexOf(c[1]);
@@ -241,12 +242,13 @@ export function gameDoc(g, t, { room, host, done, ended = done, now, accounts = 
   }
   // คนที่เล่นไปแล้วแต่ไม่ได้อยู่ในรายชื่อโต๊ะแล้ว ยังเก็บสถิติไว้
   for (const pid in g.players) players[pid] ??= { ...g.players[pid], name: Object.values(accounts).find(a => a.pid === pid)?.name || '' };
+  const themes = countThemes(g.themes, Object.keys(players).filter(pid => players[pid].h));
   const extra = { mode: c.mode, ...(m && { paid: Math.min(s.players.length, payoutFor(c, s.players.length).length), ko: c.bountyMode !== 'off' }) }, hands = ended ? splitHands(g.log) : {};
   return {
     id: g.id, v: 1, room, host, mode: c.mode, at: g.at, end: now, done, hands: g.hands, rake: g.rake || 0, bb: c.bb,
     entries: s.players.length, guests: s.players.filter(p => !accounts[p.token]).length, prizes: !!m,
     ...(m && { buyIn: c.buyIn, pool: m.pool, fee: m.fee, bounty: c.bountyMode, dealt: s.dealt?.method || '' }),
-    pids: Object.keys(players), players, top: g.top, ...(ended && luckOf(g.cards)),
+    pids: Object.keys(players), players, top: g.top, ...(Object.keys(themes).length && { themes }), ...(ended && luckOf(g.cards)),
     ...(Object.keys(hands).length && { own: Object.fromEntries(Object.entries(hands).map(([pid, x]) => [pid, { ...extra, ...x }])) }), // แยกส่งให้เจ้าตัว ไม่อยู่ในใบผลเกม
   };
 }

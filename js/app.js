@@ -13,6 +13,7 @@ import { tableOdds } from './stats.js';
 import { GHOSTS, GHOSTS_EN } from './ghosts.js';
 import { tr, trLine, lang, locale } from './lang.js';
 import { prefs, setPref, applyPrefs, canTall, THEMES, DIGITS, GROUPS, play, buzz, soundsFor, awardAt } from './prefs.js';
+import { topThemes } from './popular.js';
 
 const $ = id => document.getElementById(id);
 const fmt = n => Number(n).toLocaleString('en-US');
@@ -564,7 +565,7 @@ function enter(code, name, host, take = false, watch = false) { // take = ย้
   $('crowd').hidden = true;
   clearPot(); setPile(0);
   $('info').textContent = tr`ห้อง ${code}`;
-  const opts = { code, token, name, onView, onStatus, onSay, onHistory, onSeason, onRecap, onChat, onFace, face: myFace() };
+  const opts = { code, token, name, onView, onStatus, onSay, onHistory, onSeason, onRecap, onChat, onFace, face: myFace(), theme: prefs.theme };
   onStatus('connecting');
   net = host ? new Host({ ...opts, ...host }) : new Client({ ...opts, take, watch });
   keepAwake();
@@ -1726,15 +1727,34 @@ function closeRoom() {
 }
 function exitRoom() { dlg.close(); if (net.isHost) exit(); else net.do({ t: 'close' }); }
 
+// ธีมยอดนิยมของกลุ่ม จำไว้ในเครื่อง ถามใหม่ไม่เกินวันละสองครั้ง
+const TOP_KEY = 'poker-top-themes' + profile;
+function topCache() { try { return JSON.parse(store.get(TOP_KEY)) || {}; } catch { return {}; } }
+const popular = () => { const { top } = topCache(); return cloud.me && Array.isArray(top) ? THEMES.map(t => t[0]).filter(id => top.includes(id)).sort((a, b) => top.indexOf(a) - top.indexOf(b)) : []; };
+async function loadPopular() { // true = อันดับเปลี่ยน
+  if (!cloud.me || Date.now() - (topCache().at || 0) < 12 * 36e5) return false;
+  try {
+    const was = popular().join(), top = topThemes(await cloud.themeUse(Date.now() - 60 * 864e5), THEMES.map(t => t[0]));
+    store.set(TOP_KEY, JSON.stringify({ at: Date.now(), top }));
+    return top.join() !== was;
+  } catch (e) { if (!e.code) console.error(e); return false; } // ไม่มีเน็ตก็เลือกธีมได้ตามปกติ
+}
+
 function settings() {
   const change = (k, v) => {
     setPref(k, v);
     $('sayBtn').hidden = !prefs.emotes;
     redraw();
   };
-  const swatches = THEMES.map(([id, name]) => h('label', { class: 'swatch' },
-    h('input', { type: 'radio', name: 'theme', checked: prefs.theme === id, onchange: () => change('theme', id) }),
-    h('span', { class: 'mini', 'data-theme': id }, h('i'), h('b')), tr(name)));
+  const swatch = (id, rank) => h('label', { class: 'swatch' },
+    h('input', { type: 'radio', name: 'theme', checked: prefs.theme === id, onchange: () => { change('theme', id); net?.do({ t: 'theme', id }); } }),
+    h('span', { class: 'mini', 'data-theme': id }, h('i'), h('b'), rank && h('em', { 'aria-label': tr`อันดับ ${rank}` }, rank)), tr(THEMES.find(t => t[0] === id)[1]));
+  const themes = h('div', { class: 'stackv' }), drawThemes = top => themes.replaceChildren(...[
+    top.length && h('p', { class: 'hint' }, tr`ใช้บ่อยสุดในกลุ่ม (60 วันล่าสุด)`), top.length && h('div', { class: 'swatches top' }, top.map((id, i) => swatch(id, i + 1))),
+    top.length && h('p', { class: 'hint' }, tr`ธีมอื่น`), h('div', { class: 'swatches' }, THEMES.filter(([id]) => !top.includes(id)).map(([id]) => swatch(id))),
+  ].filter(Boolean));
+  drawThemes(popular());
+  loadPopular().then(changed => { if (changed && !themes.contains(document.activeElement)) drawThemes(popular()); });
   const switches = list => list.filter(([k]) => k === 'tall' ? canTall() : k !== 'vibrate' || navigator.vibrate).map(([k, label, demo]) => h('label', { class: 'switch' }, tr(label),
     h('input', { type: 'checkbox', role: 'switch', checked: prefs[k], onchange: e => {
       change(k, e.target.checked);
@@ -1750,7 +1770,7 @@ function settings() {
   openDialog(h('h2', {}, tr`ตั้งค่า`), h('p', { class: 'hint' }, tr`มีผลเฉพาะเครื่องคุณ เพื่อนไม่เห็น`),
     h('h3', {}, 'ภาษา / Language'), langPicker('lang2', () => { if (live.on) { live.redraw(); return settings(); } if (!net) return reloadHome(); if (view) { barKey = null; render(); } settings(); }),
     h('h3', {}, tr`รูปโปรไฟล์`), facePicker(),
-    h('h3', {}, tr`ธีมโต๊ะ`), h('div', { class: 'swatches' }, swatches),
+    h('h3', {}, tr`ธีมโต๊ะ`), themes,
     h('h3', {}, tr(screenName)), h('p', {}, tr`ขนาดตัวเลขและหน้าไพ่`), digits, h('div', {}, switches(screen)),
     h('h3', {}, tr(soundName)), h('div', {}, switches([master]), subs));
 }
