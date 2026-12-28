@@ -1,6 +1,6 @@
 // เชื่อมต่อผู้เล่นแบบ P2P: เบราว์เซอร์ของเจ้าห้องถือโต๊ะจริง คนอื่นได้เฉพาะ view ของตัวเอง
 /* global Peer */
-import { Table, randomInt } from './engine.js';
+import { Table, randomInt, cleanName } from './engine.js';
 import { RelayHost, relayConnect } from './relay.js';
 import * as cloud from './cloud.js';
 import { newGame, recordHand, gameDoc } from './stats.js';
@@ -15,6 +15,10 @@ const GAME_MS = 12 * 3600000; // cash ที่เล่นยาวกว่า
 // เช็กสาย (มิลลิวินาที): เพื่อนถามเจ้าห้องทุก ping เงียบเกิน weak บอกผู้เล่นว่าสายสะดุด เงียบเกิน dead ต่อใหม่
 export const LINK = { ping: 2000, weak: 4500, dead: 8000 };
 const CHAT = 40; // เก็บข้อความย้อนหลังกี่ข้อความ (ทั้งชุดต้องส่งได้ในข้อความเดียว ไม่เกิน 16 KB)
+// อีโมจิที่ผู้เล่นส่งได้ และชุดของผู้ชมที่มีให้เลือกมากกว่า ผู้ชมส่งได้เฉพาะในชุดนี้ พิมพ์ข้อความไม่ได้
+export const EMOJI = ['😂', '😎', '😭', '😡', '🤔', '😱', '👏', '🔥', '🐟', '💰', '🙏', '👍'];
+export const CHEERS = [...EMOJI, '🎉', '🥳', '🤯', '😬', '🤣', '🥶', '😴', '🤡', '💀', '👻', '😤', '🤑', '😈', '🥲', '🙈', '👀', '💪', '🤞', '🍿', '🍻', '❤️', '💔', '🚀', '👑'];
+const MAX_WATCH = 30; // ผู้ชมเต็มแล้วยังเหลือสายให้คนเล่น
 const FACE = /^data:image\/jpeg;base64,[A-Za-z0-9+/=]{1,9000}$/; // รูปโปรไฟล์ย่อแล้ว เล็กพอจะส่งในข้อความเดียว
 export const okFace = x => x === '' || (typeof x === 'string' && FACE.test(x));
 const within = (ms, p) => Promise.race([p, new Promise(r => setTimeout(r, ms, null))]);
@@ -54,6 +58,7 @@ export class Host {
   constructor({ code, cfg, saved, desk, startAt, startMin, token, name, face = '', onView, onStatus, onSay, onHistory, onSeason, onRecap, onChat, onFace }) {
     Object.assign(this, { code, token, name, onView, onStatus, onSay, onHistory, onSeason, onRecap, onChat, onFace, isHost: true });
     this.looks = new Map(); // token -> โต๊ะที่กดดูอยู่ (ทัวร์สองโต๊ะ)
+    this.wids = new Map(); // token -> รหัสผู้ชมที่คนอื่นเห็นได้ (token ห้ามหลุดไปหาใคร)
     this.said = new Map(); // token -> เวลาที่ส่งข้อความล่าสุด
     this.faces = new Map([[token, face]]); this.shownFaces = new Map(); // รูปโปรไฟล์ตาม token เก็บแค่ในแท็บนี้ ต่อกลับมาแล้วเครื่องเพื่อนส่งให้ใหม่
     this.conns = new Map(); // conn -> { token, name, last }
@@ -155,13 +160,49 @@ export class Host {
       if (!accounts[token]) return this.drop(conn, 'verify'); // เคยตรวจผ่านในห้องนี้แล้วเท่านั้นที่ให้ต่อกลับโดยไม่มีตั๋ว
     }
     for (const [c, i] of [...this.conns]) if (i.token === token) { i.token = null; this.drop(c, 'replaced'); }
+    if (m.watch && [...this.conns.values()].filter(i => i.token && i.watch).length >= MAX_WATCH) return this.drop(conn, 'watchfull');
     info.token = token; info.name = accounts[token]?.name || m.name;
     if (okFace(m.face)) this.faces.set(token, m.face);
     const now = Date.now(), p = t.byToken(token);
-    t.join(token, info.name, now);
-    if (p) t.backInTurn(p.id, now);
+    info.watch = !!m.watch && this.standAside(token, now);
+    if (!info.watch) {
+      t.join(token, info.name, now);
+      if (p) t.backInTurn(p.id, now);
+    }
     this.publish();
     this.send(conn, { t: 'chat', list: this.chatLog() });
+  }
+
+  // ---------- ผู้ชม ----------
+
+  // ขอดูอย่างเดียว: คืนที่นั่งและคิว แต่คนที่กำลังเล่นอยู่จากอีกเครื่อง หรือลงทัวร์ไปแล้ว ยังเป็นผู้เล่นเหมือนเดิม
+  standAside(token, now) {
+    const t = this.table, p = t.byToken(token), lobby = t.s.phase === 'lobby';
+    if (p && !lobby && !t.cash) return false;
+    if (p?.seat != null) { if (p.conn) return false; t.leave(p.id, now); }
+    t.unqueue(token);
+    return true;
+  }
+
+  infoOf(token) { return [...this.conns.values()].find(i => i.token === token); }
+
+  // ไม่ได้เล่น: กดเข้ามาดู หรือเข้ามาแล้วไม่ได้ที่นั่งและไม่ได้ต่อคิว
+  watchers() {
+    const { queue } = this.table.s;
+    return [...this.conns.values()].filter(i => i.token && (i.watch || (!this.table.byToken(i.token) && !queue.some(q => q.token === i.token))))
+      .map(i => ({ id: this.wid(i.token), name: cleanName(i.name) }));
+  }
+
+  wid(token) { if (!this.wids.has(token)) this.wids.set(token, 'w' + (this.wids.size + 1)); return this.wids.get(token); }
+
+  // อีโมจิจากคนดู: ไม่เก็บในข้อความย้อนหลัง จะได้ไม่ดันข้อความของผู้เล่นหาย
+  cheer(token, name, text, now) {
+    if (!CHEERS.includes(text) || now - (this.said.get(token) || 0) < 1000) return;
+    this.said.set(token, now);
+    const id = this.wid(token);
+    name = cleanName(name);
+    for (const [c, i] of this.conns) if (i.token) this.send(c, { t: 'say', id, text, name });
+    this.onSay(id, text, name);
   }
 
   // คนที่สั่งเกมได้: เครื่องที่เปิดห้อง และบัญชีเดียวกันที่เข้ามาจากอีกเครื่อง
@@ -255,10 +296,18 @@ export class Host {
     if (m.t === 'season' || (host && m.t === 'clearseason')) return this.sendSeason(token);
     if (m.t === 'recap') return this.sendRecap(token);
     if (m.t === 'face') { if (okFace(m.img)) { this.faces.set(token, m.img); this.publish(); } return; }
+    if (m.t === 'say' && (!p || this.infoOf(token)?.watch)) return this.cheer(token, name, m.text, now);
     if (here && t.s.desk && (m.t === 'sit' || m.t === 'queue')) return;
     if (host && !here && m.t === 'close') return this.onStatus('ended');
+    const join = m.t === 'sit' || (m.t === 'queue' && m.on), info = this.infoOf(token);
+    if (join && p) p.conn = true; // เคยลุกไปแล้วกลับมาเป็นผู้ชม ตอนนี้ขอกลับมาเล่น
     if (m.t === 'sit') ok = t.sit(token, name, now);
     else if (m.t === 'queue') ok = m.on ? t.enqueue(token, name, now) : t.unqueue(token);
+    else if (m.t === 'watch') { // ยังไม่เริ่มเล่น เปลี่ยนใจเป็นผู้ชม
+      if (!info || t.s.phase !== 'lobby') return;
+      if (p) t.leave(id, now);
+      ok = info.watch = this.standAside(token, now);
+    }
     else if (host && m.t === 'start') ok = t.start(now);
     else if (host && m.t === 'startat') ok = t.setStart(m.at, now, m.min);
     else if (here && m.t === 'desk') ok = this.setDesk(!!m.on);
@@ -283,6 +332,7 @@ export class Host {
     else if (m.t === 'vote') ok = t.voteTwice(id, !!m.yes, now);
     else if (m.t === 'straddle') ok = t.setStraddle(id, m.on);
     else if (m.t === 'say') return this.say(token, id, m.text, now);
+    if (ok && join && info) info.watch = false;
     if (ok) this.publish();
   }
 
@@ -323,6 +373,8 @@ export class Host {
   }
 
   kick(id, now) {
+    const w = [...this.conns].find(([, i]) => i.token && this.wids.get(i.token) === id);
+    if (w && this.watchers().some(x => x.id === id)) { this.drop(w[0], 'kicked'); return true; }
     const p = this.table.byId(id);
     if (!p || p.token === this.token) return false;
     this.table.leave(id, now);
@@ -345,7 +397,7 @@ export class Host {
     const t = this.table, p = t.byToken(token), { s } = t.at(p);
     if (p && (s.turn === p.id || (s.vote && p.inHand && !p.folded) || t.canAddon(p) || (t.canReenter(p) && !p.noRebuy))) this.looks.delete(token); // ต้องตัดสินใจแล้ว กลับมาโต๊ะตัวเอง
     const v = t.viewFor(p?.id, now, token, this.looks.get(token));
-    return { ...v, boss: this.isBoss(token), ...(t.s.desk && token === this.token && { canSeat: false, canQueue: false }) };
+    return { ...v, watch: !!this.infoOf(token)?.watch, watchers: this.watchers(), boss: this.isBoss(token), ...(t.s.desk && token === this.token && { canSeat: false, canQueue: false }) };
   }
 
   show(conn, info, now = Date.now()) { this.send(conn, { t: 'view', v: this.viewOf(info.token, now), n: info.n }); }
@@ -387,8 +439,8 @@ export class Host {
 }
 
 export class Client {
-  constructor({ code, token, name, take = false, face = '', onView, onStatus, onSay, onHistory, onSeason, onRecap, onChat, onFace }) {
-    Object.assign(this, { code, token, name, take, face, onView, onStatus, onSay, onHistory, onSeason, onRecap, onChat, onFace, isHost: false });
+  constructor({ code, token, name, take = false, watch = false, face = '', onView, onStatus, onSay, onHistory, onSeason, onRecap, onChat, onFace }) {
+    Object.assign(this, { code, token, name, take, watch, face, onView, onStatus, onSay, onHistory, onSeason, onRecap, onChat, onFace, isHost: false });
     this.connect();
     this.timer = setInterval(() => this.loop(), LINK.ping);
     this.wake = () => { if (document.visibilityState === 'visible') this.loop(); };
@@ -446,7 +498,7 @@ export class Client {
       clearTimeout(round.timer); clearTimeout(round.giveUp);
       if (relay) round.peer?.destroy(); else round.relay?.close();
       const hello = ticket => {
-        this.hello = () => { if (conn === this.conn && conn.open) conn.send({ t: 'hello', token: this.token, name: this.name, face: this.face, ticket, take: this.take, anon: !cloud.me }); };
+        this.hello = () => { if (conn === this.conn && conn.open) conn.send({ t: 'hello', token: this.token, name: this.name, face: this.face, ticket, take: this.take, watch: this.watch, anon: !cloud.me }); };
         this.hello();
       };
       if (!cloud.me) return hello(null);
@@ -459,12 +511,12 @@ export class Client {
       if (this.weak) { this.weak = false; this.onStatus('ok'); }
       if (m?.t === 'view') {
         const back = !this.live;
-        this.missing = this.failed = this.take = false; this.live = this.seated = true; this.n = m.n || 0;
+        this.missing = this.failed = this.take = false; this.live = this.seated = true; this.watch = !!m.v.watch; this.n = m.n || 0;
         if (this.want && (m.v.turnNo !== this.want.turnNo || !m.v.me || m.v.turn !== m.v.me)) this.want = null; // เจ้าห้องได้รับแล้ว หรือหมดตาไปแล้ว
         this.onStatus('ok'); this.onView(m.v);
         if (back && this.want) this.send(this.want);
       }
-      else if (m?.t === 'say') this.onSay(m.id, m.text);
+      else if (m?.t === 'say') this.onSay(m.id, m.text, m.name);
       else if (m?.t === 'face') { if (okFace(m.img)) this.onFace(m.id, m.img); }
       else if (m?.t === 'chat') this.onChat(m.list);
       else if (m?.t === 'season') this.onSeason(m.season);
@@ -519,6 +571,7 @@ export class Client {
   do(msg) {
     if (msg.t === 'face') this.face = msg.img;
     if (msg.t === 'act') this.want = msg;
+    if (msg.t === 'sit' || (msg.t === 'queue' && msg.on)) this.watch = false; // สายหลุดก่อนได้คำตอบ ต่อใหม่แล้วต้องไม่กลับไปเป็นผู้ชม
     this.send(msg);
   }
 

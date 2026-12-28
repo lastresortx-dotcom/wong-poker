@@ -43,15 +43,22 @@ class QuietClient extends Client {
 
 // เจ้าห้องหนึ่งคนกับเพื่อนหนึ่งคน เริ่มเล่นแล้ว
 export async function room(cfg = {}) {
-  const net = { ...line, rooms: new Map() }, old = globalThis.Peer, none = () => {}, code = 'TEST' + Math.random().toString(36).slice(2, 8), seen = { views: [], status: [] };
+  const net = { ...line, rooms: new Map() }, old = globalThis.Peer, none = () => {}, code = 'TEST' + Math.random().toString(36).slice(2, 8), seen = { views: [], status: [], says: [] };
   globalThis.Peer = fakePeer(net);
-  const cb = { onStatus: none, onSay: none, onHistory: none, onSeason: none, onRecap: none, onChat: none, onFace: none };
+  const cb = { onStatus: none, onSay: (...x) => seen.says.push(x), onHistory: none, onSeason: none, onRecap: none, onChat: none, onFace: none };
   const host = new QuietHost({ ...cb, code, cfg: { mode: 'cash', sb: 5, stack: 1000, turnSec: 30, ...cfg }, token: 'h'.repeat(20), name: 'Host', onView: v => { seen.host = v; } });
   const client = new QuietClient({ ...cb, code, token: 'c'.repeat(20), name: 'Friend', onView: v => { seen.v = v; seen.views.push(v); }, onStatus: s => seen.status.push(s) });
+  // เพื่อนอีกคนเข้าห้องเดียวกัน
+  const others = [], join = (letter, opts) => {
+    const got = { status: [], says: [] };
+    const c = new QuietClient({ ...cb, code, token: letter.repeat(20), name: letter, onView: v => { got.v = v; }, onStatus: x => got.status.push(x), onSay: (...x) => got.says.push(x), onChat: x => { got.chat = x; }, onHistory: x => { got.hist = x; }, ...opts });
+    others.push(c); got.do = m => c.do(m); got.client = c;
+    return got;
+  };
   const must = async fn => { if (await until(fn, 9000) === Infinity) throw new Error('ห้องจำลองไม่เริ่ม'); };
   await must(() => seen.v && host.table.s.players.length === 2);
   host.do({ t: 'start' });
   await must(() => seen.v?.phase === 'playing');
-  const stop = () => { host.close(); client.close(); globalThis.Peer = old; };
-  return { host, client, seen, net, stop, me: () => seen.v.me };
+  const stop = () => { host.close(); client.close(); for (const c of others) c.close(); globalThis.Peer = old; };
+  return { host, client, seen, net, stop, join, me: () => seen.v.me };
 }
