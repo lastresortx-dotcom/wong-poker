@@ -1283,7 +1283,7 @@ function drawBar() {
     if (v.queue.n && my) out.push(note(tr`รอคิว: ${v.queue.names.join(', ')}`));
   } else if (v.phase === 'finished') {
     out.push(h('div', { class: 'acts' }, h('button', { class: 'btn', onclick: scores }, tr`ดูอันดับ`), v.recap && h('button', { class: 'btn', onclick: () => net.do({ t: 'recap' }) }, tr`ไฮไลต์`), h('button', { class: 'btn', onclick: () => askSeason() }, tr`คะแนนสะสม`)));
-    if (cloud.me && v.stats?.id && v.stats.mine) out.push(h('button', { class: 'btn', onclick: () => showCoach(v.stats.id) }, tr`วิเคราะห์มือของฉัน`));
+    if (cloud.me && v.stats?.id && v.stats.mine) out.push(h('button', { class: 'btn', onclick: () => showCoach(v.stats.id) }, tr`ดูมือที่พลาดสุดของฉัน`));
     out.push(isBoss() ? btn(tr`เล่นอีกรอบ`, { t: 'reset' }) : note(tr`รอเจ้าห้องเริ่มรอบใหม่`));
   } else if (v.paused) {
     out.push(note(tr`เจ้าห้องพักเกมไว้`));

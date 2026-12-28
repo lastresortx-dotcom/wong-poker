@@ -149,6 +149,15 @@ test('วิเคราะห์: มีคนเปิด raise มาก่�
   assert.ok(spot({ ...o, me: 'BTN', cards: 'Kh Jd', line: 'UTG r2.2, HJ c2.2, CO f, BTN f' }).src !== 'rfi'); assert.ok(spot({ ...o, me: 'UTG', cards: 'Kh Jd', line: 'UTG c1, HJ f, CO f, BTN r3, SB f, BB f, UTG c3' }).src !== 'rfi');
 });
 
+test('วิเคราะห์: ตัดสินได้ทุกที่นั่งและทุกมือเมื่อมีคนเปิดมาก่อน', () => { // เคยพังตอน BTN call คนเปิดจาก CO ด้วยมืออ่อน แล้วทั้งมือไม่ถูกวิเคราะห์
+  const seats = order(9), cards = k => { const [a, b, s] = HANDS[k]; return `${a}h ${b}${s === 's' ? 'h' : 'd'}`; };
+  for (const mode of ['tournament', 'cash']) for (let from = 0; from < 8; from++) for (let to = from + 1; to < 9; to++) for (let k = 0; k < 169; k += 5) for (const does of ['c', 'r7', 'f']) {
+    const folds = l => l.map(p => p + ' f').join(', '), size = does === 'c' ? 'c2.3' : does, open = 2.3;
+    const line = [folds(seats.slice(0, from)), `${seats[from]} r${open}`, folds(seats.slice(from + 1, to)), `${seats[to]} ${size}`].filter(Boolean).join(', ');
+    judge(hand({ stacks: Array(9).fill(60), me: seats[to], cards: cards(k), line }), { mode });
+  }
+});
+
 test('วิเคราะห์: ตามหรือทิ้งตอนเจอ all-in ไม่ดูว่าสุดท้ายแพ้หรือชนะ', () => {
   const o = { stacks: [30, 30, 30, 30, 30, 30], me: 'BB', board: '8s 7d 2c Kh 3h' }, line = 'UTG f, HJ f, CO f, BTN r2.2, SB f, BB c2.2 / BB x, BTN j27.8, BB ';
   const call = spot({ ...o, cards: '8h 8d', line: line + 'c27.8' }), fold = spot({ ...o, cards: '8h 8d', line: line + 'f' });
