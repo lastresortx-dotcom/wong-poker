@@ -193,6 +193,7 @@ export function coachUI({ h, tiny, openDialog, share, onSignedOut }) {
 
   // id = เกมที่เพิ่งจบ เปิดจากหน้าจบทัวร์ เครื่องเจ้าห้องอาจกำลังส่งมืออยู่
   return async function show(id = null) {
+    cloud.used('coach');
     const me = ++run, box = h('div', { class: 'stackv coach' }, none(tr`กำลังโหลด…`)), pick = h('div', {}), alive = () => me === run && box.isConnected && box.closest('dialog')?.open !== false;
     openDialog(h('div', { class: 'dhead coachtop' }, h('h2', {}, tr`วิเคราะห์มือของฉัน`), h('small', { class: 'only' }, tr`เห็นคนเดียว`)), h('p', { class: 'hint trial' }, tr`ช่วงทดลองใช้ฟรี เปิดรับข้อเสนอแนะ`), pick, box);
     try {
