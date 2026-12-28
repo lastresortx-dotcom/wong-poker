@@ -64,12 +64,16 @@ export function why(s, a) {
     out.push(tr`จ่าย ${one(s.cost)} BB ลุ้นกอง ${one(s.prize)} BB ต้องชนะ ${pct(s.need)}% มือนี้ชนะราว ${span(s.eq)}`);
     if (s.k === 'edge') out.push(tr`ใกล้เส้นคุ้ม ขึ้นกับว่าเขาเล่นแน่นแค่ไหน`);
     else out.push(ok ? went ? tr`ลงเงินถูกแล้ว` : tr`fold ถูกแล้ว` : s.best === 'fold' ? tr`ไม่คุ้ม ควร fold` : tr`คุ้ม ไม่ควร fold`);
-  } else if (s.src === 'river') {
+  } else if (s.src === 'river' || s.src === 'turn') {
     const best = s.best === 'bet' ? s.allIn ? tr`all-in` : tr`bet ราว ${pct(s.part)}% ของ pot` : s.best === 'raise' ? s.allIn ? tr`raise all-in` : tr`raise เป็นราว ${one(s.to)} BB` : s.best;
-    out.push(s.need ? tr`ต้องชนะ ${pct(s.need)}% มือนี้ชนะราว ${span(s.eq)}` : tr`มือนี้ชนะราว ${span(s.eq)}`);
+    const turn = s.src === 'turn', pick = ok ? s.chose : s.best;
+    if (turn) out.push(s.need ? tr`ต้องชนะ ${pct(s.need)}% ถ้าเปิดไพ่ถึง river มือนี้ชนะราว ${span(s.eq)}` : tr`ถ้าเปิดไพ่ถึง river มือนี้ชนะราว ${span(s.eq)}`);
+    else out.push(s.need ? tr`ต้องชนะ ${pct(s.need)}% มือนี้ชนะราว ${span(s.eq)}` : tr`มือนี้ชนะราว ${span(s.eq)}`);
+    if (turn && s.k !== 'edge' && pick === 'call' && s.eq[1] < s.need) out.push(tr`ยังไม่ถึงราคา แต่ถ้าไพ่มาจะได้เงินเพิ่มที่ river`);
+    if (turn && s.k !== 'edge' && pick === 'fold' && s.eq[0] > s.need) out.push(tr`ดูเหมือนถึงราคา แต่ยังต้องเจอ bet ต่อที่ river`);
     if (s.k === 'edge') out.push(tr`แต่ละทางใกล้เคียงกัน`);
     else if (ok) out.push(tr`${did} ถูกแล้ว`);
-    else if (s.bluff) out.push(tr`เปิดไพ่น่าจะแพ้ แต่ตรงนี้เป็นจังหวะ bluff ที่ดี (${best}) ถ้าคิดว่าเขายอม fold`);
+    else if (s.bluff) out.push(turn ? tr`ไพ่ยังเป็นรอง แต่ตรงนี้เป็นจังหวะ bluff ที่ดี (${best}) ถ้าคิดว่าเขายอม fold` : tr`เปิดไพ่น่าจะแพ้ แต่ตรงนี้เป็นจังหวะ bluff ที่ดี (${best}) ถ้าคิดว่าเขายอม fold`);
     else out.push(s.sizing && a.kind === 'raise' ? s.part > s.mine ? tr`ลงเล็กไป ควร ${best}` : tr`ลงใหญ่ไป ควร ${best}` : tr`ควร ${best} แทนการ ${did}`);
   }
   if (s.icm) out.push(tr`ใกล้ได้เงินรางวัล fold แน่นกว่าปกติได้`);
@@ -148,7 +152,7 @@ export function coachUI({ h, tiny, openDialog, onSignedOut }) {
       h('p', {}, tr`จาก ${num(list.length)} มือ ตัดสินได้ ${num(spots.length)} ครั้งที่ต้องเลือก`, lost >= .1 && [' · ', tr`จุดที่คำนวณได้เสียรวมราว ${one(lost)} BB`]),
       times > 1 ? h('p', { class: 'leak' }, tr`พลาดบ่อยสุด: `, h('b', {}, KINDS[often]()), ' ', tr`${num(times)} ครั้ง`) : '',
       h('fieldset', { class: 'seg' }, h('legend', { class: 'sr' }, tr`แบบ`), [['fix', tr`ควรดู ${num(tabs.fix.length)}`], ['good', tr`เล่นดี ${num(tabs.good.length)}`], ['all', tr`ทุกมือ`]].map(([id, text]) => h('label', {}, h('input', { type: 'radio', name: 'coach-tab', checked: id === tab, onchange: () => draw(tab = id) }), h('span', {}, text)))),
-      body, none(tr`ตัดสินจากสิ่งที่คุณรู้ตอนนั้น ไม่ใช่ผลแพ้ชนะ ไพ่ของคู่แข่งเป็นการประมาณ ส่วน flop กับ turn และมือที่มีหลายคน บอกแค่จุดที่พลาดชัด`));
+      body, none(tr`ตัดสินจากสิ่งที่คุณรู้ตอนนั้น ไม่ใช่ผลแพ้ชนะ ไพ่ของคู่แข่งเป็นการประมาณ turn ตัวต่อตัวคำนวณแบบย่อ (คิดไพ่ river ทุกใบ แต่ให้ bet ที่ river ได้ขนาดเดียว) ส่วน flop และมือที่มีหลายคน บอกแค่จุดที่พลาดชัด`));
   }
 
   // id = เกมที่เพิ่งจบ เปิดจากหน้าจบทัวร์ เครื่องเจ้าห้องอาจกำลังส่งมืออยู่
