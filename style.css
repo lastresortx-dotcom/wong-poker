@@ -53,6 +53,16 @@ textarea { resize: vertical; line-height: 1.45; }
 #code::placeholder { text-transform: none; }
 .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
 .hint { font-size: .9rem; }
+/* หน้าก่อนเข้าห้อง: เลือกเล่นหรือดู ปุ่มตกลงอยู่ล่างจอเสมอ */
+#gate { max-width: 520px; min-height: 100dvh; margin: 0 auto; padding: max(18px, env(safe-area-inset-top)) 20px 0; display: grid; align-content: start; gap: 14px; }
+#gate h1 { font: 700 1.7rem/1.2 "Bai Jamjuree", "Leelawadee UI", Thonburi, sans-serif; }
+#gate .modes span { height: 100%; background: var(--paper); color: var(--ink); }
+#gate .modes input:checked + span { background: var(--call); color: #fff; }
+#gate .modes input:disabled + span { opacity: .55; cursor: default; }
+.facts { margin: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.facts dt { font-size: .85rem; }
+.facts dd { margin: 0; font-size: 1.15rem; font-weight: 700; }
+.gatego { position: sticky; bottom: 0; display: grid; grid-template-columns: auto 1fr; gap: 8px; margin: 0 -20px; padding: 12px 20px max(12px, env(safe-area-inset-bottom)); background: var(--mat); }
 .warnbox { border: 1.5px solid var(--gold); border-radius: 10px; padding: 10px 12px; font-size: .92rem; }
 .modes { border: 0; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .modes label { display: grid; cursor: pointer; position: relative; }

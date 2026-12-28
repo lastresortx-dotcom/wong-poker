@@ -177,3 +177,34 @@ test('ธีมยอดนิยม: เจ้าห้องรู้ธีม
   host.noteThemes(rec, t.s.accounts);
   assert.deepEqual(rec.themes, { p1: 'leather' }); // เจ้าห้องไม่มีบัญชีในเทสต์นี้ จึงไม่ถูกนับ
 }));
+
+test('ก่อนเข้าห้อง: เห็นกติกาจริงของทัวร์ก่อน ยังไม่ได้ที่นั่งจนกว่าจะเลือกเล่น', () => quick(async (r, t) => {
+  let g; const w = r.join('w', { ask: true, onGate: x => { g = x; } });
+  await sees(() => w.client.gated, 'ไม่ได้เลือก'); g = null; await sees(() => g, 'ข้อมูลไม่อัปเดต');
+  assert.equal(t.s.players.length, 2); assert.equal(w.v, undefined); assert.equal(r.host.watchers().length, 0);
+  assert.equal(g.cfg.lateUntil, 3); assert.equal(g.cfg.rebuyMax, 2); assert.equal(g.canPlay, true); assert.equal(g.full, false); assert.deepEqual(g.names, ['Host', 'Friend']);
+  await turnOf(r, 0); g = null; await sees(() => g);
+  for (const c of t.s.players.flatMap(p => p.cards)) assert.ok(!JSON.stringify(g).includes(`"${c}"`), 'ไพ่หลุด');
+  assert.ok(!JSON.stringify(g).includes('c'.repeat(20)), 'token หลุด');
+  w.client.conn.close(); await sees(() => !w.client.gated); await sees(() => w.client.gated, 'หลุดแล้วไม่ได้เลือกต่อ'); assert.equal(t.s.players.length, 2);
+  w.client.choose(false); await sees(() => w.v?.me && !w.v.watch, 'เลือกเล่นแล้วไม่ได้ที่นั่ง'); assert.equal(t.s.players.length, 3);
+  w.client.conn.close(); w.v = null; const old = w.client.conn; await sees(() => w.client.live && w.client.conn !== old); assert.equal(w.client.gated, false); // มีที่นั่งแล้วไม่ถามซ้ำ
+}, { mode: 'tournament', lateUntil: 3, rebuyMax: 2 }));
+
+test('ก่อนเข้าห้อง: เลือกดูไม่กินที่นั่ง และทัวร์ปิดรับแล้วบอกว่าเล่นไม่ได้', () => quick(async (r, t) => {
+  let g; const w = r.join('w', { ask: true, onGate: x => { g = x; } });
+  await sees(() => g); assert.equal(g.canPlay, false); assert.equal(g.canWatch, true);
+  w.client.choose(true); await sees(() => w.v?.watch); assert.equal(t.s.players.length, 2);
+}, { mode: 'tournament', lateUntil: 0 }));
+
+test('ก่อนเข้าห้อง: โต๊ะเต็มเลือกเล่นแล้วได้ต่อคิว คนที่ลุกไปแล้วเลือกใหม่ได้และได้ชิปเดิม', () => quick(async (r, t) => {
+  for (const x of 'adefgijk') r.join(x);
+  await sees(() => t.s.players.length === 10);
+  let g; const opts = { ask: true, onGate: x => { g = x; } }, w = r.join('w', opts);
+  await sees(() => g); assert.equal(g.full, true); assert.equal(g.canPlay, true);
+  w.client.choose(false); await sees(() => w.v?.queue.pos === 1, 'ไม่ได้ต่อคิว');
+  t.unqueue('w'.repeat(20)); w.client.close();
+  const p = t.byToken('a'.repeat(20)); p.seat = null; p.stack = 777; g = null;
+  const back = r.join('a', opts); await sees(() => g);
+  back.client.choose(false); await sees(() => back.v?.me && p.seat != null); assert.equal(p.stack, 777); assert.equal(t.s.players.length, 10);
+}));
