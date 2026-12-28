@@ -1,7 +1,8 @@
 // หน้า "วิเคราะห์มือ": ดูมือของตัวเองหลังเลิกเล่น บอกว่าตรงไหนเล่นดี ตรงไหนพลาด เพราะอะไร (ตัวตัดสินอยู่ใน coach.js)
 import * as cloud from './cloud.js';
 import { readHands } from './hands.js';
-import { replay, review } from './coach.js';
+import { flopSpot, replay, review } from './coach.js';
+import { loadFlop } from './flop.js';
 import { jamTable } from './train.js';
 import { FEW, readStyle, sumStyle, usualOf } from './style.js';
 import { locale, tr } from './lang.js';
@@ -85,6 +86,13 @@ export function why(s, a) {
     else if (s.bluff) out.push(turn ? tr`ไพ่ยังเป็นรอง แต่ตรงนี้เป็นจังหวะ bluff ที่ดี (${best}) ถ้าคิดว่าเขายอม fold` : tr`เปิดไพ่น่าจะแพ้ แต่ตรงนี้เป็นจังหวะ bluff ที่ดี (${best}) ถ้าคิดว่าเขายอม fold`);
     else out.push(s.sizing && a.kind === 'raise' ? s.part > s.mine ? tr`ลงเล็กไป ควร ${best}` : tr`ลงใหญ่ไป ควร ${best}` : tr`ควร ${best} แทนการ ${did}`);
   }
+  else if (s.src === 'flop') {
+    out.push(tr`ถ้าเปิดไพ่ถึง river มือนี้ชนะราว ${span(s.eq)}`);
+    if (s.k === 'edge') out.push(tr`check หรือ bet ใกล้เคียงกัน`);
+    else if (ok) out.push(tr`${did} ถูกแล้ว`);
+    else if (s.bluff) out.push(tr`ไพ่ยังเป็นรอง แต่ตรงนี้เป็นจังหวะ bluff ที่ดี (${s.best}) ถ้าคิดว่าเขายอม fold`);
+    else out.push(tr`ควร ${s.best} แทนการ ${did}`);
+  }
   if (s.icm) out.push(tr`ใกล้ได้เงินรางวัล fold แน่นกว่าปกติได้`);
   if (s.ko) out.push(tr`มีค่าหัวให้ลุ้น call หลวมกว่าปกติได้`);
   return out;
@@ -102,9 +110,12 @@ export function coachUI({ h, tiny, openDialog, share, onSignedOut }) {
   async function analyse(id, hands, info, alive, tell) {
     if (done.has(id)) return done.get(id);
     table ??= jamTable((await import('./jam.js')).default);
-    const out = [];
+    const out = [], cards = hand => hand.board.slice(0, 3).map(c => '23456789TJQKA'.indexOf(c[0]) * 4 + 'shdc'.indexOf(c[1]));
+    const flops = hands.map(hand => { try { return flopSpot(hand) && loadFlop(cards(hand)).catch(() => null); } catch (e) { console.error(e); return null; } }); // โหลดพร้อมกันไว้ก่อน โหลดไม่ได้ก็แค่ไม่ตัดสินจุดนั้น
     for (const [i, hand] of hands.entries()) {
-      const job = review(hand, { jam: table, ...info });
+      const flop = await flops[i];
+      if (!alive()) return null;
+      const job = review(hand, { jam: table, ...info, flop });
       let r = null;
       try {
         for (let end = performance.now() + 20; ;) {
@@ -188,7 +199,7 @@ export function coachUI({ h, tiny, openDialog, share, onSignedOut }) {
       h('p', {}, tr`จาก ${num(list.length)} มือ ตัดสินได้ ${num(spots.length)} ครั้งที่ต้องเลือก`, lost >= .1 && [' · ', tr`จุดที่คำนวณได้เสียรวมราว ${one(lost)} BB`]),
       times > 1 ? h('p', { class: 'leak' }, tr`พลาดบ่อยสุด: `, h('b', {}, KINDS[often]()), ' ', tr`${num(times)} ครั้ง`) : '',
       h('fieldset', { class: 'seg four' }, h('legend', { class: 'sr' }, tr`แบบ`), [['fix', tr`ควรดู ${num(tabs.fix.length)}`], ['good', tr`เล่นดี ${num(tabs.good.length)}`], ['all', tr`ทุกมือ`], ['style', tr`สถิติ`]].map(([id, text]) => h('label', {}, h('input', { type: 'radio', name: 'coach-tab', checked: id === tab, onchange: () => draw(tab = id) }), h('span', {}, text)))),
-      body, none(tr`ตัดสินจากสิ่งที่คุณรู้ตอนนั้น ไม่ใช่ผลแพ้ชนะ ไพ่ของคู่แข่งเป็นการประมาณ turn ตัวต่อตัวคำนวณแบบย่อ (คิดไพ่ river ทุกใบ แต่ให้ bet ที่ river ได้ขนาดเดียว) ส่วน flop และมือที่มีหลายคน บอกแค่จุดที่พลาดชัด`));
+      body, none(tr`ตัดสินจากสิ่งที่คุณรู้ตอนนั้น ไม่ใช่ผลแพ้ชนะ ไพ่ของคู่แข่งเป็นการประมาณ turn ตัวต่อตัวคำนวณแบบย่อ (คิดไพ่ river ทุกใบ แต่ให้ bet ที่ river ได้ขนาดเดียว) flop ตัวต่อตัวเทียบกับตารางที่คำนวณไว้ ส่วนมือที่มีหลายคน บอกแค่จุดที่พลาดชัด`));
   }
 
   // id = เกมที่เพิ่งจบ เปิดจากหน้าจบทัวร์ เครื่องเจ้าห้องอาจกำลังส่งมืออยู่

@@ -6,6 +6,7 @@ export default Object.assign((name, fn) => {
 }, {
   ok(v, m) { if (!v) throw new Error(m || 'ok ล้มเหลว'); },
   equal(a, b, m) { if (!Object.is(a, b)) throw new Error(`${m || 'equal'}: ได้ ${a} ควรเป็น ${b}`); },
+  notEqual(a, b, m) { if (Object.is(a, b)) throw new Error(`${m || 'notEqual'}: ได้ ${a}`); },
   deepEqual(a, b) { a = JSON.stringify(a); b = JSON.stringify(b); if (a !== b) throw new Error(`ได้ ${a} ควรเป็น ${b}`); },
 });
 export async function run(print, part = '1/1') {
