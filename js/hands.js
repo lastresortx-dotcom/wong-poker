@@ -14,6 +14,7 @@ export function logHand(g, hand, pidOf) {
   const log = g.log ??= [];
   log.push({
     n: hand.no, b: [hand.sb, hand.bb, hand.ante || 0, hand.each || 0], l: hand.left, ...(hand.bomb && { m: 1 }), c: hand.board.join(''), ...(hand.board2 && { d: hand.board2.join('') }), o: hand.pot, ...(hand.rake && { k: hand.rake }),
+    ...(hand.others && { e: hand.others }), ...(hand.heads && { u: [...ids.map(id => hand.heads[id]), ...hand.otherHeads] }), // ปิดรับแล้ว: ชิปของคนที่ไม่ได้อยู่ในมือ และค่าหัวของทุกคน (คนในมือก่อน)
     s: rows.map(r => [pidOf(r.id) || '', r.name, hand.pos[r.id], hand.stacks[r.id], r.net, r.cards.join(''), r.show ? 3 : (r.pick?.[0] ? 1 : 0) + (r.pick?.[1] ? 2 : 0)]),
     a: hand.acts.map(([street, id, name, n, auto]) => street + at[id].toString(36) + CODE[name] + (n || '') + (auto ? '*' : '')).join(' '),
   });
@@ -21,7 +22,8 @@ export function logHand(g, hand, pidOf) {
 }
 
 // แยกเป็นของแต่ละบัญชี เห็นไพ่ตัวเองครบ คนอื่นเห็นเฉพาะใบที่เปิด (ใบที่ไม่เปิดเป็น ??)
-export function splitHands(log = []) {
+// pay = { prizes, ko } เงินรางวัลของแต่ละอันดับและแบบค่าหัว ใช้ตอนวิเคราะห์
+export function splitHands(log = [], pay = null) {
   const out = {};
   for (const h of log) h.s.forEach(([pid], me) => {
     if (!pid) return;
@@ -34,14 +36,14 @@ export function splitHands(log = []) {
     o.hands.push({ ...h, i: me, s });
     o.net += Math.round(h.s[me][4] * 100 / h.b[1]);
   });
-  return Object.fromEntries(Object.entries(out).map(([pid, { names, hands, net }]) => [pid, { n: hands.length, net, list: JSON.stringify({ names, hands }) }]));
+  return Object.fromEntries(Object.entries(out).map(([pid, { names, hands, net }]) => [pid, { n: hands.length, net, list: JSON.stringify({ names, hands, ...(pay && { pay }) }) }]));
 }
 
 // กลับเป็นข้อมูลที่อ่านง่าย ใช้ตอนเปิดดู
 export function readHands(list) {
-  const { names, hands } = JSON.parse(list);
+  const { names, hands, pay } = JSON.parse(list);
   return hands.map(h => ({
-    no: h.n, sb: h.b[0], bb: h.b[1], ante: h.b[2], each: h.b[3], left: h.l, bomb: !!h.m, board: cut(h.c), board2: h.d == null ? null : cut(h.d), pot: h.o, rake: h.k || 0, me: h.i,
+    no: h.n, sb: h.b[0], bb: h.b[1], ante: h.b[2], each: h.b[3], left: h.l, bomb: !!h.m, board: cut(h.c), board2: h.d == null ? null : cut(h.d), pot: h.o, rake: h.k || 0, me: h.i, ...(pay && { pay }), ...(h.e && { others: h.e }), ...(h.u && { heads: h.u }),
     seats: h.s.map(([k, pos, stack, net, cards]) => ({ name: names[k], pos, stack, net, cards: cards ? cut(cards).map(c => c === '??' ? null : c) : null })),
     acts: h.a.split(' ').filter(Boolean).map(t => {
       const m = /^(\d)(\w)(\w)(\d*)(\*?)$/.exec(t);

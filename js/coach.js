@@ -7,6 +7,7 @@ import { Turn, thin } from './turn.js';
 import { readFlop } from './flop.js';
 import { fastScore } from './stats.js';
 import { defend, spotOf, wider } from './defend.js';
+import { Money, MOST_LEFT } from './icm.js';
 
 const RANKS = '23456789TJQKA', SUITS = 'shdc', toInt = c => RANKS.indexOf(c[0]) * 4 + SUITS.indexOf(c[1]);
 const sum = l => l.reduce((a, b) => a + b, 0), clamp = (x, a, b) => Math.min(b, Math.max(a, x));
@@ -16,6 +17,8 @@ const MOST = 200; // ช่วงมือตอน turn เก็บไว้�
 const SMALL = 2.6; // กองเล็กกว่านี้ (BB) และไม่มีใครลงเยอะ ไม่วิเคราะห์
 // ผิดกี่ส่วนของกอง (และอย่างน้อยกี่ BB) ถึงเรียกว่าพลาด / พอได้ และไม่เกินเท่าไรถือว่าถูก turn คำนวณแบบย่อ คลาดเคลื่อนได้มากกว่า จึงเผื่อไว้มากกว่า
 const BAR = { 1: { miss: [.08, .6], soft: [.04, .3], fine: [.04, .15] }, 2: { miss: [.08, .6], soft: [.04, .3], fine: [.04, .15] }, 3: { miss: [.06, .4], soft: [.03, .2], fine: [.03, .1] } };
+const TAX = .03; // ต้องชนะเพิ่มจากราคาตามชิปอย่างน้อยเท่านี้ ถึงนับว่าเงินรางวัลมีผลกับการตัดสินใจ
+const AFTER = .012; // คนข้างหลังที่ยังไม่พูดหนึ่งคน ทำให้ต้องมีโอกาสชนะเพิ่มเท่านี้ถึงจะ call all-in (ปรับให้ตรงกับตาราง all-in เมื่อคิดเป็นชิป)
 const RARE = .04; // GTO แทบไม่เล่นแบบที่คู่แข่งเล่นมา ช่วงมือที่คำนวณได้จึงเชื่อไม่ได้
 
 // ลำดับสุ่มตายตัว เปิดดูมือเดิมกี่ครั้งก็ได้คำตอบเดิม
@@ -47,7 +50,7 @@ export function replay(h) {
     const toCall = clamp((others.some(k => left[k] > 0) ? top : Math.min(top, most)) - bet[i], 0, left[i]), reach = tot[i] + toCall;
     const kind = a.name === 'Fold' ? 'fold' : a.name === 'Check' ? 'check' : a.to > top ? 'raise' : 'call';
     out.push({
-      at, street, who: i, kind, to: a.to, auto: a.auto, top, toCall, others, bet: [...bet], left: [...left],
+      at, street, who: i, kind, to: a.to, auto: a.auto, top, toCall, others, bet: [...bet], left: [...left], put: [...tot], dead,
       pot: dead + sum(tot), // ทั้งกองตอนนี้
       win: dead + sum(tot.map(x => Math.min(x, reach))), // ส่วนที่เรามีสิทธิ์ได้ถ้าตาม ไม่นับของเรา
       allIn: kind !== 'fold' && kind !== 'check' && a.to - bet[i] >= left[i],
@@ -129,7 +132,8 @@ function* rangesAt(c, foe, until, street, loose, rand) {
 }
 
 // เราได้ส่วนแบ่งกี่ส่วนของกอง ถ้าคู่แข่งแต่ละคนถือไพ่ตามน้ำหนักนี้
-export function share(hole, foes, board, rand, tries = 3000) {
+// seen = ฟังก์ชันรับแต้มของทุกคนในแต่ละรอบ (เราก่อน แล้วตามลำดับ foes)
+export function share(hole, foes, board, rand, tries = 3000, seen = null) {
   const lists = foes.map(w => {
     const ids = [], cum = [];
     let t = 0;
@@ -156,6 +160,7 @@ export function share(hole, foes, board, rand, tries = 3000) {
     while (full.length < 5) { const x = Math.floor(rand() * 52); if (!used[x]) { used[x] = 1; full.push(x); } }
     const mine = fastScore([...hole, ...full]);
     let best = 1, ties = 1;
+    if (seen) seen([mine, ...held.map(f => fastScore([...f, ...full]))]);
     for (const f of held) { const s = fastScore([...f, ...full]); if (s > mine) { best = 0; break; } if (s === mine) ties++; }
     got += best / ties; n++;
   }
@@ -175,10 +180,41 @@ function byEv(c, ev, went, src, more) { // ev = ลงเงินดีกว�
   return { src, k, lost: k === 'edge' ? 0 : lost, best: ev > 0 ? 'play' : 'fold', ev, ...more };
 }
 
+// all-in เป็นคนแรก คิดเป็นเงินรางวัลกับชิปจริงของทุกคน: คนข้างหลังตามเมื่อคุ้มเงินของเขา (แน่น) หรือคุ้มชิป (หลวม) คิดถึงคน call คนแรก
+// ได้ [ดีกว่า fold กี่ BB ถ้าเขาแน่น, ถ้าเขาหลวม]
+function pushMoney(c, a) {
+  const { m, me, eq } = c, all = a.left[me], put = [...a.put], left = [...a.left], at = c.order.indexOf(me), behind = c.order.slice(at + 1).filter(i => a.others.includes(i));
+  const row = lerp(s => c.jam.push(c.ante, s, clamp(behind.length, 1, MAX_BEHIND)), c.eff(me, a.others)), fold = m.settle(a.left, a.put, a.dead, { [behind.at(-1)]: 1 })[me];
+  put[me] += all; left[me] = 0;
+  const steal = m.settle(left, put, a.dead, { [me]: 1 })[me];
+  const callers = behind.map((i, k) => {
+    const pay = Math.min(left[i], Math.max(0, put[me] - put[i])), p = [...put], l = [...left];
+    p[i] += pay; l[i] -= pay;
+    const [won, lost] = [2, 0].map(x => m.settle(l, p, a.dead, { [me]: 1, [i]: x })), next = behind[k + 1], out = m.settle(left, put, a.dead, { [me]: 1 })[i];
+    const pot = a.dead + sum(p.map(x => Math.min(x, p[i])));
+    return { i, next, need: [(out - lost[i]) / (won[i] - lost[i]), pay / pot].map(x => x + AFTER * (behind.length - 1 - k)), win: lost[me], lose: won[me] }; // lost = เขาแพ้ คือเราชนะ
+  });
+  return [false, true].map(loose => {
+    const mine = row.map(ev => +(ev > (loose ? -.15 : -.03))), his = row.map((_, k) => eq.vs(k, mine) ?? 0);
+    let clear = 1, ev = 0;
+    for (const x of callers) {
+      const w = his.map(e => +(e >= x.need[+loose])), n = [0, 0];
+      for (let k = 0; k < ALL; k++) if (!c.hole.includes(CA[k]) && !c.hole.includes(CB[k])) { n[0]++; n[1] += w[KIND[k]]; }
+      const q = n[1] / n[0], e = q ? eq.vs(c.hand, w) : 0;
+      ev += clear * q * (e * x.win + (1 - e) * x.lose); clear *= 1 - q;
+    }
+    return (ev + clear * steal - fold) / m.unit;
+  });
+}
+
 function firstIn(c, a) {
   const behind = c.n - 1 - c.order.indexOf(c.me), eff = c.eff(c.me, a.others), size = a.to / c.bb;
   if (eff <= JAM_MAX) {
     const ev = lerp(s => c.jam.push(c.ante, s, clamp(behind, 1, MAX_BEHIND)), eff)[c.hand], big = a.kind === 'raise' && (a.allIn || a.to >= .4 * (a.left[c.me] + a.bet[c.me]));
+    if ((a.kind === 'fold' || big) && c.eq && (c.heads || c.tax(a) >= .01)) { // ตารางให้ทุกคนชิปเท่ากันและคิดแค่ชิป ใช้ไม่ได้ตรงๆ เมื่อเงินรางวัลมีผล
+      const evs = pushMoney(c, a), [lo, hi] = [Math.min(...evs), Math.max(...evs)];
+      return byEv(c, lo > 0 ? lo : hi < 0 ? hi : 0, big, 'jam', { stack: eff, behind, money: true });
+    }
     if (a.kind === 'fold' || big) return byEv(c, ev, big, 'jam', { stack: eff, behind });
     // raise เล็กหรือเข้าเบาตอนชิปน้อย ตารางไม่มีคำตอบตรงๆ บอกได้แค่มือนี้ควรเล่นไหม
     if (ev < -MISS && !WIDE.has(c.hand)) return { src: 'jam', k: 'miss', lost: null, best: 'fold', stack: eff, behind };
@@ -248,21 +284,38 @@ function facingRaise(c, a, raises, clean) {
   return WIDE.has(c.hand) || a.toCall / (a.win + a.toCall) < .2 ? null : { ...base, k: 'miss', best: 'fold' };
 }
 
+// ตามแล้วได้เสียเป็นเงินรางวัลเท่าไรเทียบกับ fold ends = { ลำดับแต้มของเรากับคู่แข่ง: กี่ครั้ง } ยังมีรอบต่อไปให้ถือว่า check กันจนเปิดไพ่
+// need = ต้องชนะกี่ส่วนถึงเท่าทุน
+function byMoney(c, a, foes, ends) {
+  const { m, me } = c, put = [...a.put], left = [...a.left], got = { fold: 0, call: 0, win: 0, wins: 0, lose: 0, loses: 0 };
+  put[me] += a.toCall; left[me] -= a.toCall;
+  let n = 0;
+  for (const [key, times] of ends) {
+    const s = key.split(',').map(Number), him = Object.fromEntries(foes.map((f, i) => [f, s[i + 1]])), top = Math.max(...s.slice(1));
+    const call = m.settle(left, put, a.dead, { ...him, [me]: s[0] })[me];
+    n += times; got.fold += times * m.settle(a.left, a.put, a.dead, him)[me]; got.call += times * call;
+    if (s[0] > top) { got.win += times * call; got.wins += times; } else if (s[0] < top) { got.lose += times * call; got.loses += times; }
+  }
+  const win = got.win / got.wins, lose = got.lose / got.loses, fold = got.fold / n;
+  return { ev: (got.call - got.fold) / n / m.unit, need: win > lose ? clamp((fold - lose) / (win - lose), 0, 1) : null };
+}
+
 // ตามหรือไม่ตาม เทียบ odds กับโอกาสชนะ เจอคู่แข่งกี่คนก็ได้
 function* callOdds(c, a, rand) {
-  const foes = a.others.filter(i => a.bet[i] > 0 || a.street || a.left[i] === 0 || c.line.some(x => x.at < a.at && x.who === i && ['call', 'raise'].includes(x.kind)));
-  const board = c.board.slice(0, a.street ? a.street + 2 : 0), eq = [];
+  const foes = a.others.filter(i => a.street || a.left[i] === 0 || c.line.some(x => x.at < a.at && x.who === i && ['call', 'raise'].includes(x.kind)));
+  const board = c.board.slice(0, a.street ? a.street + 2 : 0), eq = [], cash = [];
   if (!foes.length) return null;
   for (const loose of [false, true]) {
     const w = [];
     for (const f of foes) w.push((yield* rangesAt(c, f, a.at, a.street, loose, rand))[1]);
-    const x = share(c.hole, w, board, rand);
+    const ends = c.m && new Map(), x = share(c.hole, w, board, rand, 3000, ends && (l => { const s = [...new Set(l)].sort((p, q) => p - q), k = l.map(v => s.indexOf(v)).join(); ends.set(k, (ends.get(k) || 0) + 1); }));
     if (x == null) return null;
+    if (c.m) cash.push(byMoney(c, a, foes, ends));
     eq.push(x); yield;
   }
-  const need = a.toCall / (a.win + a.toCall), evs = eq.map(x => (x * (a.win + a.toCall) - a.toCall) / c.bb), [lo, hi] = [Math.min(...evs), Math.max(...evs)];
+  const chip = a.toCall / (a.win + a.toCall), need = c.m ? sum(cash.map(x => x.need ?? chip)) / cash.length : chip, evs = c.m ? cash.map(x => x.ev) : eq.map(x => (x * (a.win + a.toCall) - a.toCall) / c.bb), [lo, hi] = [Math.min(...evs), Math.max(...evs)];
   const more = a.others.length - foes.length, last = a.toCall >= a.left[c.me] || (foes.every(i => a.left[i] === 0) && !more) || (a.street === 3 && a.others.length === 1); // last = จ่ายแล้วไม่มีเดิมพันต่อ
-  const out = { src: 'odds', need, eq: [Math.min(...eq), Math.max(...eq)], foes: foes.length, last, cost: a.toCall / c.bb, prize: a.win / c.bb };
+  const out = { src: 'odds', need, eq: [Math.min(...eq), Math.max(...eq)], foes: foes.length, last, cost: a.toCall / c.bb, prize: a.win / c.bb, ...(c.m && { money: true, chip, heads: c.heads }) };
   const gap = last ? more ? .06 : .03 : .1, big = (a.win + a.toCall) / c.bb >= 10; // ยังมีรอบต่อไปเผื่อมากขึ้น เพราะมีเงินที่ได้หรือเสียเพิ่ม
   if (a.kind === 'fold') {
     const weak = (!last || a.street === 3) && a.street > 0 && !c.pretty(a.street) ? .1 : 0; // ยังไม่มีคู่ โอกาสชนะบนกระดาษใช้ได้จริงไม่หมด
@@ -351,26 +404,41 @@ function* onFlop(c, a, spot, bytes, rand) {
   }
   eq.sort((x, y) => x - y);
   const grade = lost >= bar('miss') ? 'miss' : lost >= bar('soft') ? 'soft' : most <= bar('fine') ? bet && now >= 6 && sure >= .08 * now ? 'good' : 'right' : 'edge';
-  if (c.icm && !bet && ['miss', 'soft'].includes(grade)) return { src: 'flop', k: 'edge', lost: 0, best: 'bet', eq }; // ใกล้ได้เงิน ตารางคิดแค่ชิป เล่นเบาไว้ก่อนอาจถูกแล้ว
+  if ((c.m ? c.tax(a) >= TAX : c.icm) && !bet && ['miss', 'soft'].includes(grade)) return { src: 'flop', k: 'edge', lost: 0, best: 'bet', eq }; // ใกล้ได้เงิน ตารางคิดแค่ชิป เล่นเบาไว้ก่อนอาจถูกแล้ว
   const bluff = !bet && ['miss', 'soft'].includes(grade) && eq[1] < .4, k = bluff ? 'soft' : grade;
   return { src: 'flop', k, lost: ['miss', 'soft'].includes(k) && !bluff ? lost : 0, bluff, best: lost > 0 === bet ? 'check' : 'bet', eq };
 }
 
 // ใกล้ได้เงิน: ตารางกับ odds คิดแค่ชิป การทิ้งไพ่แน่นกว่านั้นอาจถูกแล้ว และทัวร์ที่มีค่าหัว ตามหลวมกว่านั้นอาจถูกแล้ว
+// คิดเป็นเงินรางวัลมาแล้วไม่ต้องผ่อน ยกเว้นเกมเก่าที่มีค่าหัวแต่ไม่รู้ยอด
 function allow(c, a, r) {
+  if (r?.money && (c.heads || !c.ko)) return r;
   if (!r || !['miss', 'soft'].includes(r.k) || !['jam', 'odds', 'rfi', 'turn'].includes(r.src)) return r;
-  if (c.icm && a.kind === 'fold' && (r.lost ?? 1) < 1.5) return { ...r, k: 'edge', lost: 0, icm: true };
+  if (!r.money && (c.m ? c.tax(a) >= TAX : c.icm) && a.kind === 'fold' && (r.lost ?? 1) < 1.5) return { ...r, k: 'edge', lost: 0, icm: true };
   if (c.ko && a.kind !== 'fold' && a.others.some(i => a.left[i] === 0 && a.bet[i] <= a.left[c.me] + a.bet[c.me]) && (r.lost ?? 1) < 1.5) return { ...r, k: 'edge', lost: 0, ko: true };
   return r;
 }
 
+// เงินรางวัลของมือนี้ null = ไม่รู้ครบ (ยังซื้อใหม่ได้ ไม่ได้ตั้งเงินรางวัล หรือเกมเก่า) หรือไม่ต่างจากคิดเป็นชิป
+// เกมเก่ามีแค่ชิปของคนที่ได้ไพ่ จึงใช้ได้เมื่อทุกคนที่เหลืออยู่ในมือ และใกล้เงินรางวัลพอที่จะปิดรับแล้ว
+function moneyOf(h, near, prizes) {
+  const list = h.pay?.prizes || prizes, others = h.others || (!h.pay && near && h.left === h.seats.length ? [] : null);
+  if (!list || !others) return null;
+  const start = [...h.seats.map(s => s.stack), ...others], heads = h.heads?.length === start.length ? h.heads : null;
+  if (start.length > MOST_LEFT || start.length < 3 && !heads) return null; // สองคนสุดท้ายไม่มีค่าหัว คิดเป็นชิปก็ได้คำตอบเดียวกัน
+  return new Money({ start, prizes: list, heads, pko: h.pay?.ko === 'pko', bb: h.bb });
+}
+
 // วิเคราะห์หนึ่งมือ ทำงานทีละนิด (yield) หน้าจอจะได้ไม่ค้าง
-// jam = ตาราง all-in, game = { mode, paid, ko }, flop = ไฟล์ของ flop นี้จาก loadFlop (ไม่มีก็ได้ แค่ไม่ตัดสิน check กับ bet บน flop) ได้ { spots, k, lost }
-export function* review(h, { jam, mode, paid = 0, ko = false, flop = null }) {
+// jam = ตาราง all-in, game = { mode, paid, ko } ได้ { spots, k, lost }
+// eq = ตารางจาก equityTable, prizes = รางวัลของเกมเก่าที่ไม่ได้เก็บไว้กับมือ, flop = ไฟล์ของ flop นี้จาก loadFlop (ไม่มีก็ได้ แค่ไม่ตัดสิน check กับ bet บน flop)
+export function* review(h, { jam, eq = null, mode, paid = 0, ko = false, prizes = null, flop = null }) {
   const n = h.seats.length, line = replay(h), order = orderOf(n), { me, bb } = h, cards = h.seats[me].cards, hole = cards.map(toInt), ante = (h.ante + h.each * n) / bb >= .5;
+  const near = mode === 'tournament' && paid > 0 && h.left > 2 && h.left <= paid + 2, m = mode === 'tournament' ? moneyOf(h, near, prizes) : null, taxes = {};
   const c = {
+    m, eq: m && eq, heads: !!m?.heads, tax: a => Math.max(0, ...a.others.map(i => taxes[i] ??= m.tax(me, i))),
     n, me, bb, line, order, jam, pos: h.seats.map(s => s.pos), ante, ko, hole, hand: handOf(cards), board: h.board.map(toInt), game: ante ? 'tour' : 'cash', bbSeat: h.seats.findIndex(s => s.pos === 'BB'),
-    icm: mode === 'tournament' && paid > 0 && h.left > 2 && h.left <= paid + 2,
+    icm: near,
     combo: CA.findIndex((a, i) => a === Math.max(...hole) && CB[i] === Math.min(...hole)),
     eff: (who, others) => Math.min(h.seats[who].stack, Math.max(0, ...others.map(i => h.seats[i].stack))) / bb,
     pretty: street => { // ไพ่ดูดีพอที่การทิ้งต้องใช้ความคิด: ก่อน flop เป็นมือน่าเล่น หลัง flop มีคู่ขึ้นไป
@@ -391,7 +459,9 @@ export function* review(h, { jam, mode, paid = 0, ko = false, flop = null }) {
       const raises = before.filter(x => x.kind === 'raise'), limps = before.filter(x => x.kind === 'call').length;
       if (!raises.length) { add(a, limps || me === c.bbSeat ? overLimps(c, a, limps) : firstIn(c, a)); continue; }
       const shover = raises[0], eff = c.eff(me, [shover.who]), only = raises.length === 1 && shover.allIn && !limps && !before.some(x => x.kind === 'call');
-      if (only && eff <= JAM_MAX && eff >= STACKS[0] - 1) {
+      const cash = only && m && (c.heads || c.tax(a) >= .01) ? yield* callOdds(c, a, rand) : null;
+      if (cash) add(a, cash);
+      else if (only && eff <= JAM_MAX && eff >= STACKS[0] - 1) {
         const k = clamp(n - 1 - order.indexOf(shover.who), 1, MAX_BEHIND), seat = clamp(k - (n - 1 - order.indexOf(me)) - 1, 0, k - 1);
         add(a, byEv(c, lerp(s => jam.call(ante, s, k, seat), eff)[c.hand], a.kind !== 'fold', 'jam', { stack: eff, call: true }));
       } else if (a.toCall >= a.left[me] || a.others.some(i => a.left[i] === 0 && a.bet[i] >= a.top)) add(a, yield* callOdds(c, a, rand));
@@ -400,6 +470,7 @@ export function* review(h, { jam, mode, paid = 0, ko = false, flop = null }) {
     }
     if (a.street >= 2 && a.others.length === 1 && a.left[me] + a.bet[me] > 0) {
       const first = line.find(x => x.street === a.street), foe = a.others[0];
+      if (m && a.toCall && (a.toCall >= a.left[me] || !a.left[foe]) && (c.heads || c.tax(a) >= TAX)) { add(a, yield* callOdds(c, a, rand)); continue; } // เหลือแค่ตามหรือทิ้ง คิดเป็นเงินได้ตรงๆ
       if (first.others.length === 1 && first.left[foe] > 0 && first.left[me] > 0) {
         if (first.pot < SMALL * bb && !line.some(x => x.street === a.street && x.to >= SMALL * bb)) { add(a, a.street === 2 && a.toCall ? yield* callOdds(c, a, rand) : null); continue; } // กองเล็กมาก ได้เสียไม่ถึง 1 BB ไม่คุ้มเวลาคำนวณ
         const r = done[a.street] ??= yield* solved(c, foe, a.street === 2 ? seeded(h.no * 7919 + hole[0] * 53 + hole[1] + 1) : rand, a.street); // turn สุ่มแยก คำตอบของ river จะได้ไม่ขึ้นกับมัน
