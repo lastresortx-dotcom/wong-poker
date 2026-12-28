@@ -267,11 +267,16 @@ export class Host {
     try { s.recap = recapOf(gameDoc(g, this.table, { room: '', host: '', done: true, now: Date.now(), accounts })); } catch (e) { s.recap = null; console.error(e); }
   }
 
+  // เก็บไว้กับเกม รีเฟรชหน้าแล้วธีมของคนที่ออกไปก่อนยังถูกนับ
+  noteThemes(rec, accounts) {
+    for (const [token, id] of this.themes) if (accounts[token]) (rec.themes ??= {})[accounts[token].pid] = id;
+  }
+
   upload(done, ended = done) {
     const { rec, accounts } = this.table.s;
     if (!rec || rec.done || !cloud.me) return;
     rec.done = done;
-    for (const [token, id] of this.themes) if (accounts[token]) (rec.themes ??= {})[accounts[token].pid] = id;
+    this.noteThemes(rec, accounts);
     cloud.saveGame(gameDoc(rec, this.table, { room: this.code, host: cloud.me.uid, done, ended, now: Date.now() }));
   }
 
