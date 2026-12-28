@@ -378,6 +378,10 @@ export const myStyle = async from => (await query({ from: [{ collectionId: 'game
   .map(g => ({ id: g.id, ...g.players?.[me.pid] })).filter(x => x.h);
 export const myHands = async id => get(`players/${me.pid}/hands/${id}`, await token());
 
+// ยอดธีมโต๊ะของเกมที่เริ่มตั้งแต่ from ไม่โหลดส่วนอื่นของใบผล
+export const themeUse = from => query({ from: [{ collectionId: 'games' }], select: { fields: [{ fieldPath: 'themes' }] },
+  where: { fieldFilter: { field: { fieldPath: 'at' }, op: 'GREATER_THAN_OR_EQUAL', value: pack(from) } }, orderBy: [{ field: { fieldPath: 'at' }, direction: 'DESCENDING' }], limit: 100 });
+
 export const recentGames = n => query({ from: [{ collectionId: 'games' }], orderBy: [{ field: { fieldPath: 'at' }, direction: 'DESCENDING' }], limit: n });
 
 // เกมทั้งหมดที่เริ่มในช่วง [from, to) ทยอยโหลดทีละหน้า

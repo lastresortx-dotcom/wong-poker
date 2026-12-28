@@ -155,3 +155,14 @@ test('ผู้ชม: คนที่กำลังเล่นอยู่ก
   const again = r.join('c', { watch: true });
   await sees(() => again.v?.me); assert.equal(again.v.watch, false); assert.ok(t.byToken('c'.repeat(20)).seat != null); assert.equal(t.s.players.length, 2);
 }));
+
+test('ธีมยอดนิยม: เจ้าห้องรู้ธีมล่าสุดของทุกคนที่มีบัญชี และไม่รับชื่อแปลกๆ', () => quick(async (r, t) => {
+  const { host, client } = r, rec = {}, friend = t.s.players[1].token;
+  t.s.accounts = { [friend]: { pid: 'p1', name: 'x' } };
+  const see = id => until(() => host.themes.get(friend) === id, 3000);
+  client.do({ t: 'theme', id: 'marble' }); assert.ok(await see('marble') < Infinity);
+  client.do({ t: 'theme', id: '<b>' }); client.do({ t: 'theme', id: 'leather' }); assert.ok(await see('leather') < Infinity);
+  host.do({ t: 'theme', id: 'sea' });
+  host.noteThemes(rec, t.s.accounts);
+  assert.deepEqual(rec.themes, { p1: 'leather' }); // เจ้าห้องไม่มีบัญชีในเทสต์นี้ จึงไม่ถูกนับ
+}));

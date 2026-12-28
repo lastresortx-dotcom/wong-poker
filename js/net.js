@@ -6,6 +6,7 @@ import * as cloud from './cloud.js';
 import { newGame, recordHand, gameDoc } from './stats.js';
 import { logHand } from './hands.js';
 import { recapOf } from './recap.js';
+import { okTheme } from './popular.js';
 
 const PREFIX = 'wong-poker-v1-';
 const ALPHA = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
@@ -55,11 +56,12 @@ function sendLeft() {
 }
 
 export class Host {
-  constructor({ code, cfg, saved, desk, startAt, startMin, token, name, face = '', onView, onStatus, onSay, onHistory, onSeason, onRecap, onChat, onFace }) {
+  constructor({ code, cfg, saved, desk, startAt, startMin, token, name, face = '', theme = '', onView, onStatus, onSay, onHistory, onSeason, onRecap, onChat, onFace }) {
     Object.assign(this, { code, token, name, onView, onStatus, onSay, onHistory, onSeason, onRecap, onChat, onFace, isHost: true });
     this.looks = new Map(); // token -> โต๊ะที่กดดูอยู่ (ทัวร์สองโต๊ะ)
     this.wids = new Map(); // token -> รหัสผู้ชมที่คนอื่นเห็นได้ (token ห้ามหลุดไปหาใคร)
     this.said = new Map(); // token -> เวลาที่ส่งข้อความล่าสุด
+    this.themes = new Map([[token, theme]]); // token -> ธีมโต๊ะที่ใช้อยู่ ไว้นับธีมยอดนิยม
     this.faces = new Map([[token, face]]); this.shownFaces = new Map(); // รูปโปรไฟล์ตาม token เก็บแค่ในแท็บนี้ ต่อกลับมาแล้วเครื่องเพื่อนส่งให้ใหม่
     this.conns = new Map(); // conn -> { token, name, last }
     const now = Date.now();
@@ -163,6 +165,7 @@ export class Host {
     if (m.watch && [...this.conns.values()].filter(i => i.token && i.watch).length >= MAX_WATCH) return this.drop(conn, 'watchfull');
     info.token = token; info.name = accounts[token]?.name || m.name;
     if (okFace(m.face)) this.faces.set(token, m.face);
+    if (okTheme(m.theme)) this.themes.set(token, m.theme);
     const now = Date.now(), p = t.byToken(token);
     info.watch = !!m.watch && this.standAside(token, now);
     if (!info.watch) {
@@ -264,10 +267,16 @@ export class Host {
     try { s.recap = recapOf(gameDoc(g, this.table, { room: '', host: '', done: true, now: Date.now(), accounts })); } catch (e) { s.recap = null; console.error(e); }
   }
 
+  // เก็บไว้กับเกม รีเฟรชหน้าแล้วธีมของคนที่ออกไปก่อนยังถูกนับ
+  noteThemes(rec, accounts) {
+    for (const [token, id] of this.themes) if (accounts[token]) (rec.themes ??= {})[accounts[token].pid] = id;
+  }
+
   upload(done, ended = done) {
-    const { rec } = this.table.s;
+    const { rec, accounts } = this.table.s;
     if (!rec || rec.done || !cloud.me) return;
     rec.done = done;
+    this.noteThemes(rec, accounts);
     cloud.saveGame(gameDoc(rec, this.table, { room: this.code, host: cloud.me.uid, done, ended, now: Date.now() }));
   }
 
@@ -296,6 +305,7 @@ export class Host {
     if (m.t === 'season' || (host && m.t === 'clearseason')) return this.sendSeason(token);
     if (m.t === 'recap') return this.sendRecap(token);
     if (m.t === 'face') { if (okFace(m.img)) { this.faces.set(token, m.img); this.publish(); } return; }
+    if (m.t === 'theme') { if (okTheme(m.id)) this.themes.set(token, m.id); return; }
     if (m.t === 'say' && (!p || this.infoOf(token)?.watch)) return this.cheer(token, name, m.text, now);
     if (here && t.s.desk && (m.t === 'sit' || m.t === 'queue')) return;
     if (host && !here && m.t === 'close') return this.onStatus('ended');
@@ -439,8 +449,8 @@ export class Host {
 }
 
 export class Client {
-  constructor({ code, token, name, take = false, watch = false, face = '', onView, onStatus, onSay, onHistory, onSeason, onRecap, onChat, onFace }) {
-    Object.assign(this, { code, token, name, take, watch, face, onView, onStatus, onSay, onHistory, onSeason, onRecap, onChat, onFace, isHost: false });
+  constructor({ code, token, name, take = false, watch = false, face = '', theme = '', onView, onStatus, onSay, onHistory, onSeason, onRecap, onChat, onFace }) {
+    Object.assign(this, { code, token, name, take, watch, face, theme, onView, onStatus, onSay, onHistory, onSeason, onRecap, onChat, onFace, isHost: false });
     this.connect();
     this.timer = setInterval(() => this.loop(), LINK.ping);
     this.wake = () => { if (document.visibilityState === 'visible') this.loop(); };
@@ -498,7 +508,7 @@ export class Client {
       clearTimeout(round.timer); clearTimeout(round.giveUp);
       if (relay) round.peer?.destroy(); else round.relay?.close();
       const hello = ticket => {
-        this.hello = () => { if (conn === this.conn && conn.open) conn.send({ t: 'hello', token: this.token, name: this.name, face: this.face, ticket, take: this.take, watch: this.watch, anon: !cloud.me }); };
+        this.hello = () => { if (conn === this.conn && conn.open) conn.send({ t: 'hello', token: this.token, name: this.name, face: this.face, theme: this.theme, ticket, take: this.take, watch: this.watch, anon: !cloud.me }); };
         this.hello();
       };
       if (!cloud.me) return hello(null);
@@ -570,6 +580,7 @@ export class Client {
 
   do(msg) {
     if (msg.t === 'face') this.face = msg.img;
+    if (msg.t === 'theme') this.theme = msg.id;
     if (msg.t === 'act') this.want = msg;
     if (msg.t === 'sit' || (msg.t === 'queue' && msg.on)) this.watch = false; // สายหลุดก่อนได้คำตอบ ต่อใหม่แล้วต้องไม่กลับไปเป็นผู้ชม
     this.send(msg);
