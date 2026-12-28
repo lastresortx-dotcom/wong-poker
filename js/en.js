@@ -490,6 +490,7 @@ export const EN = {
   'เชิญออก': 'Remove',
   'ส่งอีโมจิ': 'Send an emoji',
   'อีโมจิทั้งหมด': 'All emoji',
+  'ข้อความด่วนทั้งหมด': 'All quick phrases',
   'ผู้ชมส่งได้แค่อีโมจิ ถ้าอยากพิมพ์คุยต้องลงเล่น': 'Spectators can only send emoji. Take a seat to chat',
   'พิมพ์เอง ไม่เกิน 40 ตัว': 'Type a message (max 40)',
   'ข้อความ': 'Messages',
