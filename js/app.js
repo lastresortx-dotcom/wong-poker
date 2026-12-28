@@ -1,6 +1,7 @@
 /* global Peer */
 import { bestHand, positions, MAX_SEATS, maxSeats, SPEEDS, MAX_LEVELS, levelsFor, antesFor, sbAt, anteAt, cleanConfig, cleanPay, pctOk, payoutFor, PAY_TABLE, PAY_ROWS, MAX_ENTRIES, estimate, estimateLeft, dealShares, envelopes, KO_MAX, CHAMP_FROM } from './engine.js';
 import { Host, Client, EMOJI, CHEERS, okFace, newCode, parseCode, savedRoom } from './net.js';
+import { topOf, remember } from './top.js';
 import * as cloud from './cloud.js';
 import { accountUI } from './account.js';
 import { usageNote } from './overview.js';
@@ -1363,7 +1364,7 @@ function drawBar() {
   }
   if (v.rest && isBoss() && !v.paused && (!my || my.place > 1 || v.canRebuy || my.tb != null)) out.push(btn(tr`เล่นต่อเลย`, { t: 'endbreak' }, ''));
   if (cheering() && prefs.emotes && !isDesk()) out.push(h('div', { class: 'cheers' }, QUICK.map(x => h('button', { class: 'btn', onclick: () => net.do({ t: 'say', text: x }) }, x)),
-    h('button', { class: 'btn', 'aria-label': tr`อีโมจิทั้งหมด`, onclick: sayPanel }, '＋')));
+    h('button', { class: 'btn', 'aria-label': tr`อีโมจิทั้งหมด`, onclick: () => sayPanel(true) }, '＋')));
   bar.replaceChildren(h('div', { class: 'idle' }, out));
   tickClock();
 }
@@ -1606,23 +1607,37 @@ function drawChat() {
   $('unread').textContent = unread > 9 ? '9+' : unread;
 }
 
-function sayPanel() {
-  const send = text => { if (text.trim()) net.do({ t: 'say', text }); dlg.close(); };
-  if (cheering()) {
-    chatBox = h('ul', { class: 'chat', 'aria-label': tr`ข้อความย้อนหลัง`, tabindex: 0 });
-    openDialog(h('h2', {}, tr`ส่งอีโมจิ`), chatBox, h('div', { class: 'emoji' }, CHEERS.map(x => h('button', { class: 'btn', onclick: () => send(x) }, x))),
-      h('p', { class: 'hint' }, tr`ผู้ชมส่งได้แค่อีโมจิ ถ้าอยากพิมพ์คุยต้องลงเล่น`));
-    return drawChat();
-  }
-  const input = h('input', { maxlength: 40, placeholder: tr`พิมพ์เอง ไม่เกิน 40 ตัว`, 'aria-label': tr`ข้อความ`, autocomplete: 'off' });
-  chatBox = h('ul', { class: 'chat', 'aria-label': tr`ข้อความย้อนหลัง`, tabindex: 0 });
-  openDialog(h('h2', {}, tr`ข้อความ`), chatBox,
-    h('div', { class: 'emoji' }, EMOJI.map(x => h('button', { class: 'btn', onclick: () => send(x) }, x))),
-    h('div', { class: 'phrases' }, PHRASES.map(x => h('button', { class: 'btn small', onclick: () => send(x) }, tr(x)))),
-    h('form', { class: 'joinrow', onsubmit: e => { e.preventDefault(); send(input.value); } }, input, h('button', { class: 'btn primary' }, tr`ส่ง`)));
-  drawChat();
+// โชว์ 5 ปุ่มที่ใช้บ่อย ปุ่ม + เปิดที่เหลือต่อท้าย เปิดได้ทีละชุด กล่องข้อความย้อนหลังจึงได้ที่เหลือทั้งหมด
+const usedOf = key => { try { const x = JSON.parse(store.get(key)); return Array.isArray(x) ? x : []; } catch { return []; } };
+function picker({ key, list, base, cls, small, label, all, send }) {
+  const top = topOf(list, base, usedOf(key)), rest = list.filter(x => !top.includes(x));
+  const pick = x => h('button', { class: 'btn' + (small ? ' small' : ''), onclick: () => { store.set(key, JSON.stringify(remember(usedOf(key), x))); send(x); } }, label(x));
+  const more = h('button', { class: 'btn more' + (small ? ' small' : ''), 'aria-label': all }), box = h('div', { class: cls });
+  const open = on => {
+    more.textContent = on ? '−' : '＋'; more.setAttribute('aria-expanded', on);
+    box.replaceChildren(...top.map(pick), more, ...(on ? rest.map(pick) : []));
+  };
+  open(false);
+  return { box, more, open };
 }
-$('sayBtn').addEventListener('click', sayPanel);
+
+function sayPanel(full = false) {
+  const send = text => { if (text.trim()) net.do({ t: 'say', text }); dlg.close(); };
+  const face = { cls: 'emoji', label: x => x, all: tr`อีโมจิทั้งหมด`, send }, watching = cheering();
+  const sets = watching ? [picker({ ...face, key: 'poker-top-cheer', list: CHEERS, base: QUICK })]
+    : [picker({ ...face, key: 'poker-top-emoji', list: EMOJI, base: ['😂', '😭', '👏', '🔥', '👍'] }),
+      picker({ key: 'poker-top-phrase', list: PHRASES, base: PHRASES.slice(0, 5), cls: 'phrases', small: true, label: x => tr(x), all: tr`ข้อความด่วนทั้งหมด`, send })];
+  const show = set => { for (const x of sets) x.open(x === set); chatBox.scrollTop = chatBox.scrollHeight; };
+  for (const x of sets) x.more.addEventListener('click', () => { show(x.more.getAttribute('aria-expanded') === 'true' ? null : x); x.more.focus(); });
+  chatBox = h('ul', { class: 'chat', 'aria-label': tr`ข้อความย้อนหลัง`, tabindex: 0 });
+  const input = h('input', { maxlength: 40, placeholder: tr`พิมพ์เอง ไม่เกิน 40 ตัว`, 'aria-label': tr`ข้อความ`, autocomplete: 'off' });
+  openDialog(h('div', { class: 'say' }, h('h2', {}, watching ? tr`ส่งอีโมจิ` : tr`ข้อความ`), chatBox, sets.map(x => x.box),
+    watching ? h('p', { class: 'hint' }, tr`ผู้ชมส่งได้แค่อีโมจิ ถ้าอยากพิมพ์คุยต้องลงเล่น`)
+      : h('form', { class: 'joinrow', onsubmit: e => { e.preventDefault(); send(input.value); } }, input, h('button', { class: 'btn primary' }, tr`ส่ง`))));
+  drawChat();
+  if (full) show(sets[0]);
+}
+$('sayBtn').addEventListener('click', () => sayPanel());
 
 // อีโมจิของผู้ชมลอยขึ้นจากมุมล่างซ้าย ไม่ทับไพ่ใคร ไม่มีเสียง และไม่เข้าข้อความย้อนหลัง
 function cheer(text, name) {
