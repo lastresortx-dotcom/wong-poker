@@ -620,11 +620,13 @@ button.env.sel { opacity: 1; outline: 3px solid #ffd34d; outline-offset: 2px; }
 
 /* ตั้งค่า */
 .swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 10px; }
+.swatches.top { grid-template-columns: repeat(3, minmax(0, 1fr)); max-width: 460px; }
 .swatch { position: relative; display: grid; gap: 4px; font-size: .88rem; text-align: center; cursor: pointer; }
 .swatch input { position: absolute; opacity: 0; }
 .mini { position: relative; height: 62px; border-radius: 10px; overflow: hidden; background: var(--bgimg) var(--mat); display: grid; place-items: center; }
 .mini i { grid-area: 1 / 1; width: 76%; height: 62%; border-radius: 40px; border: 4px solid var(--rim); background: var(--feltimg), radial-gradient(closest-side, var(--felt2), var(--felt)); box-shadow: 0 2px 0 var(--rim2); }
 .mini b { grid-area: 1 / 1; z-index: 1; width: 14px; height: 20px; border-radius: 3px; border: 1px solid #fff; background: repeating-linear-gradient(45deg, var(--back1) 0 2px, var(--back2) 2px 4px); }
+.mini em { position: absolute; z-index: 2; top: 4px; left: 4px; min-width: 20px; border-radius: 10px; background: var(--gold); color: #231a12; font: 700 .8rem/20px "Bai Jamjuree", sans-serif; }
 .swatch input:checked + .mini { outline: 3px solid var(--pink); outline-offset: 2px; }
 .swatch input:focus-visible + .mini { outline: 3px dashed var(--ink); outline-offset: 2px; }
 .switch, .volume { display: flex; align-items: center; justify-content: space-between; gap: 14px; min-height: 46px; border-bottom: 1px solid var(--line); cursor: pointer; line-height: 1.35; }

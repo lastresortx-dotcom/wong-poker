@@ -80,3 +80,35 @@
   --pink: #1f5fd1; --call: #3a424e; --turn: #1f5fd1; --good: #17683f; --bad: #b3261e; --back1: #3f7cec; --back2: #1746a0;
   --feltimg: linear-gradient(transparent, transparent); --bgimg: none;
 }
+/* โต๊ะสามมิติ: ภาพใน table/ ปั้นและเรนเดอร์จาก tools/table3d ตัดเป็น 9 ช่องด้วย border-image ภาพเดียวจึงใช้ได้ทุกขนาดทั้งแนวตั้งและแนวนอน
+   ระหว่างรอภาพ หรือเบราว์เซอร์เก่าที่ไม่รู้จัก cqw เห็นโต๊ะธรรมดาสีเดียวกันแทน */
+[data-theme=leather] {
+  --mat: #2a2d35; --onmat: #f0ece6; --title: #e6bd6c; --ink: #fbeedd; --paper: #2f2520; --field: #1d1714; --edge: #a9794a;
+  --felt: #0c5a36; --felt2: #127346; --onfelt: #fff; --rim: #7a3a22; --rim2: #3a180c;
+  --pink: #a8431c; --call: #17603f; --turn: #ffcf4a; --good: #7ddba6; --bad: #ff9a8c; --back1: #4f86e6; --back2: #1f479c;
+  --feltimg: linear-gradient(transparent, transparent);
+  --bgimg: radial-gradient(90% 60% at 30% 20%, #ffd9a01f, transparent), repeating-linear-gradient(135deg, #ffffff05 0 2px, transparent 2px 7px);
+  --table: url(table/leather.webp); --mini: url(table/leather-mini.webp);
+}
+[data-theme=marble] {
+  --mat: #0f2f2d; --onmat: #eef4f0; --title: #e9c877; --ink: #2a1a16; --paper: #fbf7f0; --field: #fff; --edge: #8a6a2c;
+  --felt: #6d1022; --felt2: #8a182e; --onfelt: #fff; --rim: #ece7de; --rim2: #a8a196;
+  --pink: #9d1b33; --call: #17524d; --turn: #ffc94d; --good: #14614f; --bad: #a3161c; --back1: #3f9c93; --back2: #14524c;
+  --feltimg: linear-gradient(transparent, transparent);
+  --bgimg: radial-gradient(90% 60% at 25% 15%, #ffffff1c, transparent);
+  --table: url(table/marble.webp); --mini: url(table/marble-mini.webp);
+}
+.mini:is([data-theme=leather], [data-theme=marble]) i { border: 0; background: var(--mini) center / contain no-repeat; box-shadow: none; width: 92%; height: 90%; border-radius: 0; }
+@supports (width: 1cqw) {
+  :is([data-theme=leather], [data-theme=marble]) #felt { container-type: size; border: 0; border-radius: 210px; box-shadow: none; }
+  /* --r = รัศมีมุมโต๊ะ ภาพกว้างกว่าโต๊ะข้างละ 125/400 ของรัศมีไว้เป็นที่ของเงา */
+  :is([data-theme=leather], [data-theme=marble]) #felt::before {
+    content: ''; position: absolute; inset: 0; --r: min(50cqw, 50cqh, 210px);
+    border-image: var(--table) 525 fill / calc(var(--r) * 1.3125) / calc(var(--r) * .3125) stretch;
+  }
+  [data-theme=leather] #felt::before { border-image-repeat: round; }
+  /* แสงโคมกลางโต๊ะ */
+  :is([data-theme=leather], [data-theme=marble]) #felt::after { inset: 12%; border: 0; opacity: 1; border-radius: 50%; background: radial-gradient(closest-side, #ffffff24, transparent); }
+}
+:is([data-theme=leather], [data-theme=marble]) #bar { position: relative; } /* เงาโต๊ะไม่ทับแถบปุ่ม */
+[data-theme=marble] .seat.empty { background: #000b; }

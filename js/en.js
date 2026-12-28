@@ -537,6 +537,7 @@ export const EN = {
   'มีผลเฉพาะเครื่องคุณ เพื่อนไม่เห็น': 'Only affects your device. Others don\'t see it',
   'รูปโปรไฟล์': 'Profile picture',
   'ธีมโต๊ะ': 'Table theme',
+  'หนังหมุดทอง': 'Studded leather', 'หินอ่อน': 'Marble', 'ใช้บ่อยสุดในกลุ่ม (60 วันล่าสุด)': 'Most used in the group (last 60 days)', 'ธีมอื่น': 'Other themes',
   'ดำเทา': 'Charcoal', 'เสื่อสาน': 'Woven mat', 'คาสิโน': 'Casino', 'ดำทอง': 'Black gold', 'ทะเลใต้': 'Southern sea', 'นีออน': 'Neon', 'ซากุระ': 'Sakura', 'ป่าฝน': 'Rainforest', 'อวกาศ': 'Space', 'ตรุษจีน': 'Lunar New Year', 'เรียบ': 'Plain',
   'เสียง': 'Sound',
   'เปิดเสียงทั้งหมด': 'All sounds',
