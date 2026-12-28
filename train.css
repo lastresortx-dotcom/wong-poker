@@ -8,7 +8,7 @@
 .drillbtn b { font-size: 1.2rem; }
 .drillbtn small { margin-top: 4px; font-size: .88rem; font-weight: 600; }
 
-/* โจทย์ประจำวัน */
+/* Daily Quiz */
 .daymarks { display: grid; grid-template-columns: repeat(10, 1fr); gap: 4px; }
 .daymarks i { height: 10px; border-radius: 3px; background: color-mix(in srgb, currentColor 26%, transparent); }
 .daymarks .now { box-shadow: 0 0 0 2px currentColor; }

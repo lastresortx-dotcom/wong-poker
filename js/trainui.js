@@ -38,7 +38,7 @@ const CHOICES = {
 export function trainUI({ h, card, tiny, openDialog, closeDialog }) {
   const seat = 'BroadcastChannel' in window ? new BroadcastChannel('poker-seat') : null;
   let root = null, drill = null, spot = null, done = null, table = null, blocked = false, pushed = false, picked = null, cook = null, side = 'mine';
-  let quiz = null, dayRiver = null; // quiz = โจทย์ประจำวันที่เปิดอยู่ { s: คำตอบที่จำไว้, at: ข้อที่โชว์, look: ย้อนดูข้อเก่า, end: อยู่หน้าผล }
+  let quiz = null, dayRiver = null; // quiz = Daily Quiz ที่เปิดอยู่ { s: คำตอบที่จำไว้, at: ข้อที่โชว์, look: ย้อนดูข้อเก่า, end: อยู่หน้าผล }
   const all = load(SET_KEY), scores = load(SCORE_KEY);
   // ค่าที่เก็บไว้อาจมาจากเวอร์ชันก่อน เอาเฉพาะตัวเลือกที่ยังมี
   const setOf = d => Object.fromEntries(CHOICES[d]().map(([, k, list]) => [k, list.some(([v]) => v === all[d]?.[k]) ? all[d][k] : DRILLS[d][2][k]]));
@@ -125,7 +125,7 @@ export function trainUI({ h, card, tiny, openDialog, closeDialog }) {
     root.querySelector('.trainacts .next')?.focus({ preventScroll: true });
   }
 
-  // ---------- โจทย์ประจำวัน ----------
+  // ---------- Daily Quiz ----------
 
   const today = () => dailyState(load(DAILY_KEY), dayOf(Date.now()));
   const dayText = day => new Date(day).toLocaleDateString(locale(), { day: 'numeric', month: 'short', timeZone: 'UTC' });
@@ -133,7 +133,7 @@ export function trainUI({ h, card, tiny, openDialog, closeDialog }) {
   const marks = (s, at = -1) => h('span', { class: 'daymarks', 'aria-hidden': 'true' }, PLAN.map((_, i) => h('i', { class: s.ok[i] == null ? i === at ? 'now' : '' : s.ok[i] ? 'ok' : 'no' })));
   function dailyCard() {
     const s = today(), n = s.a.length, full = n === PLAN.length;
-    return h('button', { type: 'button', class: 'btn drillbtn daily' + (full ? '' : ' primary'), onclick: () => daily() }, h('b', {}, tr`โจทย์ประจำวัน`),
+    return h('button', { type: 'button', class: 'btn drillbtn daily' + (full ? '' : ' primary'), onclick: () => daily() }, h('b', {}, 'Daily Quiz'),
       h('span', {}, tr`${PLAN.length} ข้อ ทุกคนได้ชุดเดียวกัน ทำได้วันละครั้ง แล้วเทียบกับเพื่อน`), n > 0 && marks(s),
       h('small', {}, [dayText(s.day), full ? tr`ถูก ${right(s)}/${n}` : n ? tr`ทำต่อข้อ ${n + 1}` : tr`ยังไม่ได้ทำ`, s.run > 1 && tr`ทำครบติดกัน ${s.run} วัน`].filter(Boolean).join(' · ')));
   }
@@ -176,7 +176,7 @@ export function trainUI({ h, card, tiny, openDialog, closeDialog }) {
   function dayEnd() {
     const { s } = quiz, n = right(s), url = location.origin + location.pathname + '#daily';
     Object.assign(quiz, { end: true, look: false });
-    const text = [`The Final Table ${tr`โจทย์ประจำวัน`} ${dayText(s.day)}`, [tr`ถูก ${n}/${PLAN.length}`, s.run > 1 && tr`ทำครบติดกัน ${s.run} วัน`].filter(Boolean).join(' · '), squares(s.ok)].join('\n');
+    const text = [`The Final Table Daily Quiz ${dayText(s.day)}`, [tr`ถูก ${n}/${PLAN.length}`, s.run > 1 && tr`ทำครบติดกัน ${s.run} วัน`].filter(Boolean).join(' · '), squares(s.ok)].join('\n');
     const copy = btn(tr`คัดลอกผล`, async () => { try { await navigator.clipboard.writeText(text + '\n' + url); copy.textContent = tr`คัดลอกแล้ว`; } catch { openDialog(h('h2', {}, tr`คัดลอกผล`), h('textarea', { rows: 5, readonly: true, onfocus: e => e.target.select() }, text + '\n' + url)); } }, 'wide' + (navigator.share ? '' : ' primary'));
     root.replaceChildren(top(), h('div', { class: 'dayend' },
       h('section', { class: 'sheet' }, h('p', { class: 'dayscore' }, tr`ถูก ${n}/${PLAN.length}`), marks(s), s.run > 1 && h('p', {}, tr`ทำครบติดกัน ${s.run} วัน`),
@@ -190,7 +190,7 @@ export function trainUI({ h, card, tiny, openDialog, closeDialog }) {
 
   function top() {
     if (quiz) return h('header', { class: 'traintop' }, h('button', { type: 'button', class: 'btn small', onclick: () => quiz?.look ? dayEnd() : back(), 'aria-label': tr`กลับ` }, '‹'),
-      h('div', {}, h('h2', {}, tr`โจทย์ประจำวัน`), h('small', {}, quiz.end ? dayText(quiz.s.day) : tr`ข้อ ${quiz.at + 1}/${PLAN.length} · ${tr(DRILLS[drill][0])}`)), !quiz.end && marks(quiz.s, quiz.at));
+      h('div', {}, h('h2', {}, 'Daily Quiz'), h('small', {}, quiz.end ? dayText(quiz.s.day) : tr`ข้อ ${quiz.at + 1}/${PLAN.length} · ${tr(DRILLS[drill][0])}`)), !quiz.end && marks(quiz.s, quiz.at));
     const s = scores[drill] || blankScore();
     return h('header', { class: 'traintop' }, h('button', { type: 'button', class: 'btn small', onclick: back, 'aria-label': tr`กลับ` }, '‹'),
       h('div', {}, h('h2', {}, tr(DRILLS[drill][0])), h('small', {}, s.n ? tr`ถูก ${s.ok}/${s.n} · ติดกัน ${s.run}` : tr`ข้อแรก`)),

@@ -1,4 +1,4 @@
-// โจทย์ประจำวัน: ทุกคนได้ 10 ข้อเดียวกันในวันเดียวกัน (นับวันตามเวลาไทย) โจทย์สุ่มจากวันที่ จึงไม่ต้องมีเซิร์ฟเวอร์ ไม่ยุ่งกับหน้าจอ (หน้าจออยู่ใน trainui.js)
+// Daily Quiz: ทุกคนได้ 10 ข้อเดียวกันในวันเดียวกัน (นับวันตามเวลาไทย) โจทย์สุ่มจากวันที่ จึงไม่ต้องมีเซิร์ฟเวอร์ ไม่ยุ่งกับหน้าจอ (หน้าจออยู่ใน trainui.js)
 import { DEPTH, jamCheck, jamSpot, oddsCheck, oddsSpot, openCheck, openSpot } from './train.js';
 import { riverCheck, riverJob } from './river.js';
 

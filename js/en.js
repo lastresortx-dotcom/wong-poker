@@ -1236,7 +1236,6 @@ export const EN = {
   'คู่แข่ง check มา: bet หรือ check': 'Opponent checks: bet or check',
   'โดน bet ตอนคุณพูดก่อน': 'Facing a bet, out of position',
   'โดน bet ตอนคุณพูดทีหลัง': 'Facing a bet, in position',
-  'โจทย์ประจำวัน': 'Daily challenge',
   '{0} ข้อ ทุกคนได้ชุดเดียวกัน ทำได้วันละครั้ง แล้วเทียบกับเพื่อน': '{0} questions, the same for everyone, one try a day. Compare with your friends',
   'ทำต่อข้อ {0}': 'Continue at question {0}',
   'ยังไม่ได้ทำ': 'Not done yet',
