@@ -1181,7 +1181,7 @@ test('สองโต๊ะใกล้ได้เงิน: แจกพร้
 
 test('สุ่มเล่นทัวร์สองโต๊ะจนจบ: ชิปไม่หาย ไม่ค้าง โต๊ะไม่เหลื่อม', () => {
   const seen = { split: 0, merge: 0, move: 0, late: 0, rebuy: 0, round: 0, rest: 0, hold: 0, big: 0, look: 0 }, enc = new TextEncoder();
-  for (let g = 0; g < 45; g++) {
+  for (let g = 0; g < 45 || (g < 500 && !Object.values(seen).every(Boolean)); g++) { // ครบรอบแล้วยังไม่เจอบางเหตุการณ์ สุ่มต่อจนเจอ
     const n = g % 3 ? 11 + randomInt(10) : 8 + randomInt(3), ten = g % 4 === 0, t = Table.create({ mode: 'tournament', split: true, sb: 5, stack: 400, turnSec: 10, levelMin: 1, bankSec: 0, anteFrom: randomInt(3), anteBy: ['bb', 'all'][g % 2],
       breakEvery: randomInt(4), breakMin: 1, lateUntil: 3, rebuyMax: ten ? 0 : randomInt(3), rebuyUntil: 3, addonAt: randomInt(3), addonStack: 300, buyIn: 100, bountyMode: ['off', 'pko', 'mystery'][g % 3], bounty: 30, bubble: randomInt(2), earlyPct: 10, shuffleEvery: randomInt(3), ...(ten && { payout: Array(10).fill(10), lateUntil: 0, addonAt: 0 }) });
     for (let i = 0; i < n; i++) assert.ok(t.join('t' + i, 'ผู้เล่น' + i));
