@@ -985,7 +985,8 @@ test('cash: นับซื้อใหม่ตอนชิปหมดแย�
 for (const mode of ['cash', 'tournament']) test(`จำลองสุ่ม ${mode}`, () => {
   let hands = 0, docSize = 0, recapSize = 0;
   const seen = { votes: 0, twice: 0, bounty: 0, bomb: 0, ante: 0, each: 0, rest: 0, rebuy: 0, addon: 0, late: 0, wait: 0, queue: 0, ask: 0, dealt: 0, money: 0, mystery: 0, pick: 0 };
-  for (let g = 0; g < (mode === 'cash' ? 40 : 150); g++) {
+  const must = mode === 'cash' ? ['votes', 'twice', 'bounty', 'bomb'] : ['ante', 'each', 'rest', 'rebuy', 'addon', 'late', 'wait', 'queue', 'ask', 'dealt', 'mystery', 'pick']; // ต้องเจอครบทุกเหตุการณ์
+  for (let g = 0; g < (mode === 'cash' ? 40 : 150) || (g < 1000 && must.some(k => !seen[k])); g++) { // เหตุการณ์ที่เกิดยาก (wait) บางครั้งไม่โผล่ในรอบปกติ สุ่มต่อจนเจอ
     const n = 2 + randomInt(9), t = Table.create({
       mode, sb: 5, stack: 400, turnSec: 10, levelMin: 1, sevenTwo: randomInt(4), bankSec: randomInt(3) * 10,
       bombEvery: randomInt(4), bombBB: 1 + randomInt(6), straddle: randomInt(2), runTwice: randomInt(2), rakePct: randomInt(5) * 2.5, rakeCap: randomInt(4),
@@ -1064,8 +1065,7 @@ for (const mode of ['cash', 'tournament']) test(`จำลองสุ่ม ${m
       assert.deepEqual(t.s.players.map(p => p.place).sort((a, b) => a - b), t.s.players.map((_, i) => i + 1));
     }
   }
-  if (mode === 'cash') assert.ok(seen.votes && seen.twice && seen.bounty && seen.bomb, JSON.stringify(seen));
-  else assert.ok(seen.ante && seen.each && seen.rest && seen.rebuy && seen.addon && seen.late && seen.wait && seen.queue && seen.ask && seen.dealt && seen.mystery && seen.pick, JSON.stringify(seen));
+  assert.ok(must.every(k => seen[k]), JSON.stringify(seen));
   assert.ok(docSize > 0 && docSize < 200000); assert.ok(recapSize < 12000, `ไฮไลต์ ${recapSize}`); console.log(`${mode}: สรุปเกมใหญ่สุด ${docSize} ตัวอักษร, ${hands} มือ ${JSON.stringify(seen)}`);
 });
 
