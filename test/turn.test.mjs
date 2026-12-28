@@ -1,4 +1,5 @@
 // ตัวคำนวณ turn: เกมที่รู้คำตอบอยู่แล้ว และไพ่ river ครบทุกใบ
+import './env.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { bestHand } from '../js/engine.js';

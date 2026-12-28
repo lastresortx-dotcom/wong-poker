@@ -214,8 +214,9 @@
 ## สำหรับนักพัฒนา
 
 - `js/engine.js` กติกาทั้งหมด, `js/net.js` การเชื่อมต่อ, `js/relay.js` ทางสำรอง (บังคับใช้ด้วย `?relay`), `js/prefs.js` เสียงและค่าที่แต่ละคนตั้งเอง, `themes.css` ธีมโต๊ะ, `js/stats.js` คิดสถิติรายมือและโอกาสชนะ, `js/rank.js` หน้าอันดับ, `js/recap.js` ไฮไลต์หลังจบทัวร์, `js/hands.js` เก็บมือและแยกให้แต่ละคน, `js/coach.js` ตัวตัดสินมือ, `js/defend.js` ตารางเจอคนเปิด raise, `js/coachui.js` หน้าวิเคราะห์มือ, `js/picture.js` ไฮไลต์แบบรูป, `js/ghosts.js` ชื่อผี, `js/cloud.js` และ `js/account.js` บัญชี, `js/train.js` โจทย์ของโหมดฝึก, `js/river.js` ตัวคำนวณ GTO ของ river กับโจทย์ river, `js/turn.js` ตัวคำนวณ turn แบบย่อ, `js/trainui.js` และ `train.css` หน้าจอฝึก, `js/jam.js` ตาราง all-in ที่คำนวณไว้แล้ว, `js/live.js` คิดเงินและนาฬิกาของงาน onsite จาก log, `js/liveui.js` และ `live.css` หน้าจอ onsite, `js/app.js` หน้าจอ, `js/lang.js` ระบบสองภาษา, `js/en.js` คำแปลอังกฤษ
-- ข้อความใหม่ในโค้ดเขียนเป็นไทยใน ``tr`…` `` แล้วเพิ่มคำแปลใน `js/en.js` ถ้าลืม หน้า `/test/` จะบอก
+- ข้อความใหม่ในโค้ดเขียนเป็นไทยใน ``tr`…` `` แล้วเพิ่มคำแปลใน `js/en.js` ถ้าลืม เทสต์จะบอก
 - `js/jam.js` สร้างจาก `tools/jam/` (C#): คอมไพล์ `eq.cs` แล้วรัน `eq.exe . 36000 1500` ได้ไฟล์ equity, คอมไพล์ `jam.cs` กับ `eq.cs` (`-main:Jam`) แล้วรัน `jam.exe . full 1,2,3,4,5,6,7,8 5,6,7,8,9,10,12 0,1 10000 final.bin` ใช้ราว 10 นาที, จากนั้น `python tools/jam/pack.py โฟลเดอร์ 5,6,7,8,9,10,12` ที่โฟลเดอร์หลัก ถ้าเปลี่ยนขนาดชิปต้องแก้ `STACKS` ใน `js/train.js` ให้ตรงกัน
 - รันในเครื่อง: `python -m http.server 8123` แล้วเปิด `http://localhost:8123`
-- ทดสอบ: เปิด `/test/` ในเบราว์เซอร์ หรือ `node --test test/engine.test.mjs` (เฉพาะกติกา)
+- ทดสอบ: `node --test "test/*.test.mjs"` รันทั้งชุด (ใช้ Node 22 ขึ้นไป ไม่ต้องติดตั้งอะไรเพิ่ม) ใส่ชื่อไฟล์เดียวได้ เช่น `node --test test/engine.test.mjs` หรือเปิด `/test/` ในเบราว์เซอร์ GitHub รันทั้งชุดให้เองทุก pull request และทุกครั้งที่ push เข้า `main`
+- ไฟล์เทสต์ใหม่ต้อง `import './env.mjs'` เป็นบรรทัดแรก และเพิ่มใน `test/index.html` ด้วย
 - เล่นหลายคนในเครื่องเดียว: เติม `?p=2`, `?p=3` ก่อน `#รหัสห้อง`

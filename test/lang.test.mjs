@@ -1,4 +1,5 @@
 // ทุกข้อความไทยในเว็บต้องมีคำแปลใน en.js ไฟล์ใหม่ที่ app.js import จะถูกตรวจเอง
+import './env.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EN } from '../js/en.js';
