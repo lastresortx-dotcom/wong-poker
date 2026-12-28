@@ -1,0 +1,18 @@
+// ตรวจ flop.cs: (1) เงินรวมของสองฝั่งต้องเท่ากับ pot (2) ไม่มีชิปเหลือ EV ต้องเท่ากับโอกาสชนะที่นับตรงๆ (3) ค่าที่ใช้รันจริงเทียบกับค่าละเอียด ทั้งสองฝั่ง
+using System; using System.Collections.Generic; using System.Globalization; using System.IO; using System.Linq;
+static class Check {
+  static List<Hand> Thin(List<Hand> l, int most, int[] bd) { var rnd = new Random(4); if (l.Count <= most) return l; double each = l.Sum(x => x.w) / most, at = rnd.NextDouble(); var o = new List<Hand>(); foreach (var x in l.OrderBy(h => Score.Of(new[] { h.a, h.b, bd[0], bd[1], bd[2] })).ThenBy(h => rnd.Next())) { if (x.w >= each) { o.Add(x); continue; } at += x.w / each; if (at >= 1) { at--; o.Add(new Hand { a = x.a, b = x.b, w = each }); } } return o; }
+  static void Main(string[] a) {
+    string name = a[0]; int flop = int.Parse(a[1]); double pot = double.Parse(a[2]), spr = double.Parse(a[3]); bool lead = a[4] == "1"; var bd = Make.Flops()[flop]; Console.Write(string.Join("", bd.Select(c => "" + "23456789TJQKA"[c >> 2] + "shdc"[c & 3])) + " " + name + " " + spr);
+    var r = File.ReadAllLines(a[5]).Where(l => l.StartsWith(name + " 0")).First().Split(' ').Skip(2).Select(x => x.Split(',').Select(y => double.Parse(y, CultureInfo.InvariantCulture)).ToArray()).ToArray(); var all = Make.All(null, bd, 0); var none = new List<Hand>();
+    if (a.Length > 6) { // นับตรงๆ
+      var h = new[] { Thin(Make.All(r[0], bd, .02), 30, bd), Thin(Make.All(r[1], bd, .02), 30, bd), none, none };
+      using (var s = new Solver(bd, h, new Rules { pot = pot, stack = 0 }, 1)) { Node at; double sum = 0, n = 0; foreach (var x in h[0]) foreach (var y in h[1]) { if (x.a == y.a || x.a == y.b || x.b == y.a || x.b == y.b) continue; double g = 0; int k = 0; for (int c = 1; c < 52; c++) for (int d = 0; d < c; d++) { if (bd.Contains(c) || bd.Contains(d) || new[] { x.a, x.b, y.a, y.b }.Any(z => z == c || z == d)) continue; int p = Score.Of(new[] { x.a, x.b, bd[0], bd[1], bd[2], c, d }), q = Score.Of(new[] { y.a, y.b, bd[0], bd[1], bd[2], c, d }); g += p > q ? 1 : p == q ? .5 : 0; k++; } if (k != 990) throw new Exception("k"); sum += x.w * y.w * g / k; n += x.w * y.w; } Console.WriteLine(" equity {0:F6} solver {1:F6}", sum / n, s.Value(0, false) / pot); }
+      return;
+    }
+    var d1 = new List<double[]>(); foreach (var big in new[] { true, false }) { int most = big ? 260 : 160; var h = new[] { Thin(Make.All(r[0], bd, .02), most, bd), Thin(Make.All(r[1], bd, .02), most, bd), all, all };
+      using (var s = new Solver(bd, h, new Rules { pot = pot, stack = pot * spr, lead = lead, useT = 49, useR = big ? 16 : 6 }, 7)) { s.Run(big ? 260 : 160, 12, big ? 16 : 6); Console.Write(" | sum/pot {0:F5} leak {1:P2}", (s.Value(0, false) + s.Value(1, false)) / pot, s.Leak());
+        for (int side = lead ? 0 : 1; side < 2; side++) { Node at; var ev = s.Look(2 + side, side == 0 ? new int[0] : new[] { 0 }, true, out at); d1.Add(Enumerable.Range(0, all.Count).Select(i => (ev.Skip(1).Max(x => x[i]) - ev[0][i]) / pot).ToArray()); } } }
+    int m = d1.Count / 2; for (int k = 0; k < m; k++) { var x = d1[k]; var y = d1[k + m]; Console.Write(" | side {0} rms {1:P2} big>4: {2} fast>4: {3} true<1: {4} fast>8: {5} true<4: {6}", m == 1 ? 1 : k, Math.Sqrt(Enumerable.Range(0, x.Length).Average(i => (x[i] - y[i]) * (x[i] - y[i]))), x.Count(v => Math.Abs(v) > .04), y.Count(v => Math.Abs(v) > .04), Enumerable.Range(0, x.Length).Count(i => Math.Abs(y[i]) > .04 && Math.Sign(y[i]) * x[i] < .01), y.Count(v => Math.Abs(v) > .08), Enumerable.Range(0, x.Length).Count(i => Math.Abs(y[i]) > .08 && Math.Sign(y[i]) * x[i] < .04)); } Console.WriteLine();
+  }
+}

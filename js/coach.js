@@ -4,6 +4,7 @@
 import { HANDS, OPENS, STACKS, MAX_BEHIND, EDGE, range, handOf } from './train.js';
 import { ALL, BBCALL, CA, CB, KIND, PLAY, River, narrow, not } from './river.js';
 import { Turn, thin } from './turn.js';
+import { readFlop } from './flop.js';
 import { fastScore } from './stats.js';
 import { defend, spotOf, wider } from './defend.js';
 import { Money, MOST_LEFT } from './icm.js';
@@ -15,7 +16,7 @@ const ROUNDS = 160; // รอบคำนวณต่อหนึ่งแบบ
 const MOST = 200; // ช่วงมือตอน turn เก็บไว้ราวกี่คู่ไพ่
 const SMALL = 2.6; // กองเล็กกว่านี้ (BB) และไม่มีใครลงเยอะ ไม่วิเคราะห์
 // ผิดกี่ส่วนของกอง (และอย่างน้อยกี่ BB) ถึงเรียกว่าพลาด / พอได้ และไม่เกินเท่าไรถือว่าถูก turn คำนวณแบบย่อ คลาดเคลื่อนได้มากกว่า จึงเผื่อไว้มากกว่า
-const BAR = { 2: { miss: [.08, .6], soft: [.04, .3], fine: [.04, .15] }, 3: { miss: [.06, .4], soft: [.03, .2], fine: [.03, .1] } };
+const BAR = { 1: { miss: [.08, .6], soft: [.04, .3], fine: [.04, .15] }, 2: { miss: [.08, .6], soft: [.04, .3], fine: [.04, .15] }, 3: { miss: [.06, .4], soft: [.03, .2], fine: [.03, .1] } };
 const TAX = .03; // ต้องชนะเพิ่มจากราคาตามชิปอย่างน้อยเท่านี้ ถึงนับว่าเงินรางวัลมีผลกับการตัดสินใจ
 const AFTER = .012; // คนข้างหลังที่ยังไม่พูดหนึ่งคน ทำให้ต้องมีโอกาสชนะเพิ่มเท่านี้ถึงจะ call all-in (ปรับให้ตรงกับตาราง all-in เมื่อคิดเป็นชิป)
 const RARE = .04; // GTO แทบไม่เล่นแบบที่คู่แข่งเล่นมา ช่วงมือที่คำนวณได้จึงเชื่อไม่ได้
@@ -82,7 +83,7 @@ const lerp = (row, bb) => { // ตารางมีเป็นช่วงๆ 
 const openList = (c, behind) => OPENS[c.game][clamp(behind, 1, MAX_BEHIND)] || OPENS.cash[1];
 
 // น้ำหนักของมือ 169 แบบ จากสิ่งที่คนนั้นทำก่อน flop
-function preRange(c, who, until, loose) {
+export function preRange(c, who, until, loose) {
   const w = Array(169).fill(1), mul = f => { for (let k = 0; k < 169; k++) w[k] *= f(k); };
   let raises = 0, limped = false;
   for (const a of c.line) {
@@ -375,6 +376,39 @@ function* solved(c, foe, rand, street) {
   return out;
 }
 
+// flop ตัวต่อตัว ยังไม่มีใครลงเงิน: pot นี้ตรงกับแบบไหนที่คำนวณไว้ (tools/flop/) null = ไม่มี
+// คนที่แค่ call ก่อน flop แล้วต้องพูดก่อน ไม่ได้คำนวณ เพราะแทบทุกมือควร check ให้คน raise อยู่แล้ว
+export function flopSpot(h, line = replay(h)) {
+  const n = h.seats.length, { me } = h, a = line.find(x => x.street === 1 && x.who === me), first = line.find(x => x.street === 1);
+  if (!a || a.auto || a.toCall || !['check', 'raise'].includes(a.kind) || first.others.length !== 1 || h.bomb || h.acts.some(x => x.name === 'Straddle')) return null;
+  const foe = a.others[0], pre = line.filter(x => !x.street), raises = pre.filter(x => x.kind === 'raise'), r = raises.at(-1);
+  if (!first.left[me] || !first.left[foe] || !r || raises.length > 2 || ![me, foe].includes(r.who) || pre.some(x => x.kind === 'call' && x.at < raises[0].at)) return null;
+  const late = i => i || n, last = late(me) > late(foe), lead = late(r.who) < late(me === r.who ? foe : me), spr = Math.min(first.left[me], first.left[foe]) / first.pot, order = orderOf(n), far = n - 1 - order.indexOf(r.who);
+  if (!last && !lead) return null;
+  if (raises.length === 2) return spr < .5 || spr > 6 ? null : { a, last, spr, cases: [lead ? 'bb3' : 'ip3'] };
+  if (spr < 1) return null;
+  return { a, last, spr, cases: lead ? [h.seats[r.who].pos === 'SB' ? 'sb' : 'cold'] : far <= 2 ? ['btn'] : far >= 5 ? ['early'] : ['btn', 'early'] }; // เปิดจากกลางโต๊ะ: ต้องตรงกันทั้งแบบเปิดต้นและเปิดท้าย
+}
+
+function* onFlop(c, a, spot, bytes, rand) {
+  const at = readFlop(bytes, c.board.slice(0, 3), c.hole), got = spot.cases.map(x => at(x, spot.spr, spot.last));
+  if (got.some(x => !x)) return null;
+  const lo = Math.min(...got.map(x => x[0])), hi = Math.max(...got.map(x => x[1])), bet = a.kind === 'raise', now = a.pot / c.bb; // lo, hi = bet ดีกว่า check กี่ส่วนของ pot
+  const lost = Math.max(0, bet ? -hi : lo) * now, most = Math.max(0, bet ? -lo : hi) * now, sure = Math.max(0, bet ? lo : -hi) * now, bar = k => Math.max(BAR[1][k][0] * now, BAR[1][k][1]) - 1e-9;
+  if (bet && lost < bar('soft') && a.to / a.pot > 1.5) return null; // ลงใหญ่กว่าที่คำนวณไว้มาก บอกไม่ได้ว่าถูก
+  const eq = [];
+  for (const loose of [false, true]) {
+    const x = share(c.hole, [(yield* rangesAt(c, a.others[0], a.at, 1, loose, rand))[1]], c.board.slice(0, 3), rand);
+    if (x == null) return null;
+    eq.push(x); yield;
+  }
+  eq.sort((x, y) => x - y);
+  const grade = lost >= bar('miss') ? 'miss' : lost >= bar('soft') ? 'soft' : most <= bar('fine') ? bet && now >= 6 && sure >= .08 * now ? 'good' : 'right' : 'edge';
+  if ((c.m ? c.tax(a) >= TAX : c.icm) && !bet && ['miss', 'soft'].includes(grade)) return { src: 'flop', k: 'edge', lost: 0, best: 'bet', eq }; // ใกล้ได้เงิน ตารางคิดแค่ชิป เล่นเบาไว้ก่อนอาจถูกแล้ว
+  const bluff = !bet && ['miss', 'soft'].includes(grade) && eq[1] < .4, k = bluff ? 'soft' : grade;
+  return { src: 'flop', k, lost: ['miss', 'soft'].includes(k) && !bluff ? lost : 0, bluff, best: lost > 0 === bet ? 'check' : 'bet', eq };
+}
+
 // ใกล้ได้เงิน: ตารางกับ odds คิดแค่ชิป การทิ้งไพ่แน่นกว่านั้นอาจถูกแล้ว และทัวร์ที่มีค่าหัว ตามหลวมกว่านั้นอาจถูกแล้ว
 // คิดเป็นเงินรางวัลมาแล้วไม่ต้องผ่อน ยกเว้นเกมเก่าที่มีค่าหัวแต่ไม่รู้ยอด
 function allow(c, a, r) {
@@ -397,8 +431,8 @@ function moneyOf(h, near, prizes) {
 
 // วิเคราะห์หนึ่งมือ ทำงานทีละนิด (yield) หน้าจอจะได้ไม่ค้าง
 // jam = ตาราง all-in, game = { mode, paid, ko } ได้ { spots, k, lost }
-// eq = ตารางจาก equityTable, prizes = รางวัลของเกมเก่าที่ไม่ได้เก็บไว้กับมือ
-export function* review(h, { jam, eq = null, mode, paid = 0, ko = false, prizes = null }) {
+// eq = ตารางจาก equityTable, prizes = รางวัลของเกมเก่าที่ไม่ได้เก็บไว้กับมือ, flop = ไฟล์ของ flop นี้จาก loadFlop (ไม่มีก็ได้ แค่ไม่ตัดสิน check กับ bet บน flop)
+export function* review(h, { jam, eq = null, mode, paid = 0, ko = false, prizes = null, flop = null }) {
   const n = h.seats.length, line = replay(h), order = orderOf(n), { me, bb } = h, cards = h.seats[me].cards, hole = cards.map(toInt), ante = (h.ante + h.each * n) / bb >= .5;
   const near = mode === 'tournament' && paid > 0 && h.left > 2 && h.left <= paid + 2, m = mode === 'tournament' ? moneyOf(h, near, prizes) : null, taxes = {};
   const c = {
@@ -446,7 +480,10 @@ export function* review(h, { jam, eq = null, mode, paid = 0, ko = false, prizes 
       }
     }
     if (a.toCall) add(a, yield* callOdds(c, a, rand));
-    else add(a, tiny(a));
+    else {
+      const at = flop && flopSpot(h, line), r = at?.a.at === a.at ? yield* onFlop(c, a, at, flop, seeded(h.no * 7919 + hole[0] * 53 + hole[1] + 2)) : null, small = tiny(a); // สุ่มแยกเหมือน turn
+      add(a, small && r?.k !== 'miss' ? small : r);
+    }
   }
   const has = k => spots.some(s => s.k === k);
   return { spots, k: ['miss', 'soft', 'good', 'right', 'edge'].find(has) || null, lost: sum(spots.map(s => s.lost || 0)) };

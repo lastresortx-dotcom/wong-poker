@@ -5,7 +5,8 @@ import assert from 'node:assert/strict';
 import { Table, randomInt } from '../js/engine.js';
 import { gameDoc, newGame, recordHand } from '../js/stats.js';
 import { logHand, MAX_HANDS, readHands, splitHands } from '../js/hands.js';
-import { orderOf, replay, review, share } from '../js/coach.js';
+import { flopSpot, orderOf, replay, review, share } from '../js/coach.js';
+import { loadFlop, readFlop } from '../js/flop.js';
 import { kindOf, why } from '../js/coachui.js';
 import { ALL, betTree, CA, CB } from '../js/river.js';
 import { defend, spotOf, wider } from '../js/defend.js';
@@ -203,6 +204,54 @@ test('วิเคราะห์: turn ตัวต่อตัว ไม่ร
   assert.deepEqual(same[1], same[0]); assert.deepEqual(same[2], same[0]);
   // สามคนยังใช้วิธีเดิม ไม่คำนวณเป็นตัวต่อตัว
   assert.ok(!judge(hand({ ...o, me: 'BTN', cards: 'Kd Kc', line: 'UTG f, HJ f, CO r2.2, BTN c2.2, SB f, BB c2.2 / BB x, CO x, BTN x / BB x, CO x, BTN x' })).spots.some(x => x.src === 'turn'));
+});
+
+test('วิเคราะห์: flop ตัวต่อตัว เทียบตาราง check กับ bet และเลือกแบบให้ตรงกับก่อน flop', async () => {
+  const int = c => '23456789TJQKA'.indexOf(c[0]) * 4 + 'shdc'.indexOf(c[1]), three = Array(3).fill(40), four = Array(4).fill(40), board = 'Qs Js 2h 5c 9d';
+  const flop = await loadFlop(board.split(' ').slice(0, 3).map(int)), at = o => flopSpot(hand({ stacks: three, board, cards: 'Qc Qd', ...o }));
+  const btn = 'BTN r2.2, SB f, BB c2.2 / BB x, BTN ';
+  // แบบของ pot: ใคร raise ใครพูดหลัง ชิปเป็นกี่เท่า
+  const s = at({ me: 'BTN', line: btn + 'x' });
+  assert.deepEqual(s.cases, ['btn']); assert.equal(s.last, true); assert.ok(s.spr > 6 && s.spr < 7);
+  assert.equal(at({ me: 'BB', line: btn + 'x' }), null); // คน call ที่พูดก่อน ไม่มีในตาราง
+  assert.equal(at({ me: 'BTN', line: 'BTN r2.2, SB c2.2, BB c2.2 / SB x, BB x, BTN x' }), null); // สามคน
+  assert.equal(at({ me: 'BTN', line: 'BTN r2.2, SB f, BB c2.2 / BB b2, BTN c2' }), null); // เจอ bet แล้ว
+  assert.deepEqual(at({ me: 'SB', line: 'BTN f, SB r3, BB c3 / SB x, BB x' }).cases, ['sb']);
+  assert.deepEqual(at({ me: 'BB', line: 'BTN r2.2, SB f, BB r9, BTN c9 / BB x, BTN x' }).cases, ['bb3']);
+  assert.deepEqual(at({ stacks: four, me: 'BTN', line: 'CO r2.2, BTN r7, SB f, BB f, CO c7 / CO x, BTN x' }).cases, ['ip3']);
+  const nine = order(9), from = p => at({ stacks: Array(9).fill(40), me: p, line: nine.slice(0, -1).map(x => x + (x === p ? ' r2.2' : ' f')).join(', ') + `, BB c2.2 / BB x, ${p} x` }).cases;
+  assert.deepEqual(from(nine[0]), ['early']); assert.deepEqual(from('CO'), ['btn', 'early']); assert.deepEqual(from('BTN'), ['btn']);
+  assert.deepEqual(at({ stacks: four, me: 'CO', line: 'CO r2.2, BTN c2.2, SB f, BB f / CO x, BTN x' }).cases, ['cold']);
+  // มีตารางถึงตัดสิน ไม่มีก็ยังดูมือที่เหลือได้ และผลเหมือนเดิมทุกครั้ง
+  const o = { stacks: three, me: 'BTN', cards: 'Qc Qd', board: board.slice(0, 8), line: btn + 'x' }, on = l => spot({ ...o, ...l }, { flop });
+  assert.equal(spot(o).k, undefined);
+  assert.deepEqual(on({}), on({}));
+  for (const cards of ['Qc Qd', 'Ac Qc', '4c 3c', 'Kh Th', '8c 8d']) for (const act of ['x', 'b2', 'b4']) { // ตัดสินสองทางขัดกันเองไม่ได้
+    const r = on({ cards, line: btn + act });
+    assert.equal(r.src, 'flop'); assert.ok(['miss', 'soft', 'good', 'right', 'edge'].includes(r.k)); assert.ok(r.text.length > 10);
+    if (['miss', 'soft'].includes(r.k)) { assert.equal(r.best, act === 'x' ? 'bet' : 'check'); assert.ok(!['miss', 'soft'].includes(on({ cards, line: btn + (act === 'x' ? 'b2' : 'x') }).k)); }
+  }
+  // คู่ 8 บน 7 6 2 ควร bet ส่วน 4 3 ที่ลุ้นตรงกลางควร check รอไพ่ฟรี
+  const low = await loadFlop(['7s', '6h', '2s'].map(int)), short = (cards, act) => spot({ stacks: [16, 16, 16], me: 'BTN', cards, board: '7s 6h 2s', line: btn + act }, { flop: low });
+  const slow = short('8c 8d', 'x'), wild = short('4c 3c', 'b2');
+  assert.ok(['miss', 'soft'].includes(slow.k)); assert.equal(slow.best, 'bet'); assert.ok(slow.lost > .2 && slow.lost < 1.5); assert.equal(short('8c 8d', 'b2').k, 'right');
+  assert.ok(['miss', 'soft'].includes(wild.k)); assert.equal(wild.best, 'check'); assert.equal(short('4c 3c', 'x').k, 'right');
+});
+
+test('วิเคราะห์: ตาราง flop อ่านได้ทุก flop สลับดอกแล้วได้คำตอบเดิม', async () => {
+  const R = '23456789TJQKA', boards = [];
+  for (let a = 0; a < 13; a++) for (let b = 0; b <= a; b++) for (let c = 0; c <= b; c++) if (!(a === b && b === c && a % 4)) boards.push([a * 4, b * 4 + 1, c * 4 + 2]);
+  let n = 0, clear = 0;
+  for (const [i, board] of boards.entries()) {
+    if (i % 6) continue;
+    const bytes = await loadFlop(board), hole = [1, 2, 3, 5, 9, 14, 22, 27, 35, 41, 46, 51].filter(x => !board.includes(x)).slice(i % 4, i % 4 + 2), turn = c => (c & ~3) + (c + 1 & 3);
+    const x = readFlop(bytes, board, hole), y = readFlop(bytes, board.map(turn).reverse(), hole.map(turn));
+    for (const [name, spr] of [['btn', 2], ['btn', 5], ['early', 9], ['cold', 3], ['sb', 6], ['bb3', 1.6], ['ip3', 4]]) {
+      const v = x(name, spr, true); assert.deepEqual(v, y(name, spr, true)); assert.ok(v[0] <= v[1]); n++; clear += v[0] > .04 || v[1] < -.04;
+    }
+    assert.equal(x('btn', 5, false), null); assert.ok(x('sb', 5, false));
+  }
+  assert.ok(clear / n < .5); // ส่วนใหญ่ check กับ bet ต้องใกล้กัน
 });
 
 test('วิเคราะห์: จัดกลุ่มจุดพลาด', () => {
