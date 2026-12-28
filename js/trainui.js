@@ -1,9 +1,10 @@
 // หน้าจอโหมดฝึก: แท็บ "ฝึก" ในหน้าแรก โจทย์กับคำตอบมาจาก train.js เล่นคนเดียวในเครื่อง ไม่ใช้ฐานข้อมูล
-import { tr } from './lang.js';
-import { HANDS, EDGE, JAM, OPENOPT, ODDS, percent, verdict, jamTable, jamSpot, jamCheck, openSpot, openCheck, oddsSpot, oddsCheck, outsOf, shortcut, addScore, blankScore, whereOf, weak } from './train.js';
-import { RIVER, riverJob, riverCheck } from './river.js';
+import { locale, tr } from './lang.js';
+import { HANDS, EDGE, JAM, OPENOPT, ODDS, percent, verdict, jamTable, jamSpot, openSpot, oddsSpot, outsOf, shortcut, addScore, blankScore, whereOf, weak } from './train.js';
+import { RIVER, riverJob } from './river.js';
+import { CHECK, PLAN, dailyAdd, dailySpot, dailyState, dayOf, grid as squares } from './daily.js';
 
-const SET_KEY = 'poker-train-set', SCORE_KEY = 'poker-train-score';
+const SET_KEY = 'poker-train-set', SCORE_KEY = 'poker-train-score', DAILY_KEY = 'poker-daily';
 const load = k => { try { return JSON.parse(localStorage.getItem(k)) || {}; } catch { return {}; } };
 const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* โหมดส่วนตัว */ } };
 const num = n => (Math.round(n * 100) / 100).toLocaleString('en-US');
@@ -37,6 +38,7 @@ const CHOICES = {
 export function trainUI({ h, card, tiny, openDialog, closeDialog }) {
   const seat = 'BroadcastChannel' in window ? new BroadcastChannel('poker-seat') : null;
   let root = null, drill = null, spot = null, done = null, table = null, blocked = false, pushed = false, picked = null, cook = null, side = 'mine';
+  let quiz = null, dayRiver = null; // quiz = โจทย์ประจำวันที่เปิดอยู่ { s: คำตอบที่จำไว้, at: ข้อที่โชว์, look: ย้อนดูข้อเก่า, end: อยู่หน้าผล }
   const all = load(SET_KEY), scores = load(SCORE_KEY);
   // ค่าที่เก็บไว้อาจมาจากเวอร์ชันก่อน เอาเฉพาะตัวเลือกที่ยังมี
   const setOf = d => Object.fromEntries(CHOICES[d]().map(([, k, list]) => [k, list.some(([v]) => v === all[d]?.[k]) ? all[d][k] : DRILLS[d][2][k]]));
@@ -48,25 +50,27 @@ export function trainUI({ h, card, tiny, openDialog, closeDialog }) {
   function menu() {
     root.replaceChildren(h('div', { class: 'stackv trainmenu' },
       h('p', { class: 'lead' }, tr`ฝึกคนเดียวเมื่อไรก็ได้ ไม่ต้องเปิดห้อง`),
+      dailyCard(),
       Object.entries(DRILLS).map(([d, [title, about]]) => h('button', { type: 'button', class: 'btn drillbtn', onclick: () => start(d) }, h('b', {}, tr(title)), h('span', {}, tr(about)), h('small', {}, scoreLine(d)))),
       btn(tr`ผลของฉัน`, results, 'wide'),
       h('p', { class: 'hint' }, tr`ผลเก็บในเครื่องนี้เครื่องเดียว`)));
   }
 
-  async function start(d) {
-    drill = d; spot = done = picked = null;
+  async function start(d, day = null) {
+    drill = d; quiz = day; spot = done = picked = null;
     if (!pushed) { history.pushState({ train: 1 }, ''); pushed = true; }
     document.getElementById('home').classList.add('training');
     scrollTo(0, 0);
     if (d === 'jam' && !table) {
+      const gone = () => drill !== d || quiz !== day;
       root.replaceChildren(h('p', { class: 'hint' }, tr`กำลังโหลดตาราง`));
-      try { table = jamTable((await import('./jam.js')).default); } catch { if (drill !== d) return; return root.replaceChildren(top(), h('p', { class: 'error' }, tr`โหลดตารางไม่สำเร็จ เช็กอินเทอร์เน็ตแล้วลองใหม่`), btn(tr`ลองใหม่`, () => start(d), 'primary')); }
-      if (drill !== d) return;
+      try { table = jamTable((await import('./jam.js')).default); } catch { if (gone()) return; return root.replaceChildren(top(), h('p', { class: 'error' }, tr`โหลดตารางไม่สำเร็จ เช็กอินเทอร์เน็ตแล้วลองใหม่`), btn(tr`ลองใหม่`, () => start(d, day), 'primary')); }
+      if (gone()) return;
     }
     next();
   }
   function leave() {
-    drill = null; blocked = false;
+    drill = quiz = null; blocked = false;
     clearTimeout(cook?.timer); cook = null;
     document.getElementById('home').classList.remove('training');
     if (root) { menu(); scrollTo(0, 0); }
@@ -78,11 +82,10 @@ export function trainUI({ h, card, tiny, openDialog, closeDialog }) {
   seat?.addEventListener('message', e => { if (e.data === 'here' && drill) { blocked = true; draw(); } });
 
   // โจทย์ river คำนวณสด: ทำข้อต่อไปรอไว้ทีละนิดระหว่างที่ยังคิดข้อนี้อยู่ หน้าจอไม่ค้าง
-  function bake(o) {
-    const key = JSON.stringify(o);
+  function bake(key, make) {
     if (cook?.key === key) return cook;
     clearTimeout(cook?.timer);
-    const c = cook = { key, spot: null, then: null }, job = riverJob(o), go = () => {
+    const c = cook = { key, spot: null, then: null }, job = make(), go = () => {
       const end = performance.now() + (c.then ? 24 : 8); // มีคนรออยู่ รีบหน่อย
       while (performance.now() < end) {
         const r = job.next();
@@ -93,8 +96,9 @@ export function trainUI({ h, card, tiny, openDialog, closeDialog }) {
     c.timer = setTimeout(go, 60);
     return c;
   }
+  const mix = o => bake(JSON.stringify(o), () => riverJob(o));
   function nextRiver(o) {
-    const c = bake(o), serve = () => { cook = null; spot = c.spot; side = 'mine'; draw(); bake(o); };
+    const c = mix(o), serve = () => { cook = null; spot = c.spot; side = 'mine'; draw(); mix(o); };
     done = picked = null;
     seat?.postMessage('who');
     if (c.spot) return serve();
@@ -103,6 +107,7 @@ export function trainUI({ h, card, tiny, openDialog, closeDialog }) {
   }
 
   function next() {
+    if (quiz) return nextDaily();
     const o = setOf(drill);
     if (drill === 'river') return nextRiver(o);
     spot = drill === 'jam' ? jamSpot(table, o) : drill === 'open' ? openSpot(o) : oddsSpot(o);
@@ -112,23 +117,87 @@ export function trainUI({ h, card, tiny, openDialog, closeDialog }) {
   }
   function answer(a) {
     if (done) return;
-    const r = ({ jam: jamCheck, open: openCheck, odds: oddsCheck, river: riverCheck })[drill](spot, a);
+    const r = CHECK[drill](spot, a);
+    if (quiz && !keep(a, r)) return next();
     done = { ...r, at: Date.now() };
-    scores[drill] = addScore(scores[drill], whereOf(spot), r); save(SCORE_KEY, scores);
+    if (!quiz) { scores[drill] = addScore(scores[drill], whereOf(spot), r); save(SCORE_KEY, scores); }
     draw();
     root.querySelector('.trainacts .next')?.focus({ preventScroll: true });
+  }
+
+  // ---------- โจทย์ประจำวัน ----------
+
+  const today = () => dailyState(load(DAILY_KEY), dayOf(Date.now()));
+  const dayText = day => new Date(day).toLocaleDateString(locale(), { day: 'numeric', month: 'short', timeZone: 'UTC' });
+  const right = s => s.ok.reduce((t, x) => t + x, 0);
+  const marks = (s, at = -1) => h('span', { class: 'daymarks', 'aria-hidden': 'true' }, PLAN.map((_, i) => h('i', { class: s.ok[i] == null ? i === at ? 'now' : '' : s.ok[i] ? 'ok' : 'no' })));
+  function dailyCard() {
+    const s = today(), n = s.a.length, full = n === PLAN.length;
+    return h('button', { type: 'button', class: 'btn drillbtn daily' + (full ? '' : ' primary'), onclick: () => daily() }, h('b', {}, tr`โจทย์ประจำวัน`),
+      h('span', {}, tr`${PLAN.length} ข้อ ทุกคนได้ชุดเดียวกัน ทำได้วันละครั้ง แล้วเทียบกับเพื่อน`), n > 0 && marks(s),
+      h('small', {}, [dayText(s.day), full ? tr`ถูก ${right(s)}/${n}` : n ? tr`ทำต่อข้อ ${n + 1}` : tr`ยังไม่ได้ทำ`, s.run > 1 && tr`ทำครบติดกัน ${s.run} วัน`].filter(Boolean).join(' · ')));
+  }
+  function daily() { start('jam', { s: today(), at: 0, look: false, end: false }); } // โหลดตาราง all-in ไว้ก่อนเสมอ
+  // จำคำตอบ คืน false ถ้าอีกแท็บทำข้อนี้ไปแล้ว
+  function keep(a, r) {
+    const kept = dailyState(load(DAILY_KEY), quiz.s.day);
+    if (kept.a.length > quiz.s.a.length) { quiz.s = kept; return false; }
+    save(DAILY_KEY, quiz.s = dailyAdd(quiz.s, a, r.result !== 'wrong'));
+    return true;
+  }
+  function nextDaily() {
+    const at = quiz.s.a.length;
+    if (at < PLAN.length) serveDaily(at); else dayEnd();
+    if (quiz.s.a[PLAN.length - 1] == null && dayRiver?.day !== quiz.s.day) bakeDaily(); // ข้อ river คิดรอไว้ตั้งแต่ข้อแรก
+  }
+  function bakeDaily() {
+    const { day } = quiz.s, i = PLAN.length - 1, c = bake('daily ' + day, () => dailySpot(day, i));
+    if (c.spot) dayRiver = { day, spot: c.spot };
+    return c;
+  }
+  function serveDaily(at, look = false) {
+    const q = quiz, { day, a } = q.s;
+    Object.assign(q, { at, look, end: false });
+    drill = PLAN[at]; spot = done = picked = null; side = 'mine';
+    seat?.postMessage('who');
+    const serve = x => {
+      if (quiz !== q || q.at !== at || q.end) return;
+      spot = x;
+      if (look) done = { ...CHECK[drill](spot, a[at]), at: 0 };
+      draw(); scrollTo(0, 0);
+    };
+    if (drill !== 'river') return serve(dailySpot(day, at, table));
+    if (dayRiver?.day !== day) {
+      const c = bakeDaily();
+      if (!c.spot) { c.then = () => { dayRiver = { day, spot: c.spot }; serve(c.spot); }; return root.replaceChildren(top(), h('p', { class: 'hint' }, tr`กำลังคิดโจทย์`)); }
+    }
+    serve(dayRiver.spot);
+  }
+  function dayEnd() {
+    const { s } = quiz, n = right(s), url = location.origin + location.pathname + '#daily';
+    Object.assign(quiz, { end: true, look: false });
+    const text = [`The Final Table ${tr`โจทย์ประจำวัน`} ${dayText(s.day)}`, [tr`ถูก ${n}/${PLAN.length}`, s.run > 1 && tr`ทำครบติดกัน ${s.run} วัน`].filter(Boolean).join(' · '), squares(s.ok)].join('\n');
+    const copy = btn(tr`คัดลอกผล`, async () => { try { await navigator.clipboard.writeText(text + '\n' + url); copy.textContent = tr`คัดลอกแล้ว`; } catch { openDialog(h('h2', {}, tr`คัดลอกผล`), h('textarea', { rows: 5, readonly: true, onfocus: e => e.target.select() }, text + '\n' + url)); } }, 'wide' + (navigator.share ? '' : ' primary'));
+    root.replaceChildren(top(), h('div', { class: 'dayend' },
+      h('section', { class: 'sheet' }, h('p', { class: 'dayscore' }, tr`ถูก ${n}/${PLAN.length}`), marks(s), s.run > 1 && h('p', {}, tr`ทำครบติดกัน ${s.run} วัน`),
+        navigator.share && btn(tr`แชร์ผล`, () => navigator.share({ text, url }).catch(() => {}), 'primary wide'), copy, h('p', { class: 'hint' }, tr`ผลที่แชร์ไม่บอกเฉลย`)),
+      h('section', { class: 'sheet' }, h('h3', {}, tr`ดูเฉลยอีกครั้ง`), h('div', { class: 'daylist' }, PLAN.map((d, i) => h('button', { type: 'button', onclick: () => serveDaily(i, true) }, h('i', {}, i + 1), h('span', {}, tr(DRILLS[d][0])), h('b', { class: s.ok[i] ? 'ok' : 'no' }, s.ok[i] ? tr`ถูก` : tr`พลาด`)))),
+        h('p', { class: 'hint' }, tr`ชุดใหม่มาทุกเที่ยงคืนเวลาไทย`))));
+    scrollTo(0, 0);
   }
 
   // ---------- โจทย์ ----------
 
   function top() {
+    if (quiz) return h('header', { class: 'traintop' }, h('button', { type: 'button', class: 'btn small', onclick: () => quiz?.look ? dayEnd() : back(), 'aria-label': tr`กลับ` }, '‹'),
+      h('div', {}, h('h2', {}, tr`โจทย์ประจำวัน`), h('small', {}, quiz.end ? dayText(quiz.s.day) : tr`ข้อ ${quiz.at + 1}/${PLAN.length} · ${tr(DRILLS[drill][0])}`)), !quiz.end && marks(quiz.s, quiz.at));
     const s = scores[drill] || blankScore();
     return h('header', { class: 'traintop' }, h('button', { type: 'button', class: 'btn small', onclick: back, 'aria-label': tr`กลับ` }, '‹'),
       h('div', {}, h('h2', {}, tr(DRILLS[drill][0])), h('small', {}, s.n ? tr`ถูก ${s.ok}/${s.n} · ติดกัน ${s.run}` : tr`ข้อแรก`)),
       btn(tr`ตั้งค่า`, options, 'small'));
   }
   function draw() {
-    if (!root || !drill) return;
+    if (!root || !drill || quiz?.end) return;
     if (blocked) return root.replaceChildren(top(), h('div', { class: 'sheet' }, h('p', {}, tr`คุณกำลังนั่งโต๊ะ online อยู่ในอีกแท็บ ระหว่างเล่นเปิดโหมดฝึกไม่ได้ จะได้แฟร์กับทุกคน`), btn(tr`เล่นเสร็จแล้ว ฝึกต่อ`, () => { blocked = false; next(); }, 'primary wide')));
     if (drill === 'river' && !spot) return; // ยังคิดโจทย์อยู่
     const chart = drill !== 'odds', river = drill === 'river';
@@ -137,6 +206,8 @@ export function trainUI({ h, card, tiny, openDialog, closeDialog }) {
       chart && h('div', { class: 'trainchart' }, done ? river ? riverGrid() : grid() : h('p', { class: 'hint later' }, tr`ตอบแล้วจะเห็นตารางของตำแหน่งนี้ตรงนี้`))));
   }
   function acts() {
+    if (quiz?.look) return h('div', { class: 'trainacts' }, btn(tr`กลับไปหน้าผล`, dayEnd, 'next'));
+    if (done && quiz?.at === PLAN.length - 1) return h('div', { class: 'trainacts' }, btn(tr`ดูผลวันนี้`, () => { if (Date.now() - done.at > 350) next(); }, 'primary next'));
     if (done) return h('div', { class: 'trainacts' }, btn(tr`ข้อต่อไป`, () => { if (Date.now() - done.at > 350) next(); }, 'primary next'));
     if (drill === 'river') return h('div', { class: 'trainacts sizes' }, spot.acts.map((a, i) => { const [word, n] = play(a); return h('button', { type: 'button', class: 'btn ' + ({ call: 'call', bet: 'primary', raise: 'primary' }[a.name] || ''), onclick: () => answer(i) }, word, n && h('small', {}, n + ' BB')); }));
     if (spot.choices) return h('div', { class: 'trainacts four' }, spot.choices.map(c => btn(spot.kind === 'outs' ? String(c) : c + '%', () => answer(c))));
@@ -301,6 +372,7 @@ export function trainUI({ h, card, tiny, openDialog, closeDialog }) {
 
   return {
     draw(el) { root = el; if (!el.firstChild) menu(); },
+    daily() { if (root && !quiz) daily(); }, // มาจากลิงก์ #daily ที่เพื่อนแชร์
     // ออกจากแท็บฝึก หรือเข้าห้องเล่นจริง
     close() { if (!root) return; const el = root; root = null; if (drill) { pushed = false; leave(); } el.replaceChildren(); },
     // บอกแท็บอื่นว่าเครื่องนี้กำลังนั่งเล่นอยู่
