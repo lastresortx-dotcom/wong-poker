@@ -1,4 +1,5 @@
 // งาน onsite: ยอดเงิน ชิปขาดเกิน รางวัล นาฬิกา และการย้อนรายการ
+import './env.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { okQr, MAX_QR, fold, clockAt, cashTotals, tourTotals, roster, memberOf, lateClosed, canUndo, cleanCfg, splitPool, suggestPay, payFor, pctOk, seating, drawSeats, lateSeats, buildLevels, cleanLevels, fromPreset, MAX_ITM } from '../js/live.js';
