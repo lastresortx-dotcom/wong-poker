@@ -1315,15 +1315,16 @@ export class Table {
     this.log(line`มือ #${s.handNo}: ${wins.map(w => line`${this.byId(w.id).name} ได้ ${w.amount}${w.hand ? ' · ' + w.hand : ''}`)}${runs.length > 1 ? line` (เปิดสองรอบ)` : ''}`);
     if (bounty) this.log(line`${this.byId(bounty.id).name} ชนะด้วย 7-2 ได้เพิ่ม ${bounty.total}`);
 
+    const pos = positions(this.here(), s.btn);
     s.history.push({
-      no: s.handNo, ...(s.side && { tb: this.no }), bomb: s.bomb, bb: s.bb, board: [...s.board], board2: s.board2 && [...s.board2], pot, rake, bounty: bounty?.total || 0, each: s.each, acts: s.acts,
+      no: s.handNo, ...(s.side && { tb: this.no }), bomb: s.bomb, sb: s.sb, bb: s.bb, ante: s.ante, board: [...s.board], board2: s.board2 && [...s.board2], pot, rake, bounty: bounty?.total || 0, each: s.each, acts: s.acts,
       rows: this.here().filter(p => p.inHand).map(p => ({
-        id: p.id, name: p.name, cards: p.cards, show: p.show || this.picked(p).every(Boolean), pick: this.picked(p), folded: p.folded, put: p.total + (p.seat === s.bbSeat ? s.ante : 0), net: p.stack - p.startStack, hand: hands[p.id]?.join(' / ') || '',
+        id: p.id, name: p.name, pos: pos[p.id], stack: p.startStack, cards: p.cards, show: p.show || this.picked(p).every(Boolean), pick: this.picked(p), folded: p.folded, put: p.total + (p.seat === s.bbSeat ? s.ante : 0), net: p.stack - p.startStack, hand: hands[p.id]?.join(' / ') || '',
       })),
     });
     if (s.history.length > HISTORY * this.tables.length) s.history.shift();
     // ส่วนที่ตัววิเคราะห์มือต้องใช้: ตำแหน่ง ชิปตอนเริ่มมือ และทัวร์เหลือกี่คน
-    const more = { sb: s.sb, ante: s.ante, pos: positions(this.here(), s.btn), stacks: Object.fromEntries(this.here().filter(p => p.inHand).map(p => [p.id, p.startStack])), left: this.main.s.players.filter(p => p.inHand || p.stack > 0).length };
+    const more = { pos, stacks: Object.fromEntries(this.here().filter(p => p.inHand).map(p => [p.id, p.startStack])), left: this.main.s.players.filter(p => p.inHand || p.stack > 0).length };
     s.ante = 0;
     for (const p of this.here()) { p.bet = 0; p.total = 0; p.allIn = p.allIn && p.stack === 0; }
 
