@@ -1,7 +1,7 @@
 import './env.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { AFTER, canAnswer, cleanMeet, coming, goodTime, meetRoute, nextEvening, tally, MAX_NOTE, MAX_PLACE, MAX_TITLE, MAX_WANT, AHEAD } from '../js/meet.js';
+import { googleOf, icsOf, AFTER, canAnswer, cleanMeet, coming, goodTime, meetRoute, nextEvening, tally, MAX_NOTE, MAX_PLACE, MAX_TITLE, MAX_WANT, AHEAD } from '../js/meet.js';
 
 const now = new Date(2026, 11, 29, 14, 0).getTime(), H = 36e5;
 
@@ -43,4 +43,13 @@ test('นัดวันเล่น: ขีดจำกัดตรงกับ
   const rules = await (await fetch(new URL('../firestore.rules', import.meta.url))).text(), part = rules.slice(rules.indexOf('match /meets/'));
   for (const x of [`title.size() <= ${MAX_TITLE}`, `place.size() <= ${MAX_PLACE}`, `note.size() <= ${MAX_NOTE}`, `want <= ${MAX_WANT}`, `resource.data.at + ${AFTER}`]) assert.ok(part.includes(x), x);
   assert.ok(+/toMillis\(\) \+ (\d+)/.exec(part)[1] >= AHEAD);
+});
+
+test('นัดวันเล่น: ไฟล์ปฏิทินและลิงก์ Google', () => {
+  const x = { id: 'abc', at: Date.parse('2027-01-02T13:00:00Z'), now, title: 'บ้านต้น, เสาร์; ' + 'ไพ่'.repeat(30), place: 'ลาดพร้าว 71', text: 'บรรทัดแรก\nhttps://x.test/?a=1#meet-abc' }, ics = icsOf(x);
+  for (const row of ics.split('\r\n')) assert.ok(new TextEncoder().encode(row).length <= 75, row);
+  const rows = ics.replaceAll('\r\n ', '').split('\r\n');
+  for (const row of ['DTSTART:20270102T130000Z', 'DTEND:20270102T170000Z', 'TRIGGER:-PT2H', 'SUMMARY:' + x.title.replace(',', '\\,').replace(';', '\\;'), 'DESCRIPTION:บรรทัดแรก\\nhttps://x.test/?a=1#meet-abc']) assert.ok(rows.includes(row), row);
+  const g = new URL(googleOf(x)).searchParams;
+  assert.deepEqual([g.get('dates'), g.get('text'), g.get('details')], ['20270102T130000Z/20270102T170000Z', x.title, x.text]);
 });

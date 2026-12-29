@@ -30,3 +30,21 @@ export function nextEvening(now) {
   if (d - now < 2 * 36e5) d.setDate(d.getDate() + 1);
   return +d;
 }
+
+// ---------- ปฏิทิน ----------
+
+const LONG = 4 * 36e5; // นัดไม่ได้บอกเวลาเลิก ลงปฏิทินไว้ 4 ชั่วโมง
+export const REMIND = 2; // เตือนก่อนกี่ชั่วโมง
+const utc = t => new Date(t).toISOString().replace(/[-:]|\.\d+/g, '');
+const safe = x => String(x).replace(/[\\;,]/g, '\\$&').replace(/\n/g, '\\n');
+// ไฟล์ปฏิทินห้ามเกินบรรทัดละ 75 byte ตัดไม่ให้กลางตัวอักษร
+function wrap(row) {
+  const out = [''], size = new TextEncoder();
+  let n = 0;
+  for (const c of row) { const k = size.encode(c).length; if (n + k > 74) { out.push(' '); n = 1; } out[out.length - 1] += c; n += k; }
+  return out.join('\r\n');
+}
+// x = { id, at, title, place, text, now }
+export const icsOf = x => ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//The Final Table//Meet//TH', 'BEGIN:VEVENT', `UID:${x.id}@thefinaltable`, `DTSTAMP:${utc(x.now)}`, `DTSTART:${utc(x.at)}`, `DTEND:${utc(x.at + LONG)}`,
+  `SUMMARY:${safe(x.title)}`, `LOCATION:${safe(x.place)}`, `DESCRIPTION:${safe(x.text)}`, 'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${safe(x.title)}`, `TRIGGER:-PT${REMIND}H`, 'END:VALARM', 'END:VEVENT', 'END:VCALENDAR'].map(wrap).join('\r\n') + '\r\n';
+export const googleOf = x => 'https://calendar.google.com/calendar/render?' + new URLSearchParams({ action: 'TEMPLATE', text: x.title, dates: `${utc(x.at)}/${utc(x.at + LONG)}`, location: x.place, details: x.text });

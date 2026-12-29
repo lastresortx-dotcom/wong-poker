@@ -1,9 +1,10 @@
 // นัดวันเล่น: รายการบนหน้าแรก ฟอร์มตั้งนัด และหน้าของนัดที่เพื่อนเปิดจากลิงก์มากดว่ามาหรือไม่มา
 import * as cloud from './cloud.js';
-import { cleanMeet, tally, canAnswer, coming, goodTime, nextEvening, AFTER, MAX_TITLE, MAX_PLACE, MAX_NOTE, MAX_WANT } from './meet.js';
+import { cleanMeet, tally, canAnswer, coming, goodTime, nextEvening, icsOf, googleOf, REMIND, AFTER, MAX_TITLE, MAX_PLACE, MAX_NOTE, MAX_WANT } from './meet.js';
 import { tr, locale } from './lang.js';
 
 const PHONE = /Android|iPhone|iPad/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+const ANDROID = /Android/.test(navigator.userAgent);
 const LIST_GAP = 30000, PAGE_GAP = 30000;
 
 // onRoom(m) = เจ้าของนัดจะเปิดห้องหรือเปิดงาน, onJoin(code) = เข้าห้องออนไลน์ของนัด
@@ -96,6 +97,14 @@ export function meetUI({ h, root, openDialog, closeDialog, goHome, outside, onRo
       copy, navigator.share && btn(tr`แชร์ไปแอปอื่น`, () => navigator.share({ title: nameOf(doc), text: shareText(), url }).catch(() => {}), 'wide'), input);
   }
 
+  function calendar() {
+    const x = { id, at: doc.at, title: nameOf(doc), place: doc.place || kindText(doc), text: [doc.note, linkOf()].filter(Boolean).join('\n\n'), now: Date.now() };
+    const file = URL.createObjectURL(new Blob([icsOf(x)], { type: 'text/calendar;charset=utf-8' }));
+    const ics = h('a', { class: 'btn wide linkbtn' + (ANDROID ? '' : ' primary'), href: file, download: 'poker.ics' }, tr`ปฏิทินของเครื่อง`), google = h('a', { class: 'btn wide linkbtn' + (ANDROID ? ' primary' : ''), href: googleOf(x), target: '_blank', rel: 'noopener' }, 'Google Calendar');
+    openDialog(h('h2', {}, tr`เพิ่มลงปฏิทิน`), h('p', { class: 'hint' }, tr`ปฏิทินของเครื่องตั้งให้เตือนก่อน ${REMIND} ชั่วโมง ส่วน Google เตือนตามที่ตั้งไว้ในแอปนั้น`), ...(ANDROID ? [google, ics] : [ics, google]),
+      h('p', { class: 'hint' }, tr`ถ้านัดเปลี่ยนเวลาหรือยกเลิก ปฏิทินไม่เปลี่ยนตาม ต้องแก้เอง`));
+  }
+
   async function answer(v) {
     if (busy) return;
     const at = id;
@@ -123,6 +132,7 @@ export function meetUI({ h, root, openDialog, closeDialog, goHome, outside, onRo
       h('div', { class: 'meetwhen' }, h('b', {}, dayText(m.at, true)), h('b', {}, tr`${timeText(m.at)} น.`), h('span', {}, [kindText(m), m.place].filter(Boolean).join(' · ')), h('small', {}, tr`นัดโดย ${m.by}`)),
       m.note && h('p', { class: 'meetnote' }, rich(m.note)),
       open && h('div', { class: 'meetpick', role: 'group', 'aria-label': tr`มาหรือไม่มา` }, pick('yes', tr`มา`), pick('no', tr`ไม่มา`)),
+      open && t.mine !== 'no' && Date.now() < m.at && btn(tr`เพิ่มลงปฏิทิน`, calendar, 'wide'),
       trouble && h('p', { class: 'error', role: 'alert' }, trouble),
       !m.off && !open && h('p', { class: 'hint' }, tr`นัดนี้ผ่านไปแล้ว`),
       open && m.kind === 'online' && m.room && btn(tr`เข้าห้อง ${m.room}`, () => onJoin(m.room), 'primary wide'),

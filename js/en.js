@@ -1578,6 +1578,10 @@ export const EN = {
   'ตารางคะแนนยังไม่เปิด': 'The leaderboard isn\'t open yet',
 
   // ---------- นัดวันเล่น ----------
+  'เพิ่มลงปฏิทิน': 'Add to calendar',
+  'ปฏิทินของเครื่อง': 'Calendar on this device',
+  'ปฏิทินของเครื่องตั้งให้เตือนก่อน {0} ชั่วโมง ส่วน Google เตือนตามที่ตั้งไว้ในแอปนั้น': 'The device calendar entry is set to remind you {0} hours before. Google uses the reminder settings in its own app',
+  'ถ้านัดเปลี่ยนเวลาหรือยกเลิก ปฏิทินไม่เปลี่ยนตาม ต้องแก้เอง': 'If the game is moved or cancelled, your calendar does not follow. Change it there yourself',
   'พรุ่งนี้|นัด': 'Tomorrow',
   '{0} {1} น.': '{0}, {1}',
   '{0} {1} คน': '{0} ({1})',
