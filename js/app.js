@@ -18,6 +18,7 @@ import { GHOSTS, GHOSTS_EN } from './ghosts.js';
 import { tr, trLine, lang, locale } from './lang.js';
 import { prefs, setPref, applyPrefs, canTall, THEMES, DIGITS, GROUPS, play, buzz, soundsFor, awardAt, addonBuys, COIN_GAP } from './prefs.js';
 import { topThemes } from './popular.js';
+import { okBadges } from './badges.js';
 import { closing, markAt } from './closing.js';
 import { fullUI } from './full.js';
 
@@ -919,10 +920,11 @@ function render() {
         if (p === my) pickable(el, my, i);
         return el;
       })),
-      h('div', { class: 'pw' }, v.turn === p.id && h('i', { id: 'timer', class: 'ring' + (v.bankOn ? ' bank' : '') }), faceOf(p), v.turn === p.id && h('b', { id: 'secs', class: v.bankOn ? 'bank' : '', 'aria-hidden': 'true' }), p.hud && h('button', { class: 'peekbtn', 'aria-label': tr`สถิติของ ${p.name}`, 'aria-expanded': String(peek?.id === p.id) }), h('div', { class: 'plate' },
+      h('div', { class: 'pw' }, v.turn === p.id && h('i', { id: 'timer', class: 'ring' + (v.bankOn ? ' bank' : '') }), faceOf(p), v.turn === p.id && h('b', { id: 'secs', class: v.bankOn ? 'bank' : '', 'aria-hidden': 'true' }), p.hud && h('button', { class: 'peekbtn peeks', 'aria-label': tr`สถิติของ ${p.name}`, 'aria-expanded': String(peek?.id === p.id) }), h('div', { class: 'plate' },
         h('span', { class: 'nm' }, medal && h('b', { class: 'medal m' + medal, title: tr`ชิปมากเป็นที่ ${medal}` }, String(medal)), p.name), h('span', { class: 'st', title: prefs.showBB ? tr`แตะเพื่อดูเป็นจำนวนชิป` : tr`แตะเพื่อดูเป็น BB`, style: { '--len': amt(p.stack).length } }, amt(p.stack))),
         v.money && ['fixed', 'pko'].includes(v.cfg.bountyMode) && p.head > 0 && h('span', { class: 'head', title: tr`ค่าหัว` }, fmt(p.head)),
         v.btn === seat && h('span', { class: 'dealer', title: tr`ปุ่มเจ้ามือ` }, 'D'),
+        badgesOf(p),
         p === my && h('span', { class: 'mine-info' }, spot && h('span', { class: 'spot', title: tr`ตำแหน่งของคุณ` }, spot),
           v.phase === 'playing' && v.cfg.bankSec > 0 && p.place == null && h('span', { id: 'bank', title: tr`เวลาสำรองของคุณ (วินาที)` }))),
       (tag || buys > 1 || chance?.[p.id]) && h('div', { class: 'under' },
@@ -1008,6 +1010,15 @@ function chipRanks(v) {
     if (rank <= 3 && chips(p) > low && live.filter(x => chips(x) >= chips(p)).length <= 3) out[p.id] = rank;
   }
   return out;
+}
+
+// ---------- เหรียญตรา ----------
+
+// โชว์ข้างป้ายชื่อตลอด แตะแล้วบอกว่าได้มาจากอะไร
+const coin = id => h('i', { class: 'coin b-' + id, 'aria-hidden': 'true' });
+function badgesOf(p) {
+  const own = okBadges(p.badges);
+  return own.length > 0 && h('button', { class: 'badges peeks', 'aria-label': tr`เหรียญตราของ ${p.name}` + ': ' + own.map(([, name]) => tr(name)).join(', '), 'aria-expanded': String(peek?.id === p.id) }, own.map(([id]) => coin(id)));
 }
 
 // ---------- รูปโปรไฟล์ ----------
@@ -1322,19 +1333,20 @@ $('seats').addEventListener('click', e => { if (e.target.closest('.plate')) { se
 
 // สถิติของเกมนี้: ชี้เมาส์หรือแตะที่รูป เห็นเมื่อเจ้าห้องเปิดในกติกา ทุกคนได้ตัวเลขเดียวกัน
 function drawPeek() {
-  const box = $('peek'), p = peek && view?.players.find(x => x.id === peek.id), at = p?.hud && $('seats').querySelector(`[data-id="${p.id}"] .pw`);
+  const box = $('peek'), p = peek && view?.players.find(x => x.id === peek.id), own = okBadges(p?.badges), at = (p?.hud || own.length) && $('seats').querySelector(`[data-id="${p.id}"] .pw`);
   box.hidden = !at;
   if (!at) { peek = null; return; }
-  const [n, ...x] = p.hud, line = (k, name, about) => h('p', {}, h('b', {}, name), ' ', h('strong', {}, n ? Math.round(x[k] * 100 / n) + '%' : '–'), h('small', {}, about));
-  box.replaceChildren(h('b', {}, p.name), h('div', {}, line(0, 'VPIP', tr`ลงเงินเล่นเอง`), line(1, 'PFR', tr`raise ก่อน flop`)),
-    h('small', {}, n ? tr`${n} มือในเกมนี้` + (n < FEW ? tr` ยังน้อยไป` : '') : tr`ยังไม่มีมือที่เล่นจบในเกมนี้`));
+  const [n, ...x] = p.hud || [], line = (k, name, about) => h('p', {}, h('b', {}, name), ' ', h('strong', {}, n ? Math.round(x[k] * 100 / n) + '%' : '–'), h('small', {}, about));
+  box.replaceChildren(h('b', {}, p.name), ...(p.hud ? [h('div', {}, line(0, 'VPIP', tr`ลงเงินเล่นเอง`), line(1, 'PFR', tr`raise ก่อน flop`)),
+    h('small', {}, n ? tr`${n} มือในเกมนี้` + (n < FEW ? tr` ยังน้อยไป` : '') : tr`ยังไม่มีมือที่เล่นจบในเกมนี้`)] : []),
+    ...own.map(([id, name, why]) => h('p', { class: 'won' }, coin(id), h('span', {}, h('b', {}, tr(name)), h('small', {}, tr(why))))));
   // กล่องอยู่ใต้ป้ายของคนแถวบน และเหนือรูปของคนแถวล่าง ไม่เลยขอบโต๊ะ
   const t = $('table').getBoundingClientRect(), r = at.getBoundingClientRect(), w = box.offsetWidth, high = r.top + r.height / 2 < t.top + t.height / 2;
   box.style.left = Math.max(4, Math.min(t.width - w - 4, r.left + r.width / 2 - t.left - w / 2)) + 'px';
   box.style.top = (high ? r.bottom - t.top + 4 : r.top - t.top - box.offsetHeight - 8) + 'px';
 }
-function setPeek(to) { if (peek?.id === to?.id && peek?.stay === to?.stay) return; peek = to; for (const b of document.querySelectorAll('.peekbtn')) b.setAttribute('aria-expanded', String(b.closest('.seat').dataset.id === to?.id)); drawPeek(); }
-const peekAt = e => e.target.closest?.('.peekbtn')?.closest('.seat').dataset.id;
+function setPeek(to) { if (peek?.id === to?.id && peek?.stay === to?.stay) return; peek = to; for (const b of document.querySelectorAll('.peeks')) b.setAttribute('aria-expanded', String(b.closest('.seat').dataset.id === to?.id)); drawPeek(); }
+const peekAt = e => e.target.closest?.('.peeks')?.closest('.seat').dataset.id;
 document.addEventListener('pointerover', e => { if (e.pointerType !== 'mouse' || peek?.stay) return; const id = peekAt(e); setPeek(id ? { id } : null); });
 document.addEventListener('click', e => { const id = peekAt(e); setPeek(id && !(peek?.stay && peek.id === id) ? { id, stay: true } : null); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') setPeek(null); });

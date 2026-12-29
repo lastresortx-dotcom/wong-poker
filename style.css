@@ -621,6 +621,19 @@ button.env.sel { opacity: 1; outline: 3px solid #ffd34d; outline-offset: 2px; }
 #peek div { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 2px 0 4px; }
 #peek p { display: grid; align-content: start; font-variant-numeric: tabular-nums; } #peek p b { font-size: .8rem; } #peek strong { font-size: 1.3rem; line-height: 1.2; }
 #peek small { font-size: .78rem; }
+/* เหรียญตรา: เกาะขอบป้ายชื่อด้านในโต๊ะ ทับแค่ขอบว่างของป้าย ไม่บังชื่อหรือยอดชิป ของเราอยู่แถวเดียวใต้เวลาสำรอง */
+.coin { --i: 14px; flex: none; width: var(--i); height: var(--i); border-radius: 50%; display: grid; place-content: center; background: var(--k); box-shadow: 0 0 0 1px #1d1712, 0 1px 3px #0009; }
+.coin::before { content: ''; width: calc(var(--i) * .72); height: calc(var(--i) * .72); background: var(--on, #fff); -webkit-mask: var(--ic) center / contain no-repeat; mask: var(--ic) center / contain no-repeat; }
+.b-champ { --k: #ffcf3f; --on: #3a2500; --ic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M1 5l4.5 4L10 2l4.5 7L19 5l-2 12H3z'/%3E%3C/svg%3E"); }
+.b-quiz { --k: #2f6fd0; --ic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M10 2L0 7.5l10 5.5 10-5.5zM4 11.5V15q6 4.5 12 0v-3.5l-6 3.300z'/%3E%3C/svg%3E"); }
+.b-ko { --k: #d5303a; --ic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath fill-rule='evenodd' d='M10 1a8 8 0 0 0-8 8q0 4 3 5.5V19h10v-4.5q3-1.5 3-5.5a8 8 0 0 0-8-8M6.700 7a2.200 2.200 0 1 1 0 4.400 2.200 2.200 0 0 1 0-4.400m6.600 0a2.200 2.200 0 1 1 0 4.400 2.200 2.200 0 0 1 0-4.400'/%3E%3C/svg%3E"); }
+.badges { position: absolute; z-index: 1; left: calc(100% - 5px); bottom: 0; height: calc(100% - var(--f) + 9px); display: flex; flex-direction: column; justify-content: center; gap: 0; padding: 0; border: 0; background: none; cursor: pointer; touch-action: manipulation; }
+.flip .badges { left: auto; right: calc(100% - 5px); }
+.seat.me .badges { left: calc(100% - 3px); bottom: 1px; height: auto; flex-direction: row; gap: 2px; }
+.badges::after { content: ''; position: absolute; inset: -6px -10px; } /* แตะง่ายกว่าขนาดที่เห็น */
+.dealer ~ .badges { justify-content: flex-end; } /* ปุ่มเจ้ามืออยู่เหนือป้ายพอดี */
+.folded .badges, .away .badges { opacity: .7; }
+#peek .won { display: flex; align-items: center; gap: 8px; margin-top: 6px; } #peek .won .coin { --i: 24px; } #peek .won b, #peek .won small { display: block; }
 .crowd { list-style: none; margin: 0; padding: 0; }
 .crowd li { display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 48px; border-bottom: 1px solid var(--line); }
 .crowd b { min-width: 0; overflow-wrap: anywhere; }
