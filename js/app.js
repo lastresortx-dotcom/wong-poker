@@ -19,6 +19,7 @@ import { tr, trLine, lang, locale } from './lang.js';
 import { prefs, setPref, applyPrefs, canTall, THEMES, DIGITS, GROUPS, play, buzz, soundsFor, awardAt, addonBuys, COIN_GAP } from './prefs.js';
 import { topThemes } from './popular.js';
 import { closing, markAt } from './closing.js';
+import { fullUI } from './full.js';
 
 const $ = id => document.getElementById(id);
 const fmt = n => Number(n).toLocaleString('en-US');
@@ -1813,6 +1814,7 @@ $('menuBtn').addEventListener('click', () => {
   if (v && cloud.me) add(tr`อันดับของกลุ่ม`, openRank);
   if (v?.cfg.mode === 'tournament') add(tr`โครงสร้างทัวร์และตาราง blind`, structure);
   if (v) add(isBoss() ? tr`แก้กติกา` : tr`กติกา`, rulesDialog);
+  if (full.way) add(full.label(), full.toggle);
   add(tr`ตั้งค่าเสียง หน้าจอ และธีมโต๊ะ`, settings);
   if (!net.isHost) add(tr`ออกจากห้อง`, () => {
     if (!confirm(tr`ออกจากห้องไหม`)) return;
@@ -1890,6 +1892,7 @@ function settings() {
     h('h3', {}, tr(soundName)), h('div', {}, switches([master]), subs));
 }
 $('homeSettings').addEventListener('click', settings);
+const full = fullUI({ h, inApp: IN_APP, room: () => net?.code, openDialog });
 
 function exit(message) {
   net?.close();
