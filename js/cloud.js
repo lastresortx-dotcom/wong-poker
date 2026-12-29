@@ -5,7 +5,7 @@ import { dayOf } from './daily.js';
 import { firstUse } from './usage.js';
 
 const profile = new URLSearchParams(location.search).get('p') || '';
-const KEY = 'poker-auth' + profile, HOLD = 'poker-hold' + profile, UNSENT = 'poker-unsent' + profile, SEEN = 'poker-seen' + profile, USED = 'poker-used' + profile;
+const KEY = 'poker-auth' + profile, HOLD = 'poker-hold' + profile, UNSENT = 'poker-unsent' + profile, SEEN = 'poker-seen' + profile, UNSENT_PASS = 'poker-passes' + profile, USED = 'poker-used' + profile;
 const AUTH = cfg.authUrl || 'https://identitytoolkit.googleapis.com/v1', TOKEN = cfg.tokenUrl || 'https://securetoken.googleapis.com/v1';
 const ROOT = `projects/${cfg.projectId}/databases/(default)/documents`, STORE = cfg.storeUrl || 'https://firestore.googleapis.com/v1';
 export const RENAME_DAYS = 30;
@@ -212,7 +212,7 @@ export async function sync() {
   if (p.uid !== me.uid) return setMe(null);
   if (p.wait) { setHold({ ...me }); return setMe(null); }
   setMe({ ...me, name: p.name, login: p.login }); face = p.face || '';
-  flush();
+  flush(); flushPasses();
 }
 
 // วันที่เปลี่ยนชื่อได้อีกครั้ง (null = ตอนนี้เลย)
@@ -345,7 +345,8 @@ export async function readLive(id, since) {
 }
 export const myLives = async () => (await query({ from: [{ collectionId: 'live' }], select: { fields: ['kind', 'name', 'at', 'done'].map(fieldPath => ({ fieldPath })) }, where: { fieldFilter: { field: { fieldPath: 'pid' }, op: 'EQUAL', value: pack(me.pid) } }, limit: 200 })).sort((a, b) => b.at - a.at);
 export async function dropLive(id) {
-  const tok = await token();
+  const tok = await token(), used = (await passesFrom().catch(e => { if (e.code === 'denied') return []; throw e; })).filter(x => x.used === id);
+  for (const x of used) await commit([put('passes/' + x.id, BACK, { only: Object.keys(BACK), exists: true })], tok); // งานถูกลบ ตั๋วที่ใช้ไปกลับมาใช้ใหม่ได้
   await Promise.all(['signups/', 'qr/'].map(x => commit([del(x + id)], tok).catch(() => {}))); // ลบก่อนตัวงาน เพราะกฎดูจากตัวงานว่าใครเป็นเจ้าของ
   await commit([del('live/' + id)], tok);
 }
@@ -353,6 +354,40 @@ export async function dropLive(id) {
 export const signups = async id => Object.entries((await find('signups/' + id, await token()))?.list || {}).map(([pid, x]) => ({ pid, name: x.name, at: x.at.getTime() })).sort((a, b) => a.at - b.at);
 export const signLive = async id => commit([put('signups/' + id, { list: { [me.pid]: { name: me.name } } }, { only: [`list.\`${me.pid}\`.name`], stamp: [`list.\`${me.pid}\`.at`] })], await token());
 export const unsignLive = async (id, pid = me.pid) => commit([put('signups/' + id, {}, { only: [`list.\`${pid}\``] })], await token());
+
+// ---------- ตั๋วเข้างาน onsite จาก satellite ----------
+
+const BACK = { used: '', event: '', usedAt: null };
+const passes = field => async () => (await query({ from: [{ collectionId: 'passes' }], where: { fieldFilter: { field: { fieldPath: field }, op: 'EQUAL', value: pack(me.pid) } }, limit: 200 })).sort((a, b) => b.at - a.at);
+export const passesTo = passes('to'), passesFrom = passes('from'); // ที่เราถือ และที่เราแจก
+// จบทัวร์แล้วเครื่องเจ้าห้องออกตั๋ว เก็บในเครื่องก่อน ส่งไม่ผ่านก็ลองใหม่ครั้งหน้า ใบเดิมไม่ออกซ้ำ
+export function issuePasses(game, days, value, to) {
+  const at = Date.now(), next = load(UNSENT_PASS, {});
+  for (const x of to) next[`${game}_${x.pid}`] = { from: me.pid, to: x.pid, toName: x.name, value, at, till: at + days * 864e5 };
+  keep(UNSENT_PASS, next);
+  return flushPasses();
+}
+let passing = null;
+export function flushPasses() {
+  return passing ??= (async () => {
+    for (const [id, x] of Object.entries(load(UNSENT_PASS, {}))) {
+      if (!me || x.from !== me.pid) continue;
+      try {
+        const tok = await token();
+        if (!await find('passes/' + id, tok)) await commit([put('passes/' + id, { ...x, ...BACK, fromName: me.name, at: new Date(x.at), till: new Date(x.till) }, { exists: false })], tok);
+      } catch (e) { if (!e.code) console.error(e); continue; }
+      const now = load(UNSENT_PASS, {});
+      delete now[id]; keep(UNSENT_PASS, Object.keys(now).length ? now : null);
+    }
+  })().finally(() => { passing = null; });
+}
+export const unsentPasses = () => Object.values(load(UNSENT_PASS, {})).filter(x => x.from === me?.pid).length;
+export const givePass = async (id, to, toName) => commit([put('passes/' + id, { to, toName }, { only: ['to', 'toName'], exists: true })], await token());
+// ใช้หรือคืนตั๋วพร้อมจดลง log ของงานในครั้งเดียว ต้องผ่านทั้งคู่ ส่ง to ไปด้วย ถ้าคนถือเพิ่งโอนให้คนอื่นไป กฎจะไม่ยอม
+export const usePass = async (x, live, o, { name, done }) => commit([put('passes/' + x.id, { to: x.to, used: live, event: name }, { only: ['to', 'used', 'event'], exists: true, stamp: ['usedAt'] }),
+  put('live/' + live, { name, done }, { only: ['name', 'done'], exists: true, push: { log: [o] } })], await token());
+export const unusePass = async (pass, live, o, { name, done }) => commit([put('passes/' + pass, BACK, { only: Object.keys(BACK), exists: true }),
+  put('live/' + live, { name, done }, { only: ['name', 'done'], exists: true, push: { log: [o] } })], await token());
 
 // ---------- เช็คดวง ----------
 

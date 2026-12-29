@@ -33,10 +33,16 @@ export function nicknames(doc) {
   return [...out.values()].sort((a, b) => a.place - b.place);
 }
 
+// satellite: ทุกคนที่ได้ตั๋วอยู่บรรทัดบนสุดด้วยกัน แล้วตามด้วยคนที่ได้เงินที่เหลือ
+const podiumOf = doc => {
+  const list = Object.values(doc.players).sort((a, b) => a.place - b.place), one = p => ({ name: p.name, place: p.place, ...(doc.prizes && { get: p.prize + p.won }) });
+  return doc.tix ? [{ name: list.filter(p => p.place <= doc.tix).map(p => p.name).join(', '), place: 1 }, ...list.filter(p => p.place > doc.tix && p.prize > 0).map(one)] : list.filter(p => p.place <= 3).map(one);
+};
+
 // doc = ผลจาก gameDoc
 export const recapOf = doc => ({
   at: doc.end, entries: doc.entries, hands: doc.hands, nicks: nicknames(doc),
-  podium: Object.values(doc.players).filter(p => p.place <= 3).sort((a, b) => a.place - b.place).map(p => ({ name: p.name, place: p.place, ...(doc.prizes && { get: p.prize + p.won }) })),
+  ...(doc.tix && { tix: doc.tix }), podium: podiumOf(doc),
   top: Object.fromEntries(Object.entries(doc.top).map(([k, l]) => [k, l[0] || null])),
 });
 
@@ -62,7 +68,7 @@ export function recapUI({ h, tiny, signed, openDialog, myId }) {
   // ข้อมูลชุดเดียวกับหน้าจอ จัดให้พอดีรูป (มือละไม่เกิน 3 คน เจ้าของเรื่องต้องอยู่ด้วย)
   const forPicture = r => ({
     sub: [r.at && new Date(r.at).toLocaleDateString(locale(), { day: 'numeric', month: 'short', year: 'numeric' }), tr`${num(r.entries)} คน`, tr`เล่นไป ${num(r.hands)} มือ`].filter(Boolean).join(' · '),
-    podium: (r.podium || []).map(p => ({ ...p, get: p.get > 0 ? num(p.get) : '' })),
+    tix: r.tix, podium: (r.podium || []).map(p => ({ ...p, get: p.get > 0 ? num(p.get) : '' })),
     moments: KINDS.filter(([k]) => r.top[k]).map(([key, title, big, more]) => {
       const x = r.top[key], rows = [...x.rows].sort((a, b) => b.net - a.net), three = rows.slice(0, 3), star = rows.find(p => p.pid === x.pid);
       if (star && !three.includes(star)) three[2] = star;

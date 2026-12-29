@@ -140,12 +140,13 @@ export const BOUNTY = ['off', 'fixed', 'pko', 'mystery'];
 
 function cleanMoney(c) {
   const buyIn = clamp(c.buyIn, 0, 10000000, 0), bounty = clamp(c.bounty, 0, buyIn, 0);
-  const payout = (Array.isArray(c.payout) ? c.payout : []).slice(0, 10).map(x => clamp(x, 1, 100, 1));
+  const payout = (Array.isArray(c.payout) ? c.payout : []).slice(0, 10).map(x => clamp(x, 1, 100, 1)), tix = clamp(c.tix, 0, MAX_ENTRIES - 1, 0);
   return {
     buyIn, addonCost: buyIn && clamp(c.addonCost, 0, 10000000, buyIn),
     payout: payout.reduce((a, b) => a + b, 0) === 100 ? payout.sort((a, b) => b - a) : [], payTable: cleanPay(c.payTable), // payout ว่าง = ดูจาก payTable ตามจำนวนคน
     bountyMode: bounty && BOUNTY.includes(c.bountyMode) ? c.bountyMode : 'off', bounty, // ค่าหัวหักจากค่าเข้า
-    bubble: !!buyIn && !!c.bubble,
+    bubble: !!buyIn && !tix && !!c.bubble,
+    tix, tixValue: tix && clamp(c.tixValue, 1, 10000000, 1000), tixDays: tix && clamp(c.tixDays, 1, 365, 90), // satellite: แจกตั๋วเข้างาน onsite อย่างน้อยกี่ใบ ใบละกี่บาท ใช้ได้กี่วัน (0 = ทัวร์ธรรมดา)
     feePct: buyIn ? cleanPct(c.feePct) : 0, // rake ของทัวร์ หักจากกองรางวัลก่อนแบ่ง ไม่แตะค่าหัว
   };
 }
@@ -180,6 +181,13 @@ export function prizeList(c, players, pool) {
   const list = pct.map(x => Math.floor(rest * x / all));
   list[0] += rest - sum(list, x => x);
   return back ? [...list, back] : list;
+}
+
+// satellite: เงินกองครบราคาตั๋วอีกใบก็แจกเพิ่ม เงินที่เหลือจึงน้อยกว่าราคาตั๋วเสมอ และให้คนที่ตกรอบคนสุดท้าย
+// ต้องมีคนไม่ได้ตั๋วอย่างน้อยหนึ่งคน ถ้าติดเพดานนี้แล้วเงินยังเหลือครบราคาตั๋ว คนที่ได้ตั๋วแบ่งกันเท่าๆ กัน (เศษไม่ถึงคนละบาทตัดทิ้ง) short = กองขาดอีกเท่าไรถึงพอค่าตั๋ว
+export function ticketPlan({ tix, tixValue }, players, pool) {
+  const n = Math.min(Math.max(1, players - 1), Math.max(tix, Math.floor(pool / tixValue))), over = pool - n * tixValue, each = over >= tixValue ? Math.floor(over / n) : 0, rest = each ? 0 : Math.max(0, over);
+  return { n, each, rest, short: Math.max(0, -over), prizes: [...Array(n).fill(tixValue + each), ...(rest ? [rest] : [])] };
 }
 
 // แบ่งรางวัลที่เหลือ: chip = ทุกคนได้รางวัลต่ำสุดก่อน ที่เหลือแบ่งตามชิป, icm = ตามโอกาสจบแต่ละอันดับ
@@ -647,14 +655,18 @@ export class Table {
 
   money() {
     const s = this.s, c = s.cfg;
-    if (this.cash || !c.buyIn) return null;
+    if (this.cash || !(c.buyIn || c.tix)) return null;
     const ps = s.phase === 'lobby' ? s.players.filter(p => p.conn) : s.players; // ก่อนเริ่ม นับเฉพาะคนที่อยู่ในห้องตอนนี้
     const entries = sum(ps, p => 1 + p.buys), perEntry = c.buyIn - (c.bountyMode === 'off' ? 0 : c.bounty);
     const gross = entries * perEntry + s.players.filter(p => p.addon).length * c.addonCost, fee = Math.floor(gross * c.feePct / 100), pool = gross - fee;
-    const prizes = prizeList(c, ps.length, pool), prize = {};
+    const plan = c.tix ? ticketPlan(c, ps.length, pool) : null, prizes = plan?.prizes || prizeList(c, ps.length, pool), prize = {};
     if (this.closed) for (const p of s.players) if (p.place) prize[p.id] = s.dealt?.shares[p.id] ?? prizes[p.place - 1] ?? 0;
-    return { entries, pool, fee, prizes, prize };
+    return { entries, pool, fee, prizes, prize, ...(plan && { tix: plan.n, each: plan.each, short: plan.short }) };
   }
+  // จบที่อันดับนี้หรือดีกว่าได้เงินหรือตั๋ว
+  get paidPlaces() { const n = this.s.players.length; return Math.min(n, this.s.cfg.tix ? this.money().prizes.length : payoutFor(this.s.cfg, n).length); }
+  // satellite: เหลือคนไม่เกินจำนวนตั๋ว และไม่มีใครรอซื้อใหม่หรือรอที่นั่ง จบได้เลย ไม่ต้องรอปิดรับ (เหมือนทัวร์ธรรมดาที่เหลือคนเดียว)
+  get ticketsOut() { return !this.cash && this.s.cfg.tix > 0 && this.s.phase === 'playing' && this.live.length <= this.money().tix && !this.deciding().length && !this.waiting().length; }
 
   // ให้ค่าหัวกับคนที่ชนะกองสุดท้ายที่คนตกรอบมีสิทธิ์ ชนะร่วมกันก็หารกัน
   payKnockout(p, winners) {
@@ -706,7 +718,7 @@ export class Table {
 
   canDeal(p) {
     const s = this.s;
-    return !this.cash && s.phase === 'playing' && !s.side && s.cfg.buyIn > 0 && !!p && p.out == null && this.closed && this.live.length > 1
+    return !this.cash && s.phase === 'playing' && !s.side && s.cfg.buyIn > 0 && !s.cfg.tix && !!p && p.out == null && this.closed && this.live.length > 1
       && !s.deal && !s.dealAsk && (s.dealHand == null || s.handNo >= s.dealHand + 3); // ถูกปฏิเสธแล้วเว้น 3 มือ
   }
 
@@ -756,9 +768,9 @@ export class Table {
       const r = s.season.rows[p.token] ??= { played: 0, wins: 0, pts: 0, kos: 0, net: 0 };
       r.name = p.name; r.played++; r.kos += p.kos;
       r.wins += p.place === 1 ? 1 : 0;
-      const itm = m && ((s.dealt && p.id in s.dealt.shares) || p.place <= payoutFor(c, n).length);
+      const itm = m && ((s.dealt && p.id in s.dealt.shares) || p.place <= this.paidPlaces);
       if (m) { r.prized = (r.prized || 0) + 1; r.itm = (r.itm || 0) + (itm ? 1 : 0); } // ห้องที่เซฟไว้ก่อนมีช่องนี้ นับ %ITM จากทัวร์ถัดไป
-      r.pts += itm || inPoints(m && c, n, p.place) ? fullPts(n, p.place) : 1;
+      r.pts += itm || (c.tix ? p.place === this.paidPlaces + 1 : inPoints(m && c, n, p.place)) ? fullPts(n, p.place) : 1;
       r.pts += koPts(c.bountyMode, p.kos) + champPts(p.place, at);
       if (m) r.net += this.prizeOf(p) + (c.bountyMode === 'off' ? 0 : p.won) - (1 + p.buys) * c.buyIn - (p.addon ? c.addonCost : 0);
     }
@@ -793,7 +805,10 @@ export class Table {
     return n <= MAX_SEATS && (n <= 6 || n + this.waiting().length + this.deciding().filter(p => now < p.keepTill).length <= MAX_SEATS);
   }
   // เหลืออีกคนเดียวก่อนติดเงิน
-  get onBubble() { return this.closed && this.live.length === 1 + (this.money()?.prizes.filter(x => x > 0).length ?? -9); }
+  get onBubble() {
+    const m = this.closed && this.money(), n = this.live.length;
+    return !!m && (n === 1 + m.prizes.filter(x => x > 0).length || n === 1 + m.tix); // satellite: อีกคนเดียวก่อนได้ตั๋วด้วย
+  }
 
   // จัดคนใหม่เป็นสองโต๊ะ ให้จำนวนคนต่างกันไม่เกินหนึ่งและชิปเฉลี่ยใกล้กันที่สุด ที่นั่งสุ่ม
   split() {
@@ -857,9 +872,10 @@ export class Table {
       s.calm = null;
     }
     if (!this.tables.every(t => t.idle)) {
-      if (s.breakDue || s.round || this.fits(now) || this.onBubble) return false; // รออีกโต๊ะจบมือ แล้วพัก รวมโต๊ะ หรือแจกพร้อมกัน
+      if (s.breakDue || s.round || this.fits(now) || this.onBubble || this.ticketsOut) return false; // รออีกโต๊ะจบมือ แล้วพัก รวมโต๊ะ หรือแจกพร้อมกัน
       return this.dealAll(now);
     }
+    if (this.ticketsOut) { this.finish(now); return true; }
     if (s.side ? this.fits(now) : this.crowded) {
       if (s.side) { this.merge(); this.log(line`รวมเป็นโต๊ะเดียว`); }
       else { s.side = freshSide(s); this.fill(now); this.split(); this.tell(line`แยกเป็น 2 โต๊ะ`); }
@@ -902,6 +918,7 @@ export class Table {
   finish(now) {
     const s = this.s;
     this.rank(true);
+    if (s.cfg.tix) { const n = this.money().tix; for (const p of s.players) if (p.place == null || p.place <= n) p.place = n; } // ทุกคนที่ได้ตั๋วอันดับเท่ากัน ไม่ดูชิป
     // แชมป์เก็บค่าหัวตัวเอง ถ้าแบ่งรางวัลกัน แต่ละคนเก็บของตัวเอง (Mystery หารเงินซองที่เหลือ)
     const left = s.dealt ? s.players.filter(p => p.id in s.dealt.shares).sort((a, b) => a.place - b.place) : this.live, { bountyMode } = s.cfg;
     const fund = bountyMode === 'mystery' ? this.bountyFund() : 0;
@@ -987,7 +1004,7 @@ export class Table {
   setRules(rules) {
     const s = this.s, c = { ...s.cfg, ...s.newRules, ...rules };
     // เงินและค่าหัวแก้ได้ก่อนเริ่มเท่านั้น (bubble protection แก้ได้จนกว่าจะปิดรับ)
-    if (!this.cash && s.phase !== 'lobby') for (const k of ['buyIn', 'addonCost', 'payout', 'payTable', 'bountyMode', 'bounty', 'feePct', 'earlyPct', ...(this.closed ? ['bubble'] : [])]) c[k] = s.cfg[k];
+    if (!this.cash && s.phase !== 'lobby') for (const k of ['buyIn', 'addonCost', 'payout', 'payTable', 'bountyMode', 'bounty', 'feePct', 'earlyPct', 'tix', 'tixValue', 'tixDays', ...(this.closed ? ['bubble'] : [])]) c[k] = s.cfg[k];
     const r = { ...cleanRules(c, this.cash), ...(!this.cash && cleanTour(c, s.cfg.sb)) };
     const busy = this.tables.some(t => t.midHand);
     if (busy) s.newRules = r; else this.applyRules(r); // กลางมือให้มีผลมือถัดไป
@@ -1464,7 +1481,7 @@ export class Table {
       waitLeft: left(s.waitEnds), rebuyOpen: this.rebuyOpen, canRebuy: this.canReenter(me), canAddon: this.canAddon(me),
       queue: { pos, n: line.length, names: line.slice(0, 10).map(q => q.name) }, canQueue: !pos && this.canEnter(token),
       keepLeft: line.length && this.canReenter(me) && me.seat != null && !me.noRebuy ? left(me.keepTill) : null,
-      money: money && { entries: money.entries, pool: money.pool, fee: money.fee, prizes: money.prizes, closed: this.closed }, dealt: s.dealt?.method,
+      money: money && { entries: money.entries, pool: money.pool, fee: money.fee, prizes: money.prizes, closed: this.closed, ...(money.tix && { tix: money.tix, each: money.each, short: money.short }) }, dealt: s.dealt?.method,
       env: s.env && { shut: s.env.flatMap((e, i) => e.to ? [] : [i]), left: s.env.filter(e => !e.to).map(e => e.v).sort((a, b) => b - a), gone: s.env.filter(e => e.to && e.v).map(e => e.v).sort((a, b) => b - a) }, pickLeft: s.result?.picks?.length ? left(s.nextAt) : null, // บอกว่าเหลือยอดอะไรบ้าง ไม่บอกว่าอยู่ซองไหน
       canDeal: this.canDeal(me), dealAsk: s.dealAsk, deal: s.deal && { ...s.deal, left: left(s.deal.ends), mine: me && me.id in s.deal.shares ? s.deal.yes.includes(me.id) || null : false },
       // tb = โต๊ะที่กำลังดู, mine = โต๊ะที่นั่งอยู่, hold = จบมือแล้วแต่ต้องรออีกโต๊ะ, loose = ante ที่ไม่ได้อยู่กับใคร

@@ -3,6 +3,7 @@ import { bestHand, positions, MAX_SEATS, maxSeats, SPEEDS, MAX_LEVELS, levelsFor
 import { Host, Client, EMOJI, CHEERS, okFace, newCode, parseCode, savedRoom } from './net.js';
 import { topOf, remember } from './top.js';
 import * as cloud from './cloud.js';
+import { ticketCard } from './passui.js';
 import { accountUI } from './account.js';
 import { usageNote } from './overview.js';
 import { rankUI, pct as share } from './rank.js';
@@ -300,11 +301,12 @@ function rulesForm(cfg, cash, { locked = false, closed = false } = {}) { // lock
   const turn = num(cfg.shuffleEvery || 30, 1, 240), turnBy = pick([['min', tr`นาที`], ['level', 'level']], cfg.shuffleBy || 'min');
   const anteBy = pick([['bb', tr`Big blind จ่ายแทนทั้งโต๊ะ`], ['all', tr`ทุกคนจ่าย`]], cfg.anteBy || 'bb');
   const mode = pick(Object.entries(BOUNTY_NAME), cfg.bountyMode && cfg.bountyMode !== 'off' ? cfg.bountyMode : 'pko');
-  const pay = payEditor(cfg.payTable || PAY_TABLE);
-  for (const x of [buyIn, addonCost, bounty]) x.className = 'long';
+  const pay = payEditor(cfg.payTable || PAY_TABLE), tix = num(cfg.tix || 1, 1, 10), tixValue = num(cfg.tixValue || 1000, 1, 10000000), tixDays = num(cfg.tixDays || 90, 1, 365), tixHint = h('small', {});
+  for (const x of [buyIn, addonCost, bounty, tixValue]) x.className = 'long';
   const payLabel = inline(tr`ค่า add-on`, addonCost, '');
   const r = {
     prize: row(tr`กองรางวัล`, tr`เว็บคิดยอดให้อย่างเดียว ไม่มีการรับจ่ายเงิน`, cfg.buyIn, [inline(tr`ค่าเข้า`, buyIn, ''), inline(tr`แบ่ง`, payout, ''), own, pay.el], 'tour'),
+    tix: row(tr`Satellite ชิงตั๋ว Onsite`, tr`เล่นจนเหลือเท่าจำนวนตั๋ว แล้วทุกคนที่เหลือได้ตั๋วเข้างาน Onsite ของคุณคนละใบ`, cfg.tix, [inline(tr`แจกอย่างน้อย`, tix, tr`ใบ|ตั๋ว`), inline(tr`ใบละ`, tixValue, tr`บาท`), inline(tr`ใช้ได้ภายใน`, tixDays, tr`วัน`), tixHint], 'tour'),
     fee: row('Rake', tr`หักจากกองรางวัลเข้าระบบเป็นค่าดูแล ก่อนแบ่งรางวัล ไม่แตะค่าหัว`, cfg.feePct, [inline(tr`หัก`, fee, '%')], 'tour'),
     bounty: row('Bounty', tr`น็อกใครได้ค่าหัวคนนั้น ค่าหัวหักจากค่าเข้า`, cfg.bountyMode && cfg.bountyMode !== 'off', [inline(tr`แบบ`, mode, ''), inline(tr`ค่าหัว`, bounty, ''), h('small', {})], 'tour'),
     bubble: row('Bubble protection', tr`คนที่ตกรอบก่อนติดรางวัลพอดี ได้ค่าเข้าคืนจากกอง แต่ไม่เกินรางวัลต่ำสุด`, cfg.bubble, [], 'tour'),
@@ -331,16 +333,19 @@ function rulesForm(cfg, cash, { locked = false, closed = false } = {}) { // lock
   const sync = () => {
     const off = isCash || !r.prize.on;
     const hide = (x, v) => { x.hidden = x.disabled = v; };
-    hide(r.prize.el, isCash || locked); hide(r.early.el, isCash || locked); hide(r.fee.el, off || locked); hide(r.bounty.el, off || locked); hide(r.bubble.el, off || closed);
+    hide(r.prize.el, isCash || locked); hide(r.early.el, isCash || locked); hide(r.fee.el, off || locked); hide(r.bounty.el, off || locked); hide(r.bubble.el, off || closed || r.tix.on); hide(r.tix.el, isCash || locked || !cloud.me);
+    hide(payout.parentNode, r.tix.on);
     turnBy.disabled = isCash; if (isCash) turnBy.value = 'min';
     payLabel.hidden = off || locked; addonCost.disabled = payLabel.hidden;
-    hide(own, payout.value !== 'own'); hide(pay.el, payout.value !== '');
+    hide(own, r.tix.on || payout.value !== 'own'); hide(pay.el, r.tix.on || payout.value !== '');
+    const each = Math.max(0, +buyIn.value - (r.bounty.on ? +bounty.value : 0)) * (1 - (r.fee.on ? percent(fee) / 100 : 0)), need = +tix.value * +tixValue.value;
+    tixHint.textContent = off || !(each > 0) ? tr`ไม่เก็บค่าเข้า เจ้าของห้องออกค่าตั๋วเอง ${fmt(need)} บาท` : tr`ต้องมีคนซื้อเข้ารวมราว ${Math.ceil(need / each)} ครั้งกองถึงพอค่าตั๋ว ถ้าขาดเจ้าของห้องออกเพิ่มเอง ถ้าเหลือครบราคาตั๋วจะแจกเพิ่มอีกใบ ไม่ครบให้คนที่ตกรอบคนสุดท้าย`;
     own.setCustomValidity(own.disabled || pctOk(percents(own.value)) ? '' : tr`ใส่เป็นเปอร์เซ็นต์รวมกันให้ได้ 100 เช่น 50/30/20`);
     bounty.max = Math.max(1, +buyIn.value || 1);
     r.bounty.el.querySelector('.opts small').textContent = tr(BOUNTY_HINT[mode.value]);
     r.ante.el.querySelector('.opts small').textContent = anteBy.value === 'all' ? tr`จ่ายเท่ากันทุกคน ยอดแต่ละ level แก้ได้ในตาราง blind` : tr`มือละ 1 BB คนอื่นไม่ต้องจ่าย`;
   };
-  for (const x of [r.prize.box, payout, own, buyIn, mode, anteBy]) { x.addEventListener('input', sync); x.addEventListener('change', sync); }
+  for (const x of [r.prize.box, r.tix.box, r.bounty.box, r.fee.box, tix, tixValue, bounty, fee, payout, own, buyIn, mode, anteBy]) { x.addEventListener('input', sync); x.addEventListener('change', sync); }
   setCash(cash);
   const ante = () => ({ anteFrom: r.ante.on ? val(anteFrom) : 0, anteBy: anteBy.value });
   return {
@@ -357,7 +362,7 @@ function rulesForm(cfg, cash, { locked = false, closed = false } = {}) { // lock
       ...ante(), breakEvery: r.rest.on ? val(breakEvery) : 0, breakMin: val(breakMin), lateUntil: r.late.on ? val(lateUntil) : 0,
       rebuyMax: r.rebuy.on ? val(rebuyMax) : 0, rebuyUntil: val(rebuyUntil), addonAt: r.addon.on ? val(addonAt) : 0, addonStack: val(addonStack),
       buyIn: r.prize.on ? val(buyIn) : 0, addonCost: val(addonCost), payout: percents(payout.value === 'own' ? own.value : payout.value), payTable: pay.read(),
-      bountyMode: r.bounty.on ? mode.value : 'off', bounty: r.bounty.on ? val(bounty) : 0, bubble: r.bubble.on, split: r.split.on,
+      bountyMode: r.bounty.on ? mode.value : 'off', bounty: r.bounty.on ? val(bounty) : 0, bubble: r.bubble.on, tix: r.tix.on && cloud.me ? val(tix) : 0, tixValue: val(tixValue), tixDays: val(tixDays), split: r.split.on,
     }),
   };
 }
@@ -510,7 +515,10 @@ const ruleLines = c => [
   c.rabbit && tr`Rabbit: จบมือก่อนเปิดไพ่ครบ กดดูใบที่จะออกต่อได้`,
   c.rakePct && tr`Rake ${c.rakePct}% ของ pot${c.rakeCap ? tr` ไม่เกิน ${c.rakeCap} BB ต่อมือ` : ''} (จบก่อน flop ไม่หัก)`,
   c.straddle && tr`Straddle 2 BB: เปิดใช้ที่เมนูของแต่ละคน`,
-  c.buyIn && tr`ค่าเข้า ${fmt(c.buyIn)}` + (c.bountyMode !== 'off' ? tr` (เป็นค่าหัว ${fmt(c.bounty)} แบบ ${tr(BOUNTY_NAME[c.bountyMode])})` : '') + tr` แบ่งรางวัล${c.payout.length ? ' ' + c.payout.join('/') : tr`ตามจำนวนคน` + (c.payTable ? ': ' + payText(c.payTable) : '')}`,
+  c.buyIn && tr`ค่าเข้า ${fmt(c.buyIn)}` + (c.bountyMode !== 'off' ? tr` (เป็นค่าหัว ${fmt(c.bounty)} แบบ ${tr(BOUNTY_NAME[c.bountyMode])})` : '') + (c.tix ? '' : tr` แบ่งรางวัล${c.payout.length ? ' ' + c.payout.join('/') : tr`ตามจำนวนคน` + (c.payTable ? ': ' + payText(c.payTable) : '')}`),
+  c.tix && tr`Satellite: แจกตั๋วเข้างาน Onsite ใบละ ${fmt(c.tixValue)} บาท อย่างน้อย ${c.tix} ใบ เหลือคนเท่าจำนวนตั๋วแล้วจบเลย ได้คนละใบ ไม่ดูชิป`,
+  c.tix && tr`เงินในกองครบราคาตั๋วอีกใบ แจกเพิ่มอีกใบ ที่เหลือให้คนที่ตกรอบคนสุดท้าย`,
+  c.tix && tr`ตั๋วใช้ได้ ${c.tixDays} วัน กับงาน Onsite ของเจ้าของห้องนี้ โอนให้เพื่อนได้`,
   c.buyIn && c.bountyMode !== 'off' && `Bounty: ${tr(BOUNTY_HINT[c.bountyMode])}`,
   c.feePct && tr`Rake ${c.feePct}% หักจากกองรางวัลก่อนแบ่ง`,
   c.bubble && tr`Bubble protection: คนที่ตกรอบก่อนติดรางวัลพอดีได้ค่าเข้าคืน ไม่เกินรางวัลต่ำสุด`,
@@ -1075,16 +1083,18 @@ function facePicker() {
   return h('div', {}, box, file, error, h('p', { class: 'hint' }, cloud.enabled ? tr`สมาชิกทุกคนเห็นรูปนี้ ทั้งที่โต๊ะและบนจอ TV ของงาน Onsite รูปอยู่กับบัญชี เปลี่ยนเครื่องแล้วตามมาเอง` : tr`ทุกคนในห้องเห็นรูปนี้ ตัวรูปเก็บในเครื่องคุณ ถ้าเปลี่ยนเครื่องต้องเลือกใหม่`));
 }
 
+const winners = v => v.players.filter(p => p.place <= v.money.tix); // satellite: ทุกคนที่ได้ตั๋ว
 function centerText() {
   const v = view;
   if (v.phase === 'lobby') {
     const c = v.cfg, extra = [c.sevenTwo && tr`7-2 ได้คนละ ${c.sevenTwo} BB`, c.bombEvery && tr`Bomb pot ทุก ${c.bombEvery} มือ`, c.runTwice && 'Run it twice', c.straddle && 'Straddle', c.hud && tr`ดูสถิติบนโต๊ะได้`];
-    if (c.mode !== 'cash') extra.push(tr`${tr(SPEED_NAME[c.speed])} ขึ้นทุก ${c.levelMin} นาที`, c.lateUntil && tr`เข้าสายได้ถึง level ${c.lateUntil}`, c.rebuyMax && tr`Rebuy ${c.rebuyMax} ครั้ง`, v.money && tr`กองรางวัล ${fmt(v.money.pool)} ${prizePct(v).length > 1 ? tr`แบ่ง ` : ''}${pctText(prizePct(v))}`, v.money && c.bountyMode !== 'off' && `Bounty ${tr(BOUNTY_NAME[c.bountyMode])} ${fmt(c.bounty)}`);
+    if (c.mode !== 'cash') extra.push(tr`${tr(SPEED_NAME[c.speed])} ขึ้นทุก ${c.levelMin} นาที`, c.lateUntil && tr`เข้าสายได้ถึง level ${c.lateUntil}`, c.rebuyMax && tr`Rebuy ${c.rebuyMax} ครั้ง`, v.money?.tix && tr`Satellite: ตั๋ว Onsite ${v.money.tix} ใบ`, v.money?.short > 0 && c.buyIn > 0 && tr`กองยังขาดค่าตั๋ว ${fmt(v.money.short)} บาท`, v.money && !v.money.tix && tr`กองรางวัล ${fmt(v.money.pool)} ${prizePct(v).length > 1 ? tr`แบ่ง ` : ''}${pctText(prizePct(v))}`, v.money && c.bountyMode !== 'off' && `Bounty ${tr(BOUNTY_NAME[c.bountyMode])} ${fmt(c.bounty)}`);
     if (v.money && c.bountyMode === 'mystery') { const n = v.players.filter(p => p.conn).length; if (n > 1) extra.push(tr`ซอง: ${envText(envelopes(n, n * c.bounty, c.bounty))}`); }
     return [c.mode === 'cash' ? 'Cash game' : 'Tournament', tr`สุ่มที่นั่งตอนเริ่ม`, ...extra.filter(Boolean)].join('\n');
   }
   if (v.phase === 'finished') {
     if (v.dealt) return tr`ตกลงแบ่งรางวัลกันแล้ว`;
+    if (v.money?.tix) return tr`จบ Satellite แล้ว\nได้ตั๋ว: ${winners(v).map(p => p.name).join(', ')}`;
     const top = v.players.find(p => p.place === 1);
     return tr`${top?.name} ชนะทัวร์นี้` + (v.money ? tr`\nได้ ${fmt(top.prize + top.won)}` : '');
   }
@@ -1125,7 +1135,8 @@ function drawStat() {
     [tr`เหลือ`, tr`${live.length}/${v.players.length} คน`],
     mine > 0 && [tr`อันดับชิป`, `${1 + live.filter(p => chips(p) > mine).length}/${live.length}`],
     [tr`เฉลี่ย`, prefs.showBB ? amt(avg) : `${fmt(avg)} (${Math.round(avg / v.bb)} BB)`],
-    paid && (!v.money.closed ? [tr`กองรางวัล`, fmt(v.money.pool)] : left > 0 ? [tr`ถึงเงินอีก`, tr`${left} คน|ถึงเงิน`] : [tr`ติดเงินแล้ว`, tr`ต่ำสุด ${fmt(v.money.prizes[live.length - 1])}`]),
+    v.money?.tix && (!v.money.closed ? [tr`ตั๋วอย่างน้อย`, tr`${v.money.tix} ใบ`] : [tr`ถึงตั๋วอีก`, tr`${live.length - v.money.tix} คน|ถึงเงิน`]),
+    paid && !v.money.tix && (!v.money.closed ? [tr`กองรางวัล`, fmt(v.money.pool)] : left > 0 ? [tr`ถึงเงินอีก`, tr`${left} คน|ถึงเงิน`] : [tr`ติดเงินแล้ว`, tr`ต่ำสุด ${fmt(v.money.prizes[live.length - 1])}`]),
   ].filter(Boolean).map(([k, x], i) => h('span', { class: i ? '' : 'left' }, k + ' ', h('b', {}, x))));
 }
 
@@ -1240,7 +1251,18 @@ function confetti(n) {
     left: rnd(100) + '%', background: ['#bf2c38', '#ffd34d', '#f4f4f5', '#3fa56f', '#4a82d8'][Math.floor(rnd(5))], 'animation-delay': rnd(n > 30 ? 2.5 : .6) + 's', 'animation-duration': 2.6 + rnd(2) + 's' } })));
 }
 
+// จบ satellite: คนที่ได้ตั๋วเห็นตั๋วของตัวเอง ทุกคนเห็นว่าใครได้บ้าง
+function ticketEnd(v) {
+  const won = winners(v), mine = won.some(p => p.id === v.me), next = v.players.find(p => p.place > v.money.tix && p.prize > 0), cash = p => p.won + v.money.each;
+  showScene('champ', 0, h('small', {}, tr`จบ Satellite แล้ว`), mine ? ticketCard(h, { small: tr`คุณได้ตั๋ว`, title: tr`เข้างาน Onsite ของ ${v.giver || ''}`, foot: v.tixTill && tr`ใช้ได้ถึง ${new Date(v.tixTill).toLocaleDateString(locale(), { day: 'numeric', month: 'short', year: 'numeric' })}`, value: v.cfg.tixValue }) : h('b', { class: 'shout' }, tr`ได้ตั๋ว ${won.length} คน`),
+    h('ul', { class: 'wons' }, won.map(p => h('li', {}, h('span', {}, p.name), h('b', {}, h('span', { class: 'tk' }, tr`ได้ตั๋ว`), cash(p) > 0 && ` +${fmt(cash(p))} `))), next && h('li', {}, h('span', {}, `${next.place}. ${next.name}`), h('b', {}, fmt(next.prize + next.won)))),
+    mine && h('p', {}, tr`ดูตั๋วได้ที่หน้าแรก แท็บ Onsite`),
+    h('div', { class: 'acts' }, v.recap && h('button', { class: 'btn primary', onclick: () => net.do({ t: 'recap' }) }, tr`ดูไฮไลต์`), h('button', { class: 'btn', onclick: closeScene }, tr`ดูโต๊ะ`)));
+  if (prefs.anim && !still.matches) confetti(44);
+}
+
 function champion(v) {
+  if (v.money?.tix) return ticketEnd(v);
   const top = v.players.filter(p => p.place <= 3).sort((a, b) => a.place - b.place), get = p => v.money ? ` ${fmt(p.prize + p.won)}` : '';
   showScene('champ', 0, h('span', { class: 'cup', 'aria-hidden': 'true' }, '🏆'), h('small', {}, v.dealt ? tr`ตกลงแบ่งรางวัล ชิปนำ` : tr`แชมป์`), h('b', { class: 'shout' }, top[0].name),
     top[0].kos > 0 && h('p', {}, tr`น็อกไป ${top[0].kos} คน`), !v.dealt && v.env?.left.length > 0 && h('p', {}, tr`ซองสุดท้าย ${fmt(v.env.left.reduce((a, b) => a + b, 0))}`),
@@ -1599,7 +1621,9 @@ function startDialog() {
 
 const prizePct = v => payoutFor({ payTable: PAY_TABLE, ...v.cfg }, v.players.filter(p => p.conn).length);
 const DEAL_NAME = { icm: 'แบบ ICM', chip: 'ตามชิป' };
-const prizeText = v => tr`กองรางวัล ${fmt(v.money.pool)}${v.money.closed ? '' : tr` (ยังไม่ปิดรับ)`}${v.money.fee ? tr` หัก rake ${fmt(v.money.fee)} แล้ว` : ''}: ` + v.money.prizes.map((n, i) => tr`ที่ ${i + 1} ${fmt(n)}`).join(', ');
+const ticketText = ({ money: m, cfg: c }) => tr`Satellite: ${m.closed ? '' : tr`ตอนนี้ `}ตั๋ว ${m.tix} ใบ ใบละ ${fmt(c.tixValue)} บาท` + (m.each ? tr` และเงินคนละ ${fmt(m.each)}` : '') + (m.prizes.length > m.tix ? tr` ที่ ${m.tix + 1} ได้ ${fmt(m.prizes[m.tix])}` : '')
+  + (m.short && c.buyIn ? tr` กองมี ${fmt(m.pool)} ยังขาดค่าตั๋ว ${fmt(m.short)} ถ้าไม่ครบเจ้าของห้องออกเพิ่มเอง` : '');
+const prizeText = v => v.money.tix ? ticketText(v) : tr`กองรางวัล ${fmt(v.money.pool)}${v.money.closed ? '' : tr` (ยังไม่ปิดรับ)`}${v.money.fee ? tr` หัก rake ${fmt(v.money.fee)} แล้ว` : ''}: ` + v.money.prizes.map((n, i) => tr`ที่ ${i + 1} ${fmt(n)}`).join(', ');
 
 function dealDialog() {
   const v = view, live = v.players.filter(p => p.place == null), stacks = live.map(p => p.stack + p.total);
@@ -1623,7 +1647,7 @@ function scores() {
     const g = gain(p), at = view.tb != null && !(p.place > 1) ? p.tb ?? view.tb : null, name = cash || at == null ? p.name + (cash && p.seat == null ? tr` (ลุกแล้ว)` : '') : [p.name, h('small', {}, tr`โต๊ะ ${at + 1}`)];
     const times = tr`${1 + p.buys} ครั้ง`, small = x => h('small', {}, x);
     return cash ? [name, [times, small(tr`รวม ${fmt(p.bought)}`), p.tops > 0 && small(tr`เติม ${p.tops} ครั้ง`)], fmt(chips(p)), h('b', { class: g > 0 ? 'up' : g < 0 ? 'down' : '' }, (g > 0 ? '+' : '') + fmt(g))]
-      : done ? [name, String(p.place), [fmt(paid(p)), p.buys > 0 && small(tr`ซื้อ ${times}|สรุป`)], fmt(p.prize), ...(ko ? [fmt(p.won)] : []), signed(p.prize + p.won - paid(p))]
+      : done ? [name, m.tix > 1 && p.place <= m.tix ? '–' : String(p.place), [fmt(paid(p)), p.buys > 0 && small(tr`ซื้อ ${times}|สรุป`)], m.tix && p.place <= m.tix ? [h('span', { class: 'tk' }, tr`ตั๋ว`), m.each > 0 && ` +${fmt(m.each)}`] : fmt(p.prize), ...(ko ? [fmt(p.won)] : []), signed(p.prize + p.won - paid(p))]
       : [name, [times, p.addon && small('+ add-on')], fmt(chips(p)), (p.place ? String(p.place) : tr`ยังเล่น`) + (p.prize ? tr` ได้ ${fmt(p.prize)}` : ''), ...(ko ? [fmt(p.won)] : [])];
   };
   openDialog(h('h2', {}, cash ? tr`สรุปได้เสีย` : tr`อันดับ (ลงแข่ง ${list.length} คน)`),
@@ -1632,6 +1656,7 @@ function scores() {
     m && !done && h('p', {}, prizeText(view)), ...(envPart(view) || []),
     view.rake > 0 && h('p', {}, tr`Rake เข้าระบบแล้ว `, h('b', {}, fmt(view.rake)), tr` ชิป`),
     done && m.fee > 0 && h('p', {}, tr`กองรางวัล ${fmt(m.pool + m.fee)} หัก rake ${cfg.feePct}% = `, h('b', {}, fmt(m.fee)), tr` เหลือแบ่ง ${fmt(m.pool)}`),
+    done && m.tix > 0 && h('p', { class: 'hint' }, tr`สุทธิรวมมูลค่าตั๋ว ${fmt(cfg.tixValue)} แล้ว`),
     done && view.dealt && h('p', {}, tr`แบ่งรางวัลกัน${tr(DEAL_NAME[view.dealt])} อันดับเรียงตามชิป`),
     view.queue.n > 0 && h('p', {}, tr`รอคิว ${view.queue.n} คน: ${view.queue.names.join(', ')}`),
     h('button', { class: 'btn wide', onclick: () => net.do({ t: 'history' }) }, tr`ดูมือย้อนหลัง`),

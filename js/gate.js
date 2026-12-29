@@ -37,7 +37,7 @@ export function gateUI({ h, root, lines, table, prize, start, onPick, onBack }) 
       h('fieldset', { class: 'modes' }, h('legend', { class: 'sr' }, tr`จะเล่นหรือดู`),
         option('play', tr`เล่น|เลือกก่อนเข้าห้อง`, !canPlay ? g.phase === 'finished' ? tr`รอเจ้าห้องเริ่มรอบใหม่` : tr`ทัวร์นี้ปิดรับแล้ว` : full ? tr`โต๊ะเต็ม ต่อคิวรอที่ว่าง` : tr`ได้ที่นั่งและชิปเลย`, !canPlay),
         option('watch', tr`ดูอย่างเดียว`, canWatch ? tr`ไม่กินที่นั่ง ส่งอีโมจิเชียร์ได้` : tr`ผู้ชมเต็มแล้ว`, !canWatch)),
-      play ? h('section', { class: 'sheet' }, h('h2', {}, tour ? tr`กติกาของทัวร์นี้` : tr`กติกาของห้องนี้`), facts(c), g.money?.pool > 0 && h('p', {}, prize(g)),
+      play ? h('section', { class: 'sheet' }, h('h2', {}, tour ? tr`กติกาของทัวร์นี้` : tr`กติกาของห้องนี้`), facts(c), (g.money?.pool > 0 || g.money?.tix > 0) && h('p', {}, prize(g)),
         list.length > 0 && h('ul', { class: 'lines' }, list.map(x => h('li', {}, x))),
         tour && h('details', { open }, h('summary', {}, tr`ตาราง blind`), table(c, g.phase === 'playing' ? g.level : null)))
         : h('p', { class: 'hint' }, tr`เห็นไพ่กลางกับไพ่ที่เปิดแล้ว พิมพ์คุยไม่ได้`, canPlay && ' ' + tr`ถ้าเปลี่ยนใจ ลงเล่นทีหลังได้ตราบใดที่ยังเปิดรับ`),

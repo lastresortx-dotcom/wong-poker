@@ -438,6 +438,7 @@ dialog .eta { top: -20px; }
 .champ li { padding: 4px 0; border-bottom: 1px solid #fff3; }
 .champ li::marker { font-weight: 700; }
 .champ li b { float: right; }
+.champ .wons { list-style: none; margin: 8px 0 14px; padding: 0; width: min(280px, 80vw); text-align: left; }
 .bit { position: absolute; top: -16px; width: 9px; height: 14px; animation: fall linear infinite; }
 @keyframes slam { from { transform: scale(1.5); opacity: 0; } }
 @keyframes fall { to { transform: translateY(105dvh) rotate(680deg); } }
