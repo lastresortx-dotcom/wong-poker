@@ -3,7 +3,7 @@ import * as cloud from './cloud.js';
 import { tr, locale } from './lang.js';
 import { features, gameCount, startOf, visits } from './usage.js';
 
-const NAME = () => ({ quiz: 'Daily Quiz', train: tr`ฝึก (นอกจาก Daily Quiz)`, coach: tr`วิเคราะห์มือของฉัน`, rank: tr`อันดับของกลุ่ม`, share: tr`แชร์มือเป็นลิงก์`, watch: tr`โหมดผู้ชม`, live: tr`งาน Onsite` });
+const NAME = () => ({ quiz: 'Daily Quiz', train: tr`ฝึก (นอกจาก Daily Quiz)`, coach: tr`วิเคราะห์มือของฉัน`, rank: tr`อันดับของกลุ่ม`, share: tr`แชร์มือเป็นลิงก์`, watch: tr`โหมดผู้ชม`, live: tr`งาน Onsite`, meet: tr`นัดวันเล่น` });
 export const usageNote = () => tr`ผู้ดูแลกลุ่มเห็นว่าคุณเข้าเว็บล่าสุดเมื่อไร ส่วนการใช้ฟีเจอร์นับเป็นยอดรวมของกลุ่ม ไม่มีชื่อว่าใครใช้`;
 
 export function overviewUI({ h, openDialog }) {

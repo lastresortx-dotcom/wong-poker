@@ -4,7 +4,7 @@ import { dayOf } from './daily.js';
 
 const DAY = 864e5, THAI = 7 * 36e5;
 // ต้องตรงกับรายการใน firestore.rules (usage)
-export const FEATURES = ['quiz', 'train', 'coach', 'rank', 'share', 'watch', 'live'];
+export const FEATURES = ['quiz', 'train', 'coach', 'rank', 'share', 'watch', 'live', 'meet'];
 
 // เที่ยงคืนเวลาไทยของวันแรกในช่วง n วันล่าสุดที่นับวันนี้ด้วย (n = 1 คือวันนี้)
 export const startOf = (n, now) => Date.parse(dayOf(now)) - THAI - (n - 1) * DAY;
