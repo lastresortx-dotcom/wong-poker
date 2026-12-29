@@ -389,6 +389,20 @@ export const usePass = async (x, live, o, { name, done }) => commit([put('passes
 export const unusePass = async (pass, live, o, { name, done }) => commit([put('passes/' + pass, BACK, { only: Object.keys(BACK), exists: true }),
   put('live/' + live, { name, done }, { only: ['name', 'done'], exists: true, push: { log: [o] } })], await token());
 
+// ---------- นัดวันเล่น ----------
+
+const reply = v => ({ list: { [me.pid]: { name: me.name, v } } }), stampReply = () => [`list.\`${me.pid}\`.at`];
+// คนตั้งนัดนับว่ามาให้เลย
+export async function newMeet(data) {
+  const id = random(16);
+  await commit([put('meets/' + id, { pid: me.pid, by: me.name, ...data, off: false, room: '', live: '', ...reply('yes') }, { exists: false, stamp: stampReply() })], await token());
+  return id;
+}
+export const editMeet = async (id, data) => commit([put('meets/' + id, data, { only: Object.keys(data), exists: true })], await token());
+export const answerMeet = async (id, v) => commit([put('meets/' + id, reply(v), { only: ['name', 'v'].map(k => `list.\`${me.pid}\`.${k}`), exists: true, stamp: stampReply() })], await token());
+export const readMeet = async id => ({ id, ...await get('meets/' + id, await token()) });
+export const meets = from => query({ from: [{ collectionId: 'meets' }], where: { fieldFilter: { field: { fieldPath: 'at' }, op: 'GREATER_THAN_OR_EQUAL', value: pack(from) } }, orderBy: [{ field: { fieldPath: 'at' }, direction: 'ASCENDING' }], limit: 30 });
+
 // ---------- เช็คดวง ----------
 
 // จำนวนครั้งของเราจากเกมที่เริ่มในช่วง [from, to) กฎของฐานข้อมูลให้อ่านได้แค่เจ้าตัว

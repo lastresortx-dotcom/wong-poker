@@ -42,7 +42,7 @@ export function liveUI({ h, root, openDialog, closeDialog, settings, goHome, out
 
   // ---------- หน้าแรก แท็บ Onsite ----------
 
-  function drawHome(box) {
+  function drawHome(box, meet = null) { // meet = เปิดงานจากนัดวันเล่น
     if (!cloud.me) return box.replaceChildren(h('p', { class: 'hint' }, tr`จด buy-in โต๊ะ cash, คิดเงินรางวัลทัวร์ และเปิดนาฬิกา blind ขึ้นจอ TV สำหรับตอนเล่นไพ่จริงด้วยกัน`));
     const list = h('div', { class: 'stackv' }), at = ++run;
     const draw = l => list.replaceChildren(...(l.length ? l.slice(0, 30).map(x => h('a', { class: 'liveitem', href: '#live-' + x.id }, h('b', {}, x.name || (x.kind === 'cash' ? 'Cash' : 'Tournament')),
@@ -50,14 +50,14 @@ export function liveUI({ h, root, openDialog, closeDialog, settings, goHome, out
     const saved = load(LIST, null);
     draw(saved?.pid === cloud.me.pid ? saved.list : []);
     cloud.myLives().then(l => { if (at !== run) return; keep(LIST, { pid: cloud.me.pid, list: l.slice(0, 30) }); draw(l); }).catch(() => {});
-    box.replaceChildren(tickets.box(), h('section', { class: 'sheet' }, h('h2', {}, tr`งานของฉัน`), list), createForm(),
+    box.replaceChildren(tickets.box(), h('section', { class: 'sheet' }, h('h2', {}, tr`งานของฉัน`), list), createForm(meet),
       h('p', { class: 'hint' }, tr`เว็บช่วยจดและคิดเลขเท่านั้น ไม่ได้รับหรือจ่ายเงิน คนที่เปิดงานแก้ได้คนเดียว เพื่อนที่มีลิงก์ดูได้อย่างเดียว`));
   }
 
-  function createForm() {
+  function createForm(meet) {
     let kind = load('poker-live-kind', 'tour');
-    const name = h('input', { maxlength: 40, placeholder: tr`เช่น วันเสาร์บ้านต้น` }), error = h('p', { class: 'error', role: 'alert' }), go = h('button', { class: 'btn primary wide' }, tr`เปิดงาน`);
-    const about = aboutFields(cleanCfg('cash', { join: true })), cash = cashFields(cleanCfg('cash')), tour = tourFields(cleanCfg('tour', { tables: 1 })), plan = planFields();
+    const name = h('input', { maxlength: 40, value: meet?.title || '', placeholder: tr`เช่น วันเสาร์บ้านต้น` }), error = h('p', { class: 'error', role: 'alert' }), go = h('button', { class: 'btn primary wide' }, tr`เปิดงาน`);
+    const about = aboutFields(cleanCfg('cash', { join: true, note: meet?.note })), cash = cashFields(cleanCfg('cash')), tour = tourFields(cleanCfg('tour', { tables: 1 })), plan = planFields();
     const boxes = { cash: h('fieldset', { class: 'plain' }, cash.els), tour: h('fieldset', { class: 'plain' }, tour.els, h('h3', {}, tr`ความเร็ว blind`), plan.els, h('p', { class: 'hint' }, tr`Rake, จำนวนคนที่ได้เงิน, % และตาราง blind แก้ได้หลังเปิดงาน`)) };
     const show = k => { kind = k; keep('poker-live-kind', k); for (const x in boxes) boxes[x].hidden = boxes[x].disabled = x !== k; };
     const mode = (k, title, text) => h('label', {}, h('input', { type: 'radio', name: 'live-kind', checked: kind === k, onchange: () => show(k) }), h('span', {}, h('b', {}, title), text));
@@ -65,9 +65,12 @@ export function liveUI({ h, root, openDialog, closeDialog, settings, goHome, out
     return h('form', { class: 'sheet', onsubmit: async e => {
       e.preventDefault(); error.textContent = ''; go.disabled = true;
       const set = cleanCfg(kind, { name: name.value, ...about.read(), ...(kind === 'cash' ? cash.read() : { ...tour.read(), levels: plan.read() }) });
-      try { const img = await about.qr(); location.hash = '#live-' + await cloud.newLive(kind, set.name, [op('new', { set, ...(img && { qr: newId() }) })], img); } catch (err) { error.textContent = err.code === 'denied' ? tr`ฐานข้อมูลยังไม่ได้เปิดส่วน onsite ผู้ดูแลต้องวางกฎใหม่ใน Firebase ก่อน (ดู FIREBASE.md)` : err.message; }
+      try { const img = await about.qr(), next = await cloud.newLive(kind, set.name, [op('new', { set, ...(img && { qr: newId() }) })], img);
+        // คนที่กดว่ามาในนัด ใส่ชื่อให้เลยเหมือนเจ้าของงานพิมพ์เอง (ไม่ผูกบัญชี ไม่งั้นระบบจะนึกว่าสมัครแล้วถอนชื่อ) พลาดก็พิมพ์เพิ่มเองได้
+        if (meet?.people.length) await cloud.addLive(next, meet.people.map(p => op('add', { p: 'u' + p.pid, name: p.name })), { name: set.name, done: false }).catch(() => {});
+        meet?.done(next); location.hash = '#live-' + next; } catch (err) { error.textContent = err.code === 'denied' ? tr`ฐานข้อมูลยังไม่ได้เปิดส่วน onsite ผู้ดูแลต้องวางกฎใหม่ใน Firebase ก่อน (ดู FIREBASE.md)` : err.message; }
       go.disabled = false;
-    } }, h('h2', {}, tr`เปิดงานใหม่`),
+    } }, h('h2', {}, tr`เปิดงานใหม่`), meet && h('div', { class: 'warnbox told' }, h('span', {}, tr`งานนี้ของนัด ${meet.title} ${meet.when}`), btn(tr`ไม่ใช่`, meet.drop, 'small')),
     h('fieldset', { class: 'modes' }, h('legend', { class: 'sr' }, tr`รูปแบบเกม`), mode('cash', 'Cash', tr`จด buy-in ตรวจชิปตอนเลิก`), mode('tour', 'Tournament', tr`นาฬิกา blind จด buy-in คิดรางวัล`)),
     field(tr`ชื่องาน`, name), about.els, boxes.cash, boxes.tour, error, go);
   }

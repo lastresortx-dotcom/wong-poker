@@ -10,6 +10,8 @@ import { rankUI, pct as share } from './rank.js';
 import { recapUI } from './recap.js';
 import { liveUI, liveRoute } from './liveui.js';
 import { trainUI } from './trainui.js';
+import { meetRoute } from './meet.js';
+import { meetUI } from './meetui.js';
 import { gateUI } from './gate.js';
 import { coachUI } from './coachui.js';
 import { fromRoom, handRoute, handUI } from './handview.js';
@@ -114,7 +116,28 @@ const OUTSIDE = 'openExternalBrowser'; // พารามิเตอร์ท�
 const live = liveUI({ h, root: $('live'), openDialog, closeDialog: () => dlg.close(), settings: () => settings(), goHome: m => showHome(m), outside: OUTSIDE,
   face: (name, i, img) => img && okFace(img) ? h('img', { class: 'face', src: img, alt: '' }) : initial(name, i) });
 const hand = handUI({ h, root: $('hand'), card: c => card(c), pct: l => pct(l), openDialog, dlg: $('dlg'), langs: () => langPicker('hand-lang', reloadHome), goHome: () => { history.replaceState(null, '', location.pathname + location.search); showHome(); } });
-const linkCode = () => liveRoute() || handRoute() != null ? null : parseCode(location.hash);
+const linkCode = () => liveRoute() || meetRoute() || handRoute() != null ? null : parseCode(location.hash);
+
+// นัดที่กำลังจะเปิดห้องหรือเปิดงานให้ { id, title, note, names, kind } ห้องหรืองานที่เปิดจะไปขึ้นในหน้าของนัดนั้น
+let meetFor = null;
+const meet = meetUI({ h, root: $('meet'), openDialog, closeDialog: () => dlg.close(), goHome: () => { history.replaceState(null, '', location.pathname + location.search); showHome(); }, outside: OUTSIDE,
+  onJoin: code => { meet.close(); const s = savedRoom(); if (s?.code === code && s.token === token) resume(); else enter(code, cloud.me.name, null, false); },
+  onRoom: (m, yes) => {
+    meetFor = { id: m.id, kind: m.kind, title: meet.nameOf(m), when: meet.when(m.at), note: [`${meet.when(m.at, true)}${m.place ? ' · ' + m.place : ''}`, m.note].filter(Boolean).join('\n'), people: yes };
+    store.set(TAB_KEY, m.kind); history.replaceState(null, '', location.pathname + location.search); showHome();
+    (m.kind === 'online' ? $('createForm') : $('onsite').querySelector('form'))?.scrollIntoView();
+  } });
+function drawMeetFor() {
+  const on = meetFor?.kind === 'online';
+  $('meetFor').hidden = !on;
+  if (on) $('meetFor').replaceChildren(h('span', {}, tr`ห้องนี้ของนัด ${meetFor.title} ${meetFor.when}`), h('button', { type: 'button', class: 'btn small', onclick: () => { meetFor = null; drawMeetFor(); } }, tr`ไม่ใช่`));
+}
+// ใส่ห้องหรืองานที่เพิ่งเปิดลงในนัด ไม่สำเร็จก็บอก เพื่อนจะได้ไม่รอปุ่มที่ไม่ขึ้น
+function linkMeet(data) {
+  const m = meetFor;
+  meetFor = null;
+  if (m) cloud.editMeet(m.id, data).catch(() => openDialog(h('p', {}, tr`เปิดได้แล้ว แต่ใส่ลิงก์ในหน้านัดไม่สำเร็จ ส่งลิงก์ให้เพื่อนเองก่อนนะ`)));
+}
 
 const train = trainUI({ h, card: c => card(c), tiny: c => tiny(c), openDialog, closeDialog: () => dlg.close() });
 train.watch(() => !!net && !!view && me()?.seat != null);
@@ -141,12 +164,15 @@ function drawAccount() {
   const shared = handRoute(); // ลิงก์มือที่เพื่อนแชร์มา ดูได้เลยไม่ต้องเข้าสู่ระบบ
   if (shared != null) { train.close(); if (live.on) live.close(); $('home').hidden = true; return hand.open(shared); }
   hand.close();
+  const date = meetRoute(); // ลิงก์นัดวันเล่น ต้องเข้าสู่ระบบก่อนถึงจะเห็น
+  if (date && cloud.me) { train.close(); if (live.on) live.close(); $('home').hidden = true; return meet.open(date); }
+  meet.close(); drawMeetFor();
   drawTabs();
   const at = liveRoute();
   if (at?.id && cloud.me) { cloud.used('live'); $('home').hidden = true; return live.open(at.id, at.tv); }
   if (live.on) live.close();
   $('home').hidden = false;
-  if (onsite) live.drawHome($('onsite'));
+  if (onsite) live.drawHome($('onsite'), meetFor?.kind === 'onsite' ? { ...meetFor, done: id => linkMeet({ live: id }), drop: () => { meetFor = null; drawAccount(); } } : null);
   // เปิดระบบบัญชีไว้: ต้อง login ก่อนถึงจะเปิดหรือเข้าห้องได้ ไม่ได้เปิดไว้: ใช้แค่ชื่อเล่น
   const locked = cloud.enabled && !cloud.me, code = linkCode(), s = savedRoom(), mine = s && s.token === token;
   $('account').hidden = !cloud.enabled || training; $('nameBox').hidden = cloud.enabled;
@@ -155,10 +181,10 @@ function drawAccount() {
   $('resume').hidden = locked || !mine;
   if (mine) $('resume').textContent = tr`กลับไปเปิดห้อง ${s.code} ต่อ`;
   if (cloud.enabled) $('account').replaceChildren(cloud.me
-    ? h('div', { class: 'stackv' }, h('div', { class: 'whoami' }, h('b', {}, cloud.me.name), h('button', { class: 'btn', onclick: ui.account }, tr`บัญชีของฉัน`)), tellUsage(), askBox,
+    ? h('div', { class: 'stackv' }, h('div', { class: 'whoami' }, h('b', {}, cloud.me.name), h('button', { class: 'btn', onclick: ui.account }, tr`บัญชีของฉัน`)), tellUsage(), askBox, meet.card(),
       h('button', { class: 'btn wide', onclick: openRank }, tr`อันดับของกลุ่ม`), h('button', { class: 'btn wide', onclick: () => showCoach() }, tr`วิเคราะห์มือของฉัน`))
     : cloud.hold ? ui.waitBox()
-    : h('div', { class: 'stackv' }, forgetful(), h('p', {}, code ? tr`เข้าสู่ระบบก่อน แล้วค่อยเข้าห้อง ${code}` : onsite ? at?.id ? tr`เข้าสู่ระบบก่อน แล้วจะเห็นรายละเอียดงานและกดสมัครได้` : tr`เข้าสู่ระบบก่อนใช้ ใช้บัญชีเดียวกับที่เล่นออนไลน์` : tr`เข้าสู่ระบบก่อนเปิดหรือเข้าห้อง`), h('button', { class: 'btn primary wide', onclick: () => ui.signIn() }, tr`เข้าสู่ระบบ`),
+    : h('div', { class: 'stackv' }, forgetful(), h('p', {}, date ? tr`เข้าสู่ระบบก่อน แล้วจะเห็นนัดและกดได้ว่ามาหรือไม่มา` : code ? tr`เข้าสู่ระบบก่อน แล้วค่อยเข้าห้อง ${code}` : onsite ? at?.id ? tr`เข้าสู่ระบบก่อน แล้วจะเห็นรายละเอียดงานและกดสมัครได้` : tr`เข้าสู่ระบบก่อนใช้ ใช้บัญชีเดียวกับที่เล่นออนไลน์` : tr`เข้าสู่ระบบก่อนเปิดหรือเข้าห้อง`), h('button', { class: 'btn primary wide', onclick: () => ui.signIn() }, tr`เข้าสู่ระบบ`),
       h('button', { class: 'btn wide', onclick: () => ui.signUp() }, tr`สมัครบัญชีใหม่`), h('p', { class: 'hint' }, tr`สมัครครั้งเดียว ใช้รหัสเชิญของกลุ่ม`)));
 }
 
@@ -560,7 +586,9 @@ $('createForm').addEventListener('submit', e => {
   const v = id => +$(id).value;
   const { at, min } = createStart.read(), cfg = { mode: e.target.elements.mode.value, stack: v('stack'), sb: v('sb'), turnSec: v('turnSec'), ...createTour.read(), ...createRules.read() };
   if (isTour()) keepPay(cfg);
-  enter(newCode(), name, { desk: createHost.desk.on, startAt: at, startMin: min, cfg });
+  const code = newCode();
+  if (meetFor?.kind === 'online') linkMeet({ room: code });
+  enter(code, name, { desk: createHost.desk.on, startAt: at, startMin: min, cfg });
 });
 $('joinForm').addEventListener('submit', e => {
   e.preventDefault();

@@ -223,3 +223,22 @@ button.sit { cursor: pointer; }
 .ticket.off { background: #3a3c42; color: #d3d5da; } .ticket.off .stub { border-color: #c9cbd055; }
 .tk { font-size: .88rem; font-weight: 700; padding: 3px 9px; border-radius: 7px; background: #f3e3b3; color: #2a2008; white-space: nowrap; }
 #scene .ticket { width: min(330px, 84vw); margin: 12px auto; } #scene .tk { float: right; }
+
+/* นัดวันเล่น: รายการบนหน้าแรก และหน้าของนัด */
+.meetitem { grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 10px; }
+.meetitem > div { display: grid; gap: 1px; min-width: 0; }
+.meetitem > span { font-weight: 600; font-size: .9rem; }
+.meetitem.unanswered { border-color: var(--gold); }
+.meetform { gap: 14px; }
+.linkbtn { display: grid; place-items: center; text-decoration: none; }
+#meet { max-width: 520px; margin: 0 auto; padding: max(12px, env(safe-area-inset-top)) 16px 48px; display: grid; gap: 14px; align-content: start; }
+#meet .loading { padding: 30vh 0; text-align: center; }
+.meetwhen { display: grid; gap: 2px; overflow-wrap: anywhere; } .meetwhen b { font-size: 1.5rem; line-height: 1.25; } .meetwhen span { font-weight: 600; margin-top: 6px; }
+.meetnote { white-space: pre-wrap; overflow-wrap: anywhere; } .meetnote a { color: inherit; text-underline-offset: 3px; }
+.meetpick { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.meetpick .btn { min-height: 58px; font-size: 1.15rem; }
+.meetpick .btn[aria-pressed=true] { background: var(--call); border-color: var(--call); color: #fff; }
+.meetcount { font-weight: 700; font-size: 1.12rem; }
+#meet h3 { margin: 0 0 6px; }
+.meetnames { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.meetnames li { background: var(--field); border-radius: 8px; padding: 4px 10px; overflow-wrap: anywhere; } .meetnames .me { font-weight: 700; }
