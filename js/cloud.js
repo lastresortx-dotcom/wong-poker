@@ -436,10 +436,10 @@ export const recentGames = n => query({ from: [{ collectionId: 'games' }], order
 
 // เกมทั้งหมดที่เริ่มในช่วง [from, to) ทยอยโหลดทีละหน้า
 const PAGE = 300;
-export async function gamesBetween(from, to) {
+export async function gamesBetween(from, to, only) { // only = ขอมาแค่ช่องเหล่านี้
   const all = new Map(), at = (op, v) => ({ fieldFilter: { field: { fieldPath: 'at' }, op, value: pack(v) } });
   for (let end = Number.isFinite(to) ? to - 1 : Number.MAX_SAFE_INTEGER; ;) {
-    const page = await query({ from: [{ collectionId: 'games' }], where: { compositeFilter: { op: 'AND', filters: [at('GREATER_THAN_OR_EQUAL', from), at('LESS_THAN_OR_EQUAL', end)] } },
+    const page = await query({ from: [{ collectionId: 'games' }], ...(only && { select: { fields: only.map(fieldPath => ({ fieldPath })) } }), where: { compositeFilter: { op: 'AND', filters: [at('GREATER_THAN_OR_EQUAL', from), at('LESS_THAN_OR_EQUAL', end)] } },
       orderBy: [{ field: { fieldPath: 'at' }, direction: 'DESCENDING' }], limit: PAGE });
     const before = all.size;
     for (const g of page) all.set(g.id, g);
