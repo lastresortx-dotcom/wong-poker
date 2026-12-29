@@ -83,8 +83,11 @@ nav { display: flex; gap: 6px; }
 :root:not(.wide) #info { line-height: 1.2; }
 :root:not(.wide) nav .btn { min-height: 38px; }
 :root:not(.wide) #inviteBtn.late { display: none; } /* เริ่มเกมแล้วย้ายไปอยู่ในเมนู */
-:root:not(.wide) :is(#scoreBtn, #menuBtn) { width: 42px; padding: 0; display: grid; place-content: center; font-size: 0; }
-:root:not(.wide) :is(#scoreBtn, #menuBtn)::before { content: ''; width: 20px; height: 20px; background: currentColor; -webkit-mask: var(--ic) center / contain no-repeat; mask: var(--ic) center / contain no-repeat; }
+#fullBtn, :root:not(.wide) :is(#scoreBtn, #menuBtn) { width: 42px; padding: 0; display: grid; place-content: center; font-size: 0; }
+#fullBtn::before, :root:not(.wide) :is(#scoreBtn, #menuBtn)::before { content: ''; width: 20px; height: 20px; background: currentColor; -webkit-mask: var(--ic) center / contain no-repeat; mask: var(--ic) center / contain no-repeat; }
+@media (max-width: 349px) { #fullBtn { display: none; } } /* จอแคบมาก กดจากเมนูหรือหน้าแรกแทน */
+#fullBtn { --ic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5'/%3E%3C/svg%3E"); }
+#fullBtn.on { --ic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5'/%3E%3C/svg%3E"); }
 #scoreBtn { --ic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.4' stroke-linecap='round'%3E%3Cpath d='M5 20v-7M12 20V4M19 20v-10'/%3E%3C/svg%3E"); }
 #menuBtn { --ic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.4' stroke-linecap='round'%3E%3Cpath d='M4 6h16M4 12h16M4 18h16'/%3E%3C/svg%3E"); }
 #notice { position: fixed; z-index: 5; top: 64px; left: 50%; transform: translateX(-50%); width: max-content; max-width: 88vw; background: #1d1712; color: #fff; padding: 8px 16px; border-radius: 10px; text-align: center; }
