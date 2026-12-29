@@ -154,6 +154,9 @@ nav { display: flex; gap: 6px; }
 #board .card.new::after, #board2 .card.new::after { content: ''; position: absolute; inset: 0; border-radius: inherit; border: 2px solid #fff; background: repeating-linear-gradient(45deg, var(--back1) 0 4px, var(--back2) 4px 8px); opacity: 0; animation: cover .62s linear var(--wait, 0s) backwards; }
 #board .card.new:nth-child(2) { --n: 1; --wait: .11s; }
 #board .card.new:nth-child(3) { --n: 2; --wait: .22s; }
+#board .rabbit { outline: 2px dashed var(--gold); outline-offset: 1px; } /* ไม่ได้ออกจริง ขอบประให้ต่างจากไพ่ของมือ */
+#board .rabbit.new:nth-child(4) { --wait: .33s; }
+#board .rabbit.new:nth-child(5) { --wait: .44s; }
 @keyframes flip {
   from { transform: perspective(500px) translate(calc(var(--n, 0) * (var(--cw) + 4px) * -1), -34px) rotateY(180deg); opacity: 0; }
   20% { transform: perspective(500px) translate(calc(var(--n, 0) * (var(--cw) + 4px) * -1), 0) rotateY(180deg); opacity: 1; }
@@ -247,6 +250,7 @@ nav { display: flex; gap: 6px; }
 .idle .pickrow .btn { min-width: 62px; min-height: 44px; padding: 2px 8px; }
 .pickrow .btn.on { border-color: var(--gold); box-shadow: 0 0 0 1px var(--gold); opacity: 1; }
 .pickrow .tiny { margin: 0; }
+.idle .rabbits .btn { padding: 2px 14px; } .rabbits { flex-wrap: wrap; } .rabbits span { white-space: nowrap; }
 .tiny.hid { background: #4a4f58; color: #fff; }
 .picker { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .picker img, .noface { width: 64px; height: 64px; border-radius: 50%; object-fit: cover; }

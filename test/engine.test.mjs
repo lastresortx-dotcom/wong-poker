@@ -1256,3 +1256,41 @@ test('สุ่มเล่นทัวร์สองโต๊ะจนจบ: 
   }
   assert.ok(Object.values(seen).every(Boolean) && seen.big < 15000, JSON.stringify(seen)); console.log('สองโต๊ะ ' + JSON.stringify(seen));
 });
+
+// ---------- rabbit ----------
+
+test('rabbit: เห็นใบที่จะออกจริง ดูคนเดียวไม่หลุดไปหาใคร เปิดให้ทุกคนแล้วเห็นหมด เงินและผลไม่เปลี่ยน', () => {
+  const t = table([5000, 5000, 5000]), ps = t.s.players, see = i => t.viewFor(i == null ? null : P(t, i).id, 0).rabbit;
+  rig(t, ['As Ad', 'Ks Kd', '7s 2d'], '3c 4c 5c 9h Jh');
+  act(t, 'call'); act(t, 'call');
+  assert.equal(see(0), null); assert.equal(t.openRabbit(P(t, 0).id, true, 0), false); // ยังเล่นอยู่
+  act(t, 'check'); t.tick(t.s.nextAt); assert.equal(t.s.board.join(' '), '3c 4c 5c');
+  act(t, 'raise', 200); act(t, 'fold'); act(t, 'fold');
+  const before = JSON.stringify([ps.map(p => p.stack), t.s.result, t.s.history, t.s.board, t.s.deck]);
+  assert.deepEqual(see(0), { can: true, by: null, cards: null }); assert.equal(see(null), null);
+  const all = i => JSON.stringify(t.viewFor(i == null ? null : P(t, i).id, 0));
+  assert.ok(t.openRabbit(P(t, 0).id, false, 1000)); assert.equal(t.openRabbit(P(t, 0).id, false, 1000), false);
+  assert.deepEqual(see(0).cards, ['9h', 'Jh']); assert.equal(see(0).can, true);
+  for (const i of [1, 2, null]) assert.ok(!all(i).includes('"9h"') && !all(i).includes('"Jh"'));
+  assert.ok(t.openRabbit(P(t, 1).id, true, 2000));
+  for (const i of [0, 1, 2, null]) assert.deepEqual(see(i), { can: false, by: P(t, 1).id, cards: ['9h', 'Jh'] });
+  assert.equal(t.openRabbit(P(t, 2).id, false, 2000), false);
+  assert.equal(JSON.stringify([ps.map(p => p.stack), t.s.result, t.s.history, t.s.board, t.s.deck]), before);
+  assert.ok(!all(0).includes('"7s"') || P(t, 0).cards.includes('7s')); // ไพ่ที่หมอบไม่ติดมาด้วย
+  assert.equal(t.s.nextAt, 5500);
+  t.tick(t.s.nextAt); assert.equal(t.s.rabbit, null); assert.equal(see(0), null);
+});
+
+test('rabbit: จบก่อน flop เห็นครบ 5 ใบ ผลัดกันกดถ่วงมือไม่ได้ เปิดไพ่วัดกันหรือเจ้าห้องปิดแล้วกดไม่ได้', () => {
+  let t = table([5000, 5000, 5000, 5000]); rig(t, ['As Ad', 'Ks Kd', '7s 2d', '8s 8d'], '3c 4c 5c 9h Jh');
+  act(t, 'fold'); act(t, 'fold'); act(t, 'fold');
+  [0, 3000, 6000, 9000].forEach((at, i) => assert.ok(t.openRabbit(P(t, i).id, false, at)));
+  assert.deepEqual(t.viewFor(P(t, 0).id, 0).rabbit.cards, ['3c', '4c', '5c', '9h', 'Jh']); assert.equal(t.s.nextAt, 7000);
+
+  t = table([5000, 5000], { rabbit: false }); act(t, 'fold');
+  assert.equal(t.viewFor(P(t, 0).id, 0).rabbit, null); assert.equal(t.openRabbit(P(t, 0).id, true, 0), false);
+
+  t = table([5000, 5000]); act(t, 'raise', 5000); act(t, 'call'); finish(t);
+  assert.equal(t.viewFor(P(t, 0).id, 0).rabbit, null); assert.equal(t.openRabbit(P(t, 0).id, true, 0), false);
+  assert.equal(cleanConfig({}).rabbit, true); assert.equal(cleanConfig({ rabbit: false }).rabbit, false);
+});

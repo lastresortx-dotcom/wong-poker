@@ -365,6 +365,7 @@ export class Host {
     else if (m.t === 'norebuy') ok = t.skipRebuy(id);
     else if (m.t === 'addon') ok = t.takeAddon(id, !!m.yes);
     else if (m.t === 'show') ok = t.showCards(id, m.i, m.on !== false, now);
+    else if (m.t === 'rabbit') ok = t.openRabbit(id, m.all === true, now);
     else if (m.t === 'env') ok = t.pickEnv(id, m.i, now);
     else if (m.t === 'vote') ok = t.voteTwice(id, !!m.yes, now);
     else if (m.t === 'straddle') ok = t.setStraddle(id, m.on);

@@ -310,6 +310,7 @@ function rulesForm(cfg, cash, { locked = false, closed = false } = {}) { // lock
     seven: row(tr`โหมด 7-2`, tr`ชนะด้วย 7-2 ต่างดอก ได้โบนัสจากทุกคนที่ได้ไพ่มือนั้น`, cfg.sevenTwo, [inline(tr`ได้จากคนละ`, seven, 'BB')], 'cash'),
     bomb: row('Bomb pot', tr`ทุกคนลงเท่ากันแล้วเปิด flop เลย`, cfg.bombEvery, [inline(tr`ทุก`, every, tr`มือ|ทุก`), inline(tr`ลงคนละ`, bombBB, 'BB')], 'cash'),
     twice: row('Run it twice', tr`all-in แล้วเปิดไพ่ที่เหลือสองรอบ ถ้าทุกคนในกองตกลง`, cfg.runTwice, [], 'cash'),
+    rabbit: row('Rabbit', tr`ทุกคนหมอบก่อนเปิดไพ่ครบ กดดูใบที่จะออกต่อได้ เลือกดูคนเดียวหรือเปิดให้ทั้งโต๊ะ`, cfg.rabbit !== false, []),
     straddle: row('Straddle', tr`คนถัดจาก big blind ลง 2 BB ก่อนเห็นไพ่ได้`, cfg.straddle, [], 'cash'),
     hud: row(tr`ดูสถิติบนโต๊ะ`, tr`แตะรูปใครก็เห็น VPIP, PFR และจำนวนมือของเกมนี้ ทุกคนเห็นเท่ากัน`, cfg.hud, []),
     ante: row('Ante', tr`ชิปที่ลงกองทุกมือก่อนเริ่มเล่น`, cfg.anteFrom, [inline('', anteBy, ''), inline(tr`เริ่ม level`, anteFrom, ''), h('small', {})], 'tour'),
@@ -351,7 +352,7 @@ function rulesForm(cfg, cash, { locked = false, closed = false } = {}) { // lock
     read: () => ({
       sevenTwo: r.seven.on ? val(seven) : 0, bankSec: r.bank.on ? val(bank) : 0, bombEvery: r.bomb.on ? val(every) : 0,
       rakePct: r.rake.on ? percent(rake) : 0, feePct: r.fee.on ? percent(fee) : 0, rakeCap: val(rakeCap), earlyPct: r.early.on ? val(early) : 0, shuffleEvery: r.shuffle.on ? val(turn) : 0, shuffleBy: turnBy.value,
-      bombBB: val(bombBB), runTwice: r.twice.on, straddle: r.straddle.on, hud: r.hud.on,
+      bombBB: val(bombBB), runTwice: r.twice.on, rabbit: r.rabbit.on, straddle: r.straddle.on, hud: r.hud.on,
       ...ante(), breakEvery: r.rest.on ? val(breakEvery) : 0, breakMin: val(breakMin), lateUntil: r.late.on ? val(lateUntil) : 0,
       rebuyMax: r.rebuy.on ? val(rebuyMax) : 0, rebuyUntil: val(rebuyUntil), addonAt: r.addon.on ? val(addonAt) : 0, addonStack: val(addonStack),
       buyIn: r.prize.on ? val(buyIn) : 0, addonCost: val(addonCost), payout: percents(payout.value === 'own' ? own.value : payout.value), payTable: pay.read(),
@@ -505,6 +506,7 @@ const ruleLines = c => [
   c.sevenTwo && tr`ชนะด้วย 7-2 ต่างดอก ได้จากทุกคนในมือ คนละ ${c.sevenTwo} BB`,
   c.bombEvery && tr`Bomb pot ทุก ${c.bombEvery} มือ ลงคนละ ${c.bombBB} BB`,
   c.runTwice && tr`Run it twice: all-in แล้วเปิดสองรอบได้ ถ้าทุกคนในกองตกลง`,
+  c.rabbit && tr`Rabbit: จบมือก่อนเปิดไพ่ครบ กดดูใบที่จะออกต่อได้`,
   c.rakePct && tr`Rake ${c.rakePct}% ของ pot${c.rakeCap ? tr` ไม่เกิน ${c.rakeCap} BB ต่อมือ` : ''} (จบก่อน flop ไม่หัก)`,
   c.straddle && tr`Straddle 2 BB: เปิดใช้ที่เมนูของแต่ละคน`,
   c.buyIn && tr`ค่าเข้า ${fmt(c.buyIn)}` + (c.bountyMode !== 'off' ? tr` (เป็นค่าหัว ${fmt(c.bounty)} แบบ ${tr(BOUNTY_NAME[c.bountyMode])})` : '') + tr` แบ่งรางวัล${c.payout.length ? ' ' + c.payout.join('/') : tr`ตามจำนวนคน` + (c.payTable ? ': ' + payText(c.payTable) : '')}`,
@@ -659,7 +661,7 @@ function onView(v) {
   view = v;
   closeGate(); // หลุดตอนเลือกอยู่ แล้วกลับมาพบว่ามีที่นั่งแล้ว
   if (v.watch) cloud.used('watch');
-  if (jump) { seen = { hand: v.handNo, board: v.board.length, board2: v.board2?.length || 0 }; $('fly').replaceChildren(); for (const el of $('bubbles').querySelectorAll('.bubble')) el.remove(); closeScene(); }
+  if (jump) { seen = { hand: v.handNo, board: v.board.length + (v.rabbit?.cards?.length || 0), board2: v.board2?.length || 0 }; $('fly').replaceChildren(); for (const el of $('bubbles').querySelectorAll('.bubble')) el.remove(); closeScene(); }
   turnEnd = t + (v.turnLeft ?? 0);
   levelEnd = t + (v.levelLeft ?? 0);
   startEnd = t + (v.startLeft ?? 0); goEnd = t + (v.goLeft ?? 0);
@@ -942,7 +944,9 @@ function render() {
     $(id).replaceChildren(...cards.map((c, i) => card(c, (i >= seen[id] ? 'new ' : '') + m(c))));
     seen[id] = cards.length;
   };
-  row('board', v.board, marker(runs[0] || []));
+  const extra = v.rabbit?.cards || [], base = v.board.length;
+  row('board', [...v.board, ...extra], marker(runs[0] || []));
+  if (extra.length) [...$('board').children].slice(base).forEach(el => el.classList.add('rabbit'));
   row('board2', v.board2 || [], marker(runs[1] || []));
   $('table').classList.toggle('twice', !!v.board2);
   const total = v.street === 'end' ? v.result?.pot : v.pot;
@@ -1081,6 +1085,7 @@ function centerText() {
     const text = runs ? runs.map((r, i) => tr`รอบ ${i + 1}: ` + r.map(line).join(', ')) : wins.map(line);
     if (bounty) text.push(tr`ชนะด้วย 7-2! ได้เพิ่ม ${amt(bounty.total)}`);
     for (const k of kos || []) text.push(tr`น็อก ${player(k.id).name} ` + (v.cfg.bountyMode === 'mystery' ? tr`เปิดซองได้ ${fmt(k.total)}!` : tr`ได้ค่าหัว ${k.by.map(b => fmt(b.cash)).join(' + ')}`));
+    if (v.rabbit?.cards) text.push(v.rabbit.by == null ? tr`🐰 คุณเห็นคนเดียว` : tr`🐰 ${player(v.rabbit.by).name} เปิดไพ่ที่เหลือ`);
     if (v.result.picks?.length) text.push(tr`${player(v.result.picks[0].who).name} กำลังเลือกซอง`);
     return text.join('\n');
   }
@@ -1406,6 +1411,8 @@ function drawBar() {
     else if (v.hold) out.push(note(tr`รออีกโต๊ะเล่นมือนี้จบ`), h('button', { class: 'btn', onclick: () => look(1 - v.tb) }, tr`ไปดูโต๊ะ ${2 - v.tb}`));
     else if (my.allIn && v.street !== 'end') out.push(note(tr`รอเปิดไพ่กลาง`));
   }
+  if (v.rabbit?.can && !v.paused && !v.deal && v.phase === 'playing') out.push(h('div', { class: 'pickrow rabbits' }, h('span', {}, tr`🐰 ไพ่ที่เหลือ`),
+    h('button', { class: 'btn small', disabled: !!v.rabbit.cards, onclick: () => net.do({ t: 'rabbit' }) }, tr`ดูคนเดียว`), h('button', { class: 'btn small', onclick: () => net.do({ t: 'rabbit', all: true }) }, tr`ให้ทุกคนดู`)));
   if (v.rest && isBoss() && !v.paused && (!my || my.place > 1 || v.canRebuy || my.tb != null)) out.push(btn(tr`เล่นต่อเลย`, { t: 'endbreak' }, ''));
   if (cheering() && prefs.emotes && !isDesk()) out.push(h('div', { class: 'cheers' }, QUICK.map(x => h('button', { class: 'btn', onclick: () => net.do({ t: 'say', text: x }) }, x)),
     h('button', { class: 'btn', 'aria-label': tr`อีโมจิทั้งหมด`, onclick: () => sayPanel(true) }, '＋')));

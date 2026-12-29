@@ -208,3 +208,15 @@ test('ก่อนเข้าห้อง: โต๊ะเต็มเลือ
   const back = r.join('a', opts); await sees(() => g);
   back.client.choose(false); await sees(() => back.v?.me && p.seat != null); assert.equal(p.stack, 777); assert.equal(t.s.players.length, 10);
 }));
+
+test('rabbit: เพื่อนกดดูคนเดียว เจ้าห้องไม่เห็น เพื่อนเปิดให้ทุกคนแล้วเห็นตรงกัน', () => quick(async (r, t) => {
+  await turnOf(r, 1); t.s.nextAt = null; friendActs(r, 'fold');
+  assert.ok(await until(() => t.s.street === 'end' && r.seen.v.rabbit?.can, 3000) < Infinity, 'ไม่มีปุ่ม'); t.s.nextAt = Date.now() + 60000;
+  const want = t.runout().slice(t.s.board.length); assert.ok(want.length);
+  r.client.do({ t: 'rabbit' });
+  assert.ok(await until(() => r.seen.v.rabbit?.cards, 3000) < Infinity, 'เพื่อนไม่เห็นไพ่');
+  assert.deepEqual(r.seen.v.rabbit.cards, want); assert.equal(r.seen.host.rabbit.cards, null);
+  r.client.do({ t: 'rabbit', all: true });
+  assert.ok(await until(() => r.seen.host.rabbit?.cards, 3000) < Infinity, 'เจ้าห้องไม่เห็นไพ่');
+  assert.deepEqual(r.seen.host.rabbit.cards, want);
+}));
