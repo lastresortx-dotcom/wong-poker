@@ -198,7 +198,7 @@ export class Host {
   gateOf(token) {
     const t = this.table, { s } = t, v = t.viewFor(undefined, Date.now(), token), sat = s.players.filter(p => p.seat != null && p.out == null);
     return {
-      cfg: { ...s.cfg, ...s.newRules }, phase: v.phase, level: v.level, sb: v.sb, bb: v.bb, money: v.money, startAt: v.startAt, startMin: v.startMin,
+      ...this.ticketInfo(), cfg: { ...s.cfg, ...s.newRules }, phase: v.phase, level: v.level, sb: v.sb, bb: v.bb, money: v.money, startAt: v.startAt, startMin: v.startMin,
       names: sat.map(p => p.name), canPlay: v.canQueue, full: v.queue.n > 0 || sat.length >= maxSeats(s.cfg),
       canWatch: [...this.conns.values()].filter(i => i.token && i.watch).length < MAX_WATCH,
     };
@@ -328,6 +328,16 @@ export class Host {
     this.noteThemes(rec, accounts);
     cloud.saveGame(gameDoc(rec, this.table, { room: this.code, host: cloud.me.uid, done, ended, now: Date.now() }));
   }
+
+  // satellite จบแล้ว ออกตั๋วเข้าบัญชีของคนที่ได้ ครั้งเดียวต่อทัวร์
+  giveTickets(now) {
+    const { s } = this.table, { cfg } = s;
+    if (!cfg.tix || s.tixTill || !cloud.me) return;
+    s.tixTill = now + cfg.tixDays * 864e5;
+    const { tix } = this.table.money(), to = s.players.filter(p => p.place <= tix).map(p => s.accounts[p.token]).filter(Boolean);
+    cloud.issuePasses(s.rec?.id || cloud.gameId(), cfg.tixDays, cfg.tixValue, to.map(a => ({ pid: a.pid, name: a.name })));
+  }
+  ticketInfo() { const { cfg, tixTill } = this.table.s; return cfg.tix ? { giver: cloud.me?.name || '', tixTill } : {}; }
 
   send(conn, msg) { try { if (conn.open) conn.send(msg); } catch { /* loop จะเก็บกวาดเอง */ } }
 
@@ -459,7 +469,7 @@ export class Host {
     if (p && (s.turn === p.id || (s.vote && p.inHand && !p.folded) || t.canAddon(p) || (t.canReenter(p) && !p.noRebuy))) this.looks.delete(token); // ต้องตัดสินใจแล้ว กลับมาโต๊ะตัวเอง
     const v = t.viewFor(p?.id, now, token, this.looks.get(token));
     for (const x of v.players) { const own = x.seat != null ? this.badgesOf(t.byId(x.id)) : []; if (own.length) x.badges = own; }
-    return { ...v, watch: !!this.infoOf(token)?.watch, watchers: this.watchers(), boss: this.isBoss(token), ...(t.s.desk && token === this.token && { canSeat: false, canQueue: false }) };
+    return { ...v, ...this.ticketInfo(), watch: !!this.infoOf(token)?.watch, watchers: this.watchers(), boss: this.isBoss(token), ...(t.s.desk && token === this.token && { canSeat: false, canQueue: false }) };
   }
 
   show(conn, info, now = Date.now()) { this.send(conn, { t: 'view', v: this.viewOf(info.token, now), n: info.n }); }
@@ -473,7 +483,7 @@ export class Host {
   publish() {
     if (this.closed) return;
     const now = Date.now(), t = this.table;
-    if (t.s.phase === 'finished') { this.wrapUp(); this.upload(true); }
+    if (t.s.phase === 'finished') { this.wrapUp(); this.upload(true); this.giveTickets(now); }
     for (const [c, i] of this.conns) if (i.token) { i.n = (i.n || 0) + 1; this.show(c, i, now); }
     for (const [c, i] of this.conns) if (i.token) this.syncFaces(i.faces, (id, img) => this.send(c, { t: 'face', id, img }));
     this.syncFaces(this.shownFaces, (id, img) => this.onFace(id, img));

@@ -50,7 +50,7 @@ function paint(g, d, H) {
     box(PAD, y, W - PAD * 2, 190, 22, PANEL);
     text('🏆', PAD + 30, y + 129, 120, 92);
     const got = top.get ? text(top.get, W - PAD - 32, y + 129, 300, 60, INK, 700, 'right') + 24 : 0;
-    text(tr`แชมป์`, PAD + 168, y + 50, 300, 30, DIM);
+    text(d.tix ? tr`ได้ตั๋ว` : tr`แชมป์`, PAD + 168, y + 50, 300, 30, DIM);
     text(top.name, PAD + 168, y + 142, W - PAD * 2 - 200 - got, 74, GOLD, 700);
     y += 190;
     if (next.length) {

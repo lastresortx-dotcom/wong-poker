@@ -181,6 +181,30 @@ service cloud.firestore {
       allow delete: if member() && resource.data.pid == mypid() || admin();
     }
 
+    // ตั๋วเข้างาน onsite ที่ได้จาก satellite: ออกได้ในชื่อตัวเองเท่านั้น และใช้ได้เฉพาะงานของคนออก ปลอมมาก็ใช้กับงานคนอื่นไม่ได้
+    // เห็นแค่คนออกกับคนถือ คนถือหรือคนออกโอนให้สมาชิกคนอื่นได้ คนออกเป็นคนกดใช้
+    match /passes/{id} {
+      function free() { return resource.data.used == '' && resource.data.till > request.time; }
+      function holder() { return has('players', data().to) && !('wait' in before('players', data().to)) && data().toName == before('players', data().to).name; }
+      allow get: if member() && (resource == null || resource.data.to == mypid() || resource.data.from == mypid());
+      allow list: if member() && (resource.data.to == mypid() || resource.data.from == mypid());
+      allow create: if member() && id.matches('[a-z0-9]{16}_[a-z0-9]{12}')
+        && data().keys().hasOnly(['from', 'fromName', 'to', 'toName', 'value', 'at', 'till', 'used', 'event', 'usedAt'])
+        && data().from == mypid() && data().fromName == before('players', mypid()).name && has('players', data().to)
+        && data().toName is string && data().toName.size() <= 16 && data().value is int && data().value > 0 && data().value <= 10000000
+        && data().at is timestamp && data().till is timestamp && data().till <= request.time + duration.value(366, 'd')
+        && data().used == '' && data().event == '' && data().usedAt == null;
+      // โอน
+      allow update: if member() && (resource.data.to == mypid() || resource.data.from == mypid()) && free()
+        && changed().hasOnly(['to', 'toName']) && data().to != resource.data.to && holder();
+      // ใช้เข้างานของตัวเอง
+      allow update: if member() && resource.data.from == mypid() && free() && changed().hasOnly(['used', 'event', 'usedAt'])
+        && data().used != '' && before('live', data().used).pid == mypid() && data().event is string && data().event.size() <= 40 && data().usedAt == request.time;
+      // กดผิดหรือลบงาน คืนตั๋ว
+      allow update: if member() && resource.data.from == mypid() && resource.data.used != '' && changed().hasOnly(['used', 'event', 'usedAt'])
+        && data().used == '' && data().event == '' && data().usedAt == null;
+    }
+
     // รูป QR โอนเงินของงาน onsite: คนเปิดงานใส่ เปลี่ยน และลบได้คนเดียว สมาชิกดูได้ทีละงาน
     match /qr/{id} {
       allow get: if member();

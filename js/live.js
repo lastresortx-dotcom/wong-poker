@@ -130,7 +130,8 @@ export function fold(kind, log) {
     else if (o.t === 'buy' || o.t === 'addon') {
       if (o.t === 'buy') { nth[o.id] = ++p.buys; p.left = false; p.bust = p.wait = 0; } else p.addons++;
       p.cost = money(p.cost + num(o.baht, 0, 1e9, 0)); p.chips += int(o.chips, 0, 1e12, 0);
-      if (o.pre) { p.paid = money(p.paid + num(o.baht, 0, 1e9, 0)); p.pre = p.bird = true; } // โอนมาก่อนวันงาน: จ่ายแล้วและได้ early bird
+      if (o.pass) { p.paid = money(p.paid + Math.min(num(o.baht, 0, 1e9, 0), num(o.tix, 0, 1e9, 0))); p.pass = o.pass; if (o.pre) p.pre = p.bird = true; } // จ่ายด้วยตั๋ว ไม่ทอนส่วนเกิน ใช้ก่อนเริ่มงานได้ early bird เหมือนโอนก่อน
+      else if (o.pre) { p.paid = money(p.paid + num(o.baht, 0, 1e9, 0)); p.pre = p.bird = true; } // โอนมาก่อนวันงาน: จ่ายแล้วและได้ early bird
     } else if (o.t === 'pay') p.paid = money(p.paid + num(o.baht, -1e9, 1e9, 0));
     else if (o.t === 'out') { p.out += int(o.chips, 0, 1e12, 0); p.left = true; }
     else if (o.t === 'bust') { p.bust = ++busts; p.seat = null; }
