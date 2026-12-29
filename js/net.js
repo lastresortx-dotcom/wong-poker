@@ -6,6 +6,7 @@ import * as cloud from './cloud.js';
 import { newGame, recordHand, tallyHand, gameDoc } from './stats.js';
 import { logHand } from './hands.js';
 import { recapOf } from './recap.js';
+import { badgeSpan, badgesFor, KOS } from './badges.js';
 import { okTheme } from './popular.js';
 
 const PREFIX = 'wong-poker-v1-';
@@ -83,6 +84,7 @@ export class Host {
     st.statsOn = cloud.enabled ? !!cloud.me : null;
     if (cloud.me && !st.desk) st.accounts[token] = { pid: cloud.me.pid, name: cloud.me.name }; else delete st.accounts[token];
     this.table.onHand = hand => { try { this.record(hand); } catch (e) { console.error(e); } }; // สถิติพังต้องไม่ทำให้เกมหยุด
+    this.badges = new Map(); this.badgesAt = 0; // บัญชี -> เหรียญตรา
     this.openPeer(0);
     this.stopLoop = steadyInterval(() => this.loop(), 250);
     this.beat = setInterval(() => this.save(), 2000);
@@ -294,6 +296,26 @@ export class Host {
     try { s.recap = recapOf(gameDoc(g, this.table, { room: '', host: '', done: true, now: Date.now(), accounts })); } catch (e) { s.recap = null; console.error(e); }
   }
 
+  // เหรียญตราของทุกคนในกลุ่ม อ่านใหม่ชั่วโมงละครั้ง อ่านไม่ได้ก็เล่นต่อได้ตามปกติ
+  async loadBadges(now) {
+    if (!cloud.me || now - this.badgesAt < 36e5) return;
+    this.badgesAt = now;
+    const { from, months } = badgeSpan(now), miss = e => { if (!e.code) console.error(e); return null; };
+    const [games, ...quiz] = await Promise.all([cloud.gamesBetween(from, Infinity, ['at', 'mode', 'entries', 'prizes', 'bounty', 'players']), ...months.map(cloud.quizMonth)].map(x => x.catch(miss)));
+    if (this.closed || (!games && !quiz.some(Boolean))) return;
+    this.badges = badgesFor(games || [], quiz.flatMap(x => x || []), now);
+    this.publish();
+  }
+
+  // น็อกครบในทัวร์นี้ได้เหรียญทันที และจำไว้ให้ทัวร์ถัดไปในห้องเดียวกัน
+  badgesOf(p) {
+    const pid = this.table.s.accounts[p.token]?.pid, own = this.badges.get(pid) || [];
+    if (this.table.cash || !(p.kos >= KOS) || own.includes('ko')) return own;
+    const next = [...own, 'ko'];
+    if (pid) this.badges.set(pid, next);
+    return next;
+  }
+
   // เก็บไว้กับเกม รีเฟรชหน้าแล้วธีมของคนที่ออกไปก่อนยังถูกนับ
   noteThemes(rec, accounts) {
     for (const [token, id] of this.themes) if (accounts[token]) (rec.themes ??= {})[accounts[token].pid] = id;
@@ -423,6 +445,7 @@ export class Host {
   loop() {
     const now = Date.now();
     for (const [c, i] of [...this.conns]) if (now - i.last > 15000) { this.gone(c); c.close(); }
+    this.loadBadges(now);
     const seated = this.table.fill(now);
     if (this.table.tick(now) || seated) this.publish();
     // เพื่อนเงียบพร้อมกันทุกคน (อย่างน้อย 2 คน) แปลว่าน่าจะเป็นเน็ตฝั่งนี้
@@ -435,6 +458,7 @@ export class Host {
     const t = this.table, p = t.byToken(token), { s } = t.at(p);
     if (p && (s.turn === p.id || (s.vote && p.inHand && !p.folded) || t.canAddon(p) || (t.canReenter(p) && !p.noRebuy))) this.looks.delete(token); // ต้องตัดสินใจแล้ว กลับมาโต๊ะตัวเอง
     const v = t.viewFor(p?.id, now, token, this.looks.get(token));
+    for (const x of v.players) { const own = x.seat != null ? this.badgesOf(t.byId(x.id)) : []; if (own.length) x.badges = own; }
     return { ...v, watch: !!this.infoOf(token)?.watch, watchers: this.watchers(), boss: this.isBoss(token), ...(t.s.desk && token === this.token && { canSeat: false, canQueue: false }) };
   }
 
