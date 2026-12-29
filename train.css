@@ -20,6 +20,13 @@
 .dayend .daymarks i { height: 26px; border-radius: 5px; }
 .dayend h3 { margin: 0; }
 .dayscore { font-size: 2.2rem; font-weight: 700; line-height: 1.1; }
+.quizboard ol { margin: 0; padding: 0; list-style: none; }
+.quizboard li { display: grid; grid-template-columns: 1.6em 1fr auto 2.6em; gap: 8px; align-items: center; min-height: 42px; border-top: 1px solid var(--line); }
+.quizboard li:first-child { border-top: 0; }
+.quizboard li.me { font-weight: 700; }
+.quizboard li.wait > * { opacity: .75; }
+.quizboard li.part { display: block; min-height: 0; padding: 10px 0 6px; font-size: .88rem; font-weight: 600; }
+.quizboard i { font-style: normal; } .quizboard li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .quizboard li b { text-align: right; font-size: 1.15rem; }
 .daylist button { width: 100%; min-height: 46px; display: grid; grid-template-columns: 1.6em 1fr auto; gap: 8px; align-items: center; padding: 6px 0; border: 0; border-top: 1px solid var(--line); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .daylist button:first-child { border-top: 0; }
 .daylist i { font-style: normal; } .daylist .ok { color: var(--good); } .daylist .no { color: var(--bad); }

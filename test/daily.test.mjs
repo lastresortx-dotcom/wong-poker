@@ -1,7 +1,7 @@
 import './env.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CHECK, PLAN, dailyAdd, dailySpot, dailyState, dayBefore, dayOf, dice, grid } from '../js/daily.js';
+import { CHECK, PLAN, average, dailyAdd, dailyResult, dailySpot, dailyState, dayBefore, monthBefore, monthBoard, dayOf, dice, grid } from '../js/daily.js';
 import { jamTable } from '../js/train.js';
 import text from '../js/jam.js';
 
@@ -79,4 +79,28 @@ test('Daily Quiz: ข้อมูลในเครื่องเสียก�
     assert.deepEqual([s.day, s.a, s.ok, s.run], ['2026-12-28', [], [], 0]);
   }
   assert.equal(grid([1, 0, 1]), '🟩🟥🟩');
+});
+
+const month = (...l) => Object.fromEntries(l.map((n, i) => [i + 1, n]));
+
+test('ตารางคะแนน: เฉลี่ยทุกวันที่เล่น เกิน 10 วันคิดแค่ 10 วันที่ดีที่สุด', () => {
+  assert.equal(average([8]), 8);
+  assert.equal(average([8, 10]), 9);
+  assert.equal(average([0, ...Array(9).fill(10)]), 9); // ครบ 10 พอดี วันที่พลาดยังนับ
+  assert.equal(average([1, 2, ...Array(10).fill(9)]), 9);
+  assert.equal(monthBefore('2027-01'), '2026-12');
+});
+
+test('ตารางคะแนน: ครบ 10 วันขึ้นก่อน แล้วเรียงตามเฉลี่ย จำนวนวัน และอันดับร่วม', () => {
+  const l = monthBoard([{ pid: 'a', name: 'A', d: month(10) }, { pid: 'b', name: 'B', d: month(5, 5) }, { pid: 'd', name: 'D', d: month(4, 6) }, { pid: 'c', name: 'C', d: month(...Array(10).fill(4)) }, { pid: 'e', name: 'E', d: {} }, { pid: 'f', name: 'F', d: month(5) }]);
+  assert.deepEqual(l.map(x => [x.pid, x.rank, x.full]), [['c', 1, true], ['a', 2, false], ['b', 3, false], ['d', 3, false], ['f', 5, false]]);
+});
+
+test('ตารางคะแนน: ส่งเฉพาะผลที่ครบของวันนี้หรือเมื่อวาน', () => {
+  const s = finish(dailyState(null, '2026-12-31'));
+  assert.deepEqual(dailyResult(s, '2026-12-31'), { day: '2026-12-31', n: 8 });
+  assert.deepEqual(dailyResult(s, '2027-01-01'), { day: '2026-12-31', n: 8 });
+  assert.equal(dailyResult(s, '2027-01-02'), null);
+  assert.equal(dailyResult(dailyAdd(dailyState(null, '2026-12-31'), 1, true), '2026-12-31'), null);
+  assert.equal(dailyResult({}, '2026-12-31'), null);
 });

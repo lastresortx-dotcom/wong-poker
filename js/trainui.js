@@ -1,11 +1,11 @@
 // หน้าจอโหมดฝึก: แท็บ "ฝึก" ในหน้าแรก โจทย์กับคำตอบมาจาก train.js เล่นคนเดียวในเครื่อง ไม่ใช้ฐานข้อมูล (นอกจากนับว่าวันนี้มีคนใช้)
 import { locale, tr } from './lang.js';
-import { used } from './cloud.js';
+import * as cloud from './cloud.js';
 import { HANDS, EDGE, JAM, OPENOPT, ODDS, percent, verdict, jamTable, jamSpot, openSpot, oddsSpot, outsOf, shortcut, addScore, blankScore, whereOf, weak } from './train.js';
 import { RIVER, riverJob } from './river.js';
-import { CHECK, PLAN, dailyAdd, dailySpot, dailyState, dayOf, grid as squares } from './daily.js';
+import { CHECK, PLAN, dailyAdd, dailySpot, dailyResult, dailyState, dayOf, monthBefore, monthBoard, monthOf, BOARD, grid as squares } from './daily.js';
 
-const SET_KEY = 'poker-train-set', SCORE_KEY = 'poker-train-score', DAILY_KEY = 'poker-daily';
+const SET_KEY = 'poker-train-set', SCORE_KEY = 'poker-train-score', DAILY_KEY = 'poker-daily', SENT_KEY = 'poker-daily-sent';
 const load = k => { try { return JSON.parse(localStorage.getItem(k)) || {}; } catch { return {}; } };
 const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* โหมดส่วนตัว */ } };
 const num = n => (Math.round(n * 100) / 100).toLocaleString('en-US');
@@ -52,6 +52,7 @@ export function trainUI({ h, card, tiny, openDialog, closeDialog }) {
     root.replaceChildren(h('div', { class: 'stackv trainmenu' },
       h('p', { class: 'lead' }, tr`ฝึกคนเดียวเมื่อไรก็ได้ ไม่ต้องเปิดห้อง`),
       dailyCard(),
+      cloud.enabled && btn(tr`ตารางคะแนน Daily Quiz`, () => openDialog(boardBox()), 'wide'),
       Object.entries(DRILLS).map(([d, [title, about]]) => h('button', { type: 'button', class: 'btn drillbtn', onclick: () => start(d) }, h('b', {}, tr(title)), h('span', {}, tr(about)), h('small', {}, scoreLine(d)))),
       btn(tr`ผลของฉัน`, results, 'wide'),
       h('p', { class: 'hint' }, tr`ผลเก็บในเครื่องนี้เครื่องเดียว`)));
@@ -120,7 +121,7 @@ export function trainUI({ h, card, tiny, openDialog, closeDialog }) {
     if (done) return;
     const r = CHECK[drill](spot, a);
     if (quiz && !keep(a, r)) return next();
-    used(quiz ? 'quiz' : 'train');
+    cloud.used(quiz ? 'quiz' : 'train');
     done = { ...r, at: Date.now() };
     if (!quiz) { scores[drill] = addScore(scores[drill], whereOf(spot), r); save(SCORE_KEY, scores); }
     draw();
@@ -185,7 +186,46 @@ export function trainUI({ h, card, tiny, openDialog, closeDialog }) {
         navigator.share && btn(tr`แชร์ผล`, () => navigator.share({ text, url }).catch(() => {}), 'primary wide'), copy, h('p', { class: 'hint' }, tr`ผลที่แชร์ไม่บอกเฉลย`)),
       h('section', { class: 'sheet' }, h('h3', {}, tr`ดูเฉลยอีกครั้ง`), h('div', { class: 'daylist' }, PLAN.map((d, i) => h('button', { type: 'button', onclick: () => serveDaily(i, true) }, h('i', {}, i + 1), h('span', {}, tr(DRILLS[d][0])), h('b', { class: s.ok[i] ? 'ok' : 'no' }, s.ok[i] ? tr`ถูก` : tr`พลาด`)))),
         h('p', { class: 'hint' }, tr`ชุดใหม่มาทุกเที่ยงคืนเวลาไทย`))));
+    if (cloud.enabled) root.querySelector('.dayend > section').after(boardBox());
     scrollTo(0, 0);
+  }
+
+  // ส่งผลที่ทำครบแล้วขึ้นตาราง ผลหนึ่งวันในเครื่องนี้เป็นของบัญชีเดียว login อีกบัญชีแล้วไม่ส่งซ้ำให้
+  let sending = null;
+  function sendDaily() {
+    const r = dailyResult(load(DAILY_KEY), dayOf(Date.now())), sent = load(SENT_KEY);
+    if (!r || !cloud.me || sent.day >= r.day) return sending;
+    const { pid } = cloud.me;
+    return sending ??= cloud.sendQuiz(r.day, r.n).then(() => save(SENT_KEY, { day: r.day, pid }), async e => {
+      if (e.code !== 'denied') return;
+      // ไม่ผ่านเพราะบัญชีนี้ส่งของวันนั้นจากเครื่องอื่นไปแล้ว (ครั้งแรกนับ) หรือเพราะยังไม่ได้วางกฎใหม่ อย่างหลังลองใหม่ครั้งหน้า
+      const own = (await cloud.quizMonth(monthOf(r.day)).catch(() => [])).find(x => x.pid === pid);
+      if (own?.d?.[+r.day.slice(8)] != null) save(SENT_KEY, { day: r.day, pid });
+    }).finally(() => { sending = null; });
+  }
+  function boardBox() {
+    const box = h('section', { class: 'sheet quizboard' }), name = m => new Date(m + '-01').toLocaleDateString(locale(), { month: 'long', year: 'numeric', timeZone: 'UTC' });
+    const now = monthOf(dayOf(Date.now()));
+    let turn = 0;
+    async function show(month) {
+      const mine = ++turn, put = (...x) => { if (mine === turn) box.replaceChildren(h('h3', {}, tr`ตารางคะแนน`), h('p', { class: 'hint' }, name(month)), ...x.filter(Boolean)); };
+      if (!cloud.me) return put(h('p', {}, tr`login แล้วผลของคุณจะขึ้นตารางของกลุ่ม`));
+      put(h('p', { class: 'hint' }, tr`กำลังโหลด…`));
+      try {
+        await sendDaily();
+        const days = x => x.full ? tr`${x.n} วัน` : `${x.n}/${BOARD.days}`, list = monthBoard(await cloud.quizMonth(month)), top = list.filter(x => x.rank <= BOARD.top).slice(0, BOARD.top), me = list.find(x => x.pid === cloud.me?.pid);
+        put(top.length ? h('ol', {}, top.flatMap((x, i) => [!x.full && (!i || top[i - 1].full) && h('li', { class: 'part' }, tr`ยังไม่ครบ ${BOARD.days} วัน คะแนนยังไม่มีผล`),
+            h('li', { class: (x === me ? 'me' : '') + (x.full ? '' : ' wait') }, h('i', {}, x.rank), h('span', {}, x.name), h('small', {}, days(x)), h('b', {}, x.avg.toFixed(1)))]).filter(Boolean)) : h('p', {}, tr`ยังไม่มีคะแนนของเดือนนี้`),
+          me && !top.includes(me) && h('p', {}, tr`ของคุณ: เฉลี่ย ${me.avg.toFixed(1)} (${days(me)})`),
+          h('p', { class: 'hint' }, tr`คะแนนมีผลเมื่อเล่นครบ ${BOARD.days} วันในเดือนนั้น เล่นเกิน ${BOARD.days} วันคิดเฉลี่ยจาก ${BOARD.days} วันที่ดีที่สุด`),
+          btn(month === now ? tr`ดูเดือนก่อน` : tr`ดูเดือนนี้`, () => show(month === now ? monthBefore(now) : now), 'small'));
+      } catch (e) {
+        if (!e.code) console.error(e);
+        put(h('p', { class: 'hint' }, e.code !== 'denied' ? e.message : cloud.me?.admin ? tr`ยังไม่ได้เปิดส่วนนี้ในฐานข้อมูล วางไฟล์ firestore.rules ล่าสุดใน Firebase → Firestore Database → Rules แล้วกด Publish` : tr`ตารางคะแนนยังไม่เปิด`));
+      }
+    }
+    show(now);
+    return box;
   }
 
   // ---------- โจทย์ ----------

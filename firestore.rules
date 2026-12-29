@@ -131,6 +131,24 @@ service cloud.firestore {
       allow create, update: if member() && data().keys().hasOnly(['all', 'ok']) && counted();
     }
 
+    // คะแนน Daily Quiz เดือนละหนึ่งใบต่อคน (ปี-เดือน_บัญชี) d = { วันที่: ถูกกี่ข้อ } เพิ่มได้แค่วันนี้หรือเมื่อวานตามเวลาไทยของเซิร์ฟเวอร์ วันที่ส่งแล้วแก้ไม่ได้
+    match /quiz/{id} {
+      function month(t) { return string(t.year()) + (t.month() < 10 ? '-0' : '-') + string(t.month()); }
+      function adds(t, old) {
+        let day = string(t.day());
+        return data().month == month(t) && id == month(t) + '_' + mypid() && !(day in old)
+          && data().d.diff(old).affectedKeys() == [day].toSet() && data().d[day] is int && data().d[day] >= 0 && data().d[day] <= 10;
+      }
+      function valid(old) {
+        let now = request.time + duration.value(7, 'h');
+        return data().keys().hasOnly(['pid', 'month', 'name', 'd']) && data().pid == mypid() && data().name == before('players', mypid()).name
+          && (adds(now, old) || adds(now - duration.value(1, 'd'), old));
+      }
+      allow read: if member();
+      allow create: if member() && valid({});
+      allow update: if member() && valid(resource.data.d);
+    }
+
     // แต่ละคนเข้าเว็บล่าสุดเมื่อไร เก็บแค่เวลาล่าสุด (เวลาของเซิร์ฟเวอร์) เขียนได้แค่ของตัวเอง อ่านได้แค่ผู้ดูแล
     match /seen/{pid} {
       allow read: if admin();

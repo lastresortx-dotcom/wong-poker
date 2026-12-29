@@ -290,6 +290,16 @@ export const lastSeen = () => query({ from: [{ collectionId: 'seen' }], limit: 2
 export const usageSince = from => query({ from: [{ collectionId: 'usage' }], where: { fieldFilter: { field: { fieldPath: '__name__' }, op: 'GREATER_THAN_OR_EQUAL', value: { referenceValue: `${ROOT}/usage/${dayOf(from)}` } } }, limit: 40 });
 export const gameTimes = from => query({ from: [{ collectionId: 'games' }], select: { fields: [{ fieldPath: 'at' }] }, where: { fieldFilter: { field: { fieldPath: 'at' }, op: 'GREATER_THAN_OR_EQUAL', value: pack(from) } }, limit: 1000 });
 
+// ---------- ตารางคะแนน Daily Quiz ----------
+
+// ใบคะแนนของทุกคนในเดือน ('2026-12') [{ pid, name, d: { วันที่: ถูกกี่ข้อ } }]
+export const quizMonth = month => query({ from: [{ collectionId: 'quiz' }], where: { fieldFilter: { field: { fieldPath: 'month' }, op: 'EQUAL', value: pack(month) } }, limit: 200 });
+// ส่งผลของวัน ('2026-12-29') วันละครั้ง กฎของฐานข้อมูลไม่ยอมให้แก้วันที่ส่งแล้ว
+export const sendQuiz = async (day, n) => {
+  const month = day.slice(0, 7), d = String(+day.slice(8));
+  await commit([put(`quiz/${month}_${me.pid}`, { pid: me.pid, month, name: me.name, d: { [d]: n } }, { only: ['pid', 'month', 'name', `d.\`${d}\``] })], await token());
+};
+
 // ---------- ห้องและผลเกม ----------
 
 // ตั๋วยืนยันกับเจ้าห้องว่าเราเป็นเจ้าของบัญชีจริง ใช้ได้เฉพาะห้องนั้น

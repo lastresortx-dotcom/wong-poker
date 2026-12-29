@@ -43,3 +43,24 @@ export function dailyAdd(s, answer, ok) {
   return next.a.length === PLAN.length && s.last !== s.day ? { ...next, last: s.day, run: s.last === dayBefore(s.day) ? s.run + 1 : 1 } : next;
 }
 export const grid = ok => ok.map(x => x ? '🟩' : '🟥').join('');
+
+// ---------- ตารางคะแนนรายเดือน ----------
+
+// คะแนน = เฉลี่ยของทุกวันที่ทำ พอทำเกิน days วันคิดแค่ days วันที่ดีที่สุด คะแนนมีผลเมื่อทำครบ days วัน โชว์ top คนแรก ฐานข้อมูลเก็บคะแนนดิบรายวัน เปลี่ยนสูตรตรงนี้ได้โดยไม่ต้องแก้กฎ
+export const BOARD = { days: 10, top: 5 };
+export const monthOf = day => day.slice(0, 7);
+export const monthBefore = month => monthOf(dayBefore(month + '-01'));
+export const average = scores => { const best = [...scores].sort((a, b) => b - a).slice(0, BOARD.days); return best.length ? best.reduce((t, x) => t + x, 0) / best.length : 0; };
+
+// rows = [{ pid, name, d: { วันที่: ถูกกี่ข้อ } }] → คนที่ทำครบแล้ว (full) ขึ้นก่อน แล้วเรียงจากเฉลี่ยมากสุด เท่ากันดูว่าใครทำหลายวันกว่า ถ้ายังเท่ากันอีกได้อันดับเดียวกัน
+export function monthBoard(rows) {
+  const list = rows.map(r => ({ pid: r.pid, name: r.name, avg: average(Object.values(r.d || {})), n: Object.keys(r.d || {}).length })).filter(x => x.n).map(x => ({ ...x, full: x.n >= BOARD.days }))
+    .sort((a, b) => b.full - a.full || b.avg - a.avg || b.n - a.n || a.name.localeCompare(b.name));
+  list.forEach((x, i) => { const up = list[i - 1]; x.rank = up && up.full === x.full && up.avg === x.avg && up.n === x.n ? up.rank : i + 1; });
+  return list;
+}
+// ผลในเครื่องที่ส่งขึ้นตารางได้: ทำครบแล้ว และเป็นของวันนี้หรือเมื่อวาน (เผื่อเน็ตหลุดหรือทำข้ามเที่ยงคืน)
+export function dailyResult(old, today) {
+  const s = [today, dayBefore(today)].includes(old?.day) ? dailyState(old, old.day) : null;
+  return s?.a.length === PLAN.length ? { day: s.day, n: s.ok.reduce((t, x) => t + x, 0) } : null;
+}
