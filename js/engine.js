@@ -261,6 +261,7 @@ export function cleanRules(c = {}, cash = true) {
     straddle: cash && !!c.straddle,
     hud: !!c.hud, // แตะรูปแล้วเห็น VPIP กับ PFR ของเกมนี้
     runTwice: cash && !!c.runTwice,
+    rabbit: c.rabbit !== false, // จบมือก่อนเปิดครบ 5 ใบ กดดูใบที่จะออกต่อได้ (ห้องเก่าไม่มีค่านี้ = เปิด)
     rakePct: cash ? cleanPct(c.rakePct) : 0, rakeCap: clamp(c.rakeCap, 0, 1000, 3), // หัก % จาก pot เข้าระบบ ไม่เกินกี่ BB ต่อมือ (0 = ไม่จำกัด)
     shuffleEvery: clamp(c.shuffleEvery, 0, 240, 0), shuffleBy: !cash && c.shuffleBy === 'level' ? 'level' : 'min', // สลับที่นั่งทุกกี่นาที/level
   };
@@ -304,7 +305,7 @@ export function halves(chips) {
 const freshSide = s => ({
   handNo: 0, street: null, board: [], board2: null, deck: [], btn: null, sbSeat: null, bbSeat: null, sb: 0, bb: 0, curBet: 0, minRaise: 0,
   turn: null, turnNo: 100000, deadline: null, turnMs: 0, backNo: null, nextAt: null, result: null, vote: null, runs: 0, bankOn: false, acts: [],
-  ante: 0, each: 0, handLevel: s.handLevel, runAt: null, bomb: false, log: [], shuffleAt: null, shuffleLv: s.level, shuffled: 0,
+  ante: 0, each: 0, handLevel: s.handLevel, runAt: null, rabbit: null, bomb: false, log: [], shuffleAt: null, shuffleLv: s.level, shuffled: 0,
 });
 const OWN = new Set(Object.keys(freshSide({})));
 
@@ -321,7 +322,7 @@ export class Table {
     // เติมช่องที่ห้องซึ่งเซฟไว้ก่อนอัปเดตยังไม่มี
     this.s = { bomb: false, bombNext: false, board2: null, vote: null, runs: 0, bankOn: false, newRules: null, acts: [], history: [],
       ante: 0, each: 0, handLevel: state.level, breakDue: null, breakEnds: null, addonOpen: false, addonOnly: false, waitEnds: null, outNo: 100, queue: [], deal: null, dealAsk: null, dealHand: null, dealt: null, env: null, season: { no: 0, rows: {} },
-      runAt: null, rec: null, reel: null, recap: null, chat: [], shuffleAt: null, shuffleLv: 0, shuffled: 0, rake: 0, accounts: {}, statsOn: null, desk: false, startAt: null, startLate: false, startMin: null, startGo: null, side: null, calm: null, round: null, tally: {}, ...state }; // tally = { id: [มือ, VPIP, PFR] ของเกมนี้ }, rec = สถิติของเกมนี้, reel = จดไว้ทำไฮไลต์, recap = ไฮไลต์ของทัวร์ล่าสุด, calm = เพิ่งจัดโต๊ะใหม่ แจกได้เมื่อไร, round = มือที่แจกพร้อมกันสองโต๊ะตอนใกล้ได้เงิน, accounts = token -> บัญชี
+      runAt: null, rabbit: null, rec: null, reel: null, recap: null, chat: [], shuffleAt: null, shuffleLv: 0, shuffled: 0, rake: 0, accounts: {}, statsOn: null, desk: false, startAt: null, startLate: false, startMin: null, startGo: null, side: null, calm: null, round: null, tally: {}, ...state }; // tally = { id: [มือ, VPIP, PFR] ของเกมนี้ }, rec = สถิติของเกมนี้, reel = จดไว้ทำไฮไลต์, recap = ไฮไลต์ของทัวร์ล่าสุด, calm = เพิ่งจัดโต๊ะใหม่ แจกได้เมื่อไร, round = มือที่แจกพร้อมกันสองโต๊ะตอนใกล้ได้เงิน, accounts = token -> บัญชี
     this.s.cfg = cleanConfig({ payTable: OLD_PAY, ...this.s.cfg });
     for (const p of this.s.players) {
       p.tb ??= 0; p.bank ??= this.s.cfg.bankSec * 1000; p.straddle ??= false;
@@ -1054,7 +1055,7 @@ export class Table {
     for (const p of this.here()) Object.assign(p, this.blankHand());
     Object.assign(this.s, {
       street: null, board: [], board2: null, vote: null, runs: 0, bomb: false, acts: [], bankOn: false,
-      turn: null, deadline: null, nextAt: null, curBet: 0, ante: 0, each: 0, result: null, runAt: null,
+      turn: null, deadline: null, nextAt: null, curBet: 0, ante: 0, each: 0, result: null, runAt: null, rabbit: null,
     });
   }
 
@@ -1245,7 +1246,7 @@ export class Table {
     for (let i = board.length ? 1 : 3; i > 0; i--) board.push(deck.pop());
   }
 
-  // ไพ่กลางครบ 5 ใบ มือที่จบก่อนได้ใบที่จะเปิดต่อจากสำรับเดิม ใช้นับดวงไพ่บนเครื่องเจ้าห้องเท่านั้น ห้ามส่งให้ผู้เล่น
+  // ไพ่กลางครบ 5 ใบ มือที่จบก่อนได้ใบที่จะเปิดต่อจากสำรับเดิม ใช้นับดวงไพ่บนเครื่องเจ้าห้อง ส่งให้ผู้เล่นได้ทาง rabbitFor เท่านั้น
   runout() {
     const board = [...this.s.board], deck = [...this.s.deck];
     while (board.length < 5 && deck.length) this.deal(board, deck);
@@ -1406,6 +1407,33 @@ export class Table {
     return true;
   }
 
+  // ---------- rabbit: ดูไพ่กลางที่จะออก ถ้ามือนี้เล่นต่อ ----------
+
+  // ใครใช้ rabbit ได้ ตัดสินที่นี่ที่เดียว ถ้าวันหน้าจะให้เฉพาะบางคน แก้ตรงนี้
+  mayRabbit(p) { return !!p && this.s.cfg.rabbit; }
+
+  // มือนี้มีไพ่เหลือให้ดูไหม: จบเพราะคนหมอบหมด และไพ่กลางยังไม่ครบ
+  get hasRabbit() { const { s } = this; return s.street === 'end' && !!s.result && !s.result.showdown && s.board.length < 5; }
+
+  // all = เปิดให้ทั้งโต๊ะ ไม่งั้นเห็นคนเดียว ดูอย่างเดียว ไม่แตะเงิน ผล และสถิติ
+  openRabbit(id, all, now) {
+    const p = this.byId(id), t = this.at(p), { s } = t;
+    if (!t.hasRabbit || p?.seat == null || !this.mayRabbit(p)) return false;
+    const r = s.rabbit || { by: null, ids: [], cap: now + 7000 }; // ผลัดกันกดก็ถ่วงมือถัดไปได้ไม่เกินนี้
+    if (r.by != null || (!all && r.ids.includes(id))) return false;
+    s.rabbit = r;
+    if (all) r.by = id; else r.ids.push(id);
+    if (s.nextAt != null) s.nextAt = Math.max(s.nextAt, Math.min(r.cap, now + 3500));
+    return true;
+  }
+
+  // ส่งไพ่ให้เฉพาะคนที่เปิดแล้ว คนอื่นรู้แค่ว่ากดได้
+  rabbitFor(p) {
+    if (!this.hasRabbit) return null;
+    const r = this.s.rabbit, by = r?.by ?? null, mine = !!p && !!r?.ids.includes(p.id), can = by == null && p?.seat != null && p.tb === this.no && this.mayRabbit(p);
+    return by != null || mine || can ? { can, by, cards: by != null || mine ? this.runout().slice(this.s.board.length) : null } : null;
+  }
+
   // ---------- สิ่งที่ผู้เล่นแต่ละคนมีสิทธิ์เห็น ----------
 
   // มือย้อนหลัง ใหม่สุดอยู่ก่อน ไพ่คนอื่นเห็นเฉพาะที่เปิดแล้ว
@@ -1444,7 +1472,7 @@ export class Table {
       calm: left(s.calm), soon: s.phase === 'playing' && this.crowded, loose: sum(this.tables, x => x.s.ante),
       stats: s.statsOn == null ? null : { on: s.statsOn, n: s.players.filter(p => p.seat != null && s.accounts[p.token]).length, mine: !!s.accounts[token], ...(s.phase === 'finished' && s.rec && { id: s.rec.id }) },
       pot: sum(this.here(), p => p.total) + s.ante, pots: this.pots(p => p.total - p.bet).map(p => p.amount),
-      bomb: s.bomb, board2: s.board2, vote: s.vote && { yes: s.vote, left: left(s.nextAt) }, bankOn: s.bankOn, newRules: s.newRules,
+      bomb: s.bomb, board2: s.board2, rabbit: this.rabbitFor(me), vote: s.vote && { yes: s.vote, left: left(s.nextAt) }, bankOn: s.bankOn, newRules: s.newRules,
       bombNext: s.bombNext, bombIn: !this.cash ? null : s.bombNext ? 1 : s.cfg.bombEvery ? s.cfg.bombEvery - s.handNo % s.cfg.bombEvery : null,
       rake: s.rake, result: s.result, recap: !!s.recap, shuffled: s.handNo > 0 && s.shuffled === s.handNo, log: this.recent(), opts: me && s.turn === me.id ? this.options(me) : null,
       players: s.players.map(p => p.seat == null || p.tb !== this.no ? { // ไม่ได้นั่งโต๊ะนี้: ส่งเท่าที่ใช้ในหน้าสรุป

@@ -209,6 +209,13 @@ export const EN = {
   // ---------- สรุปกติกา ----------
   'ชนะด้วย 7-2 ต่างดอก ได้จากทุกคนในมือ คนละ {0} BB': 'Win with 7-2 offsuit: {0} BB from everyone in the hand',
   'Bomb pot ทุก {0} มือ ลงคนละ {1} BB': 'Bomb pot every {0} hands, {1} BB each',
+  'ทุกคนหมอบก่อนเปิดไพ่ครบ กดดูใบที่จะออกต่อได้ เลือกดูคนเดียวหรือเปิดให้ทั้งโต๊ะ': 'When everyone folds early, see the cards that would have come, privately or for the whole table',
+  'Rabbit: จบมือก่อนเปิดไพ่ครบ กดดูใบที่จะออกต่อได้': 'Rabbit: when a hand ends early, see the cards that would have come',
+  '🐰 คุณเห็นคนเดียว': '🐰 Only you see this',
+  '🐰 {0} เปิดไพ่ที่เหลือ': '🐰 {0} shows the rabbit',
+  '🐰 ไพ่ที่เหลือ': '🐰 Rabbit',
+  'ดูคนเดียว': 'Just me',
+  'ให้ทุกคนดู': 'Show everyone',
   'Run it twice: all-in แล้วเปิดสองรอบได้ ถ้าทุกคนในกองตกลง': 'Run it twice after an all-in, if everyone in the pot agrees',
   ' ไม่เกิน {0} BB ต่อมือ': ', capped at {0} BB per hand',
   'Rake {0}% ของ pot{1} (จบก่อน flop ไม่หัก)': 'Rake {0}% of the pot{1} (no flop, no rake)',
