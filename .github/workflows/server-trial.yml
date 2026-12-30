@@ -34,6 +34,9 @@ jobs:
           echo "TRIAL_KEY=$TRIAL_KEY" > "$RUNNER_TEMP/secrets"
           npx wrangler deploy --secrets-file "$RUNNER_TEMP/secrets" | tee "$RUNNER_TEMP/out"
           url=$(grep -oE 'https://[a-z0-9.-]+\.workers\.dev' "$RUNNER_TEMP/out" | head -1)
+          # จดข้อผิดพลาดบน Cloudflare ไว้ ถ้าบอทเล่นไม่ผ่านจะได้เห็นสาเหตุ
+          npx wrangler tail final-table-trial --format json --status error > "$RUNNER_TEMP/tail" 2>&1 &
+          trap 'code=$?; sleep 5; grep -E "\"(message|name|outcome|stack)\":" "$RUNNER_TEMP/tail" | sort | uniq -c | head -40 || true; exit $code' EXIT
           sleep 20
           node bots.mjs "$url" --sec=60 --drop
           node bots.mjs "$url" --sec=60 --mode=tour --bots=18
