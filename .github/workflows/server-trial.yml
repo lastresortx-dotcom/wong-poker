@@ -40,12 +40,4 @@ jobs:
           # เวอร์ชันใหม่ใช้เวลากระจาย รอจนเปิดห้องได้ 3 ครั้งติดกัน
           ready() { ok=0; for i in $(seq 40); do if node open.mjs "$url" "$TRIAL_KEY" 1; then ok=$((ok+1)); [ $ok = 3 ] && return 0; else ok=0; fi; sleep 5; done; return 1; }
           ready
-          node bots.mjs "$url" --sec=60 --drop
-          node bots.mjs "$url" --sec=60 --mode=tour --bots=18
-          node open.mjs "$url" "$TRIAL_KEY" 30
-          # ห้องว่างแล้วหยุดและกลับมามือเดิม ใช้เวลารอสั้นๆ แล้วเอาค่าปกติกลับขึ้นไป
-          npx wrangler deploy --secrets-file "$RUNNER_TEMP/secrets" --var EMPTY_MS:2000 > /dev/null
-          sleep 60
-          node idle.mjs "$url" "$TRIAL_KEY" || idle=1
-          npx wrangler deploy --secrets-file "$RUNNER_TEMP/secrets" > /dev/null
-          exit ${idle:-0}
+          node probe.mjs "$url" "$TRIAL_KEY"

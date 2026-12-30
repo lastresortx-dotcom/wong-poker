@@ -43,7 +43,21 @@ export class PokerRoom extends DurableObject {
   async forget() { this.sleep(); await this.ctx.storage.deleteAlarm(); await this.ctx.storage.deleteAll(); }
   async alarm() { if (!this.room) await this.forget(); }
 
-  fetch() {
+  // วัดชั่วคราว: ห้องหนึ่งห้องยิงออกไปข้างนอกได้กี่ครั้ง
+  probe() {
+    const [client, ws] = Object.values(new WebSocketPair());
+    ws.accept();
+    const burst = async n => { let ok = 0; try { for (; ok < n; ok++) await (await fetch('https://firestore.googleapis.com/$discovery/rest?version=none')).arrayBuffer(); } catch (e) { return { ok, err: String(e) }; } return { ok }; };
+    ws.addEventListener('message', async e => {
+      const { how, n } = JSON.parse(e.data);
+      if (how === 'msg') return ws.send(JSON.stringify({ how, ...await burst(n) }));
+      let left = n, ok = 0; const t = setInterval(async () => { if (left-- <= 0) return; const r = await burst(1); ok += r.ok; if (r.err || !left) { clearInterval(t); ws.send(JSON.stringify({ how, ok, err: r.err })); } }, 100);
+    });
+    return new Response(null, { status: 101, webSocket: client });
+  }
+
+  fetch(req) {
+    if (new URL(req.url).pathname.endsWith('/probe')) return this.probe();
     const [client, ws] = Object.values(new WebSocketPair()), room = this.wake();
     ws.accept();
     if (room) room.accept(new Line(ws));
@@ -61,6 +75,7 @@ const same = async (a, b) => {
 export default {
   async fetch(req, env) {
     const { pathname } = new URL(req.url), code = pathname.match(/^\/room\/([A-Z2-9]{6})$/)?.[1];
+    if (pathname === `/${env.TRIAL_KEY}/probe`) return roomOf(env, 'PROBE2').fetch(req);
     if (code) return req.headers.get('Upgrade') === 'websocket' ? roomOf(env, code).fetch(req) : new Response('ต้องต่อด้วย WebSocket', { status: 426 });
     if (pathname === '/room' && req.method === 'POST') {
       // ตัวทดลองยังไม่มีบัญชี ใช้กุญแจกันคนนอกมาเปิดห้อง ไม่ได้ตั้งกุญแจ = เปิดห้องไม่ได้
