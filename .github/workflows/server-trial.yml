@@ -40,3 +40,10 @@ jobs:
           sleep 20
           node bots.mjs "$url" --sec=60 --drop
           node bots.mjs "$url" --sec=60 --mode=tour --bots=18
+          node open.mjs "$url" "$TRIAL_KEY" 30
+          # ห้องว่างแล้วหยุดและกลับมามือเดิม ใช้เวลารอสั้นๆ แล้วเอาค่าปกติกลับขึ้นไป
+          npx wrangler deploy --secrets-file "$RUNNER_TEMP/secrets" --var EMPTY_MS:2000 > /dev/null
+          sleep 20
+          node idle.mjs "$url" "$TRIAL_KEY" || idle=1
+          npx wrangler deploy --secrets-file "$RUNNER_TEMP/secrets" > /dev/null
+          exit ${idle:-0}
