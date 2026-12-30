@@ -27,6 +27,7 @@ jobs:
       - name: เอาขึ้นและให้บอทเล่น
         run: |
           if [ -z "$CLOUDFLARE_API_TOKEN" ]; then echo "::notice::ยังไม่มี CLOUDFLARE_API_TOKEN ข้ามไปก่อน"; exit 0; fi
+          set -o pipefail
           npm ci
           export TRIAL_KEY=$(openssl rand -hex 24)
           echo "::add-mask::$TRIAL_KEY"
