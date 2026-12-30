@@ -1,0 +1,24 @@
+# เซิร์ฟเวอร์แจกไพ่ ดูวิธีใช้ใน README.md
+# ตัวทดลอง: เปิดห้องด้วย TRIAL_KEY ไม่มีบัญชี ไม่แตะ Firebase
+name = "final-table-trial"
+main = "index.js"
+compatibility_date = "2026-06-01"
+
+[[durable_objects.bindings]]
+name = "ROOM"
+class_name = "PokerRoom"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["PokerRoom"]
+
+# ตัวจริงที่เว็บใช้: npx wrangler deploy --env live
+[env.live]
+name = "final-table"
+
+[env.live.vars]
+FIREBASE = "on"
+
+[[env.live.durable_objects.bindings]]
+name = "ROOM"
+class_name = "PokerRoom"

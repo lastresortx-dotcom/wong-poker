@@ -1,0 +1,51 @@
+name: เซิร์ฟเวอร์ทดลอง
+# เอาเซิร์ฟเวอร์แจกไพ่ตัวทดลองขึ้น Cloudflare แล้วให้บอทเข้าไปเล่น ไม่เกี่ยวกับเว็บจริง
+# ยังไม่ได้ใส่ CLOUDFLARE_API_TOKEN กับ CLOUDFLARE_ACCOUNT_ID ใน Settings → Secrets จะข้ามไปเฉยๆ
+on:
+  push:
+    branches: [claude/project-thread-nsd902]
+    paths: ['server/**', 'js/**', '.github/workflows/server-trial.yml']
+permissions:
+  contents: read
+concurrency: server-trial
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      WRANGLER_SEND_METRICS: 'false'
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: เอาขึ้นและให้บอทเล่น
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then echo "::notice::ยังไม่มี CLOUDFLARE_API_TOKEN ข้ามไปก่อน"; exit 0; fi
+          set -o pipefail
+          npm ci
+          export TRIAL_KEY=$(openssl rand -hex 24)
+          echo "::add-mask::$TRIAL_KEY"
+          echo "TRIAL_KEY=$TRIAL_KEY" > "$RUNNER_TEMP/secrets"
+          npx wrangler deploy --secrets-file "$RUNNER_TEMP/secrets" | tee "$RUNNER_TEMP/out"
+          url=$(grep -oE 'https://[a-z0-9.-]+\.workers\.dev' "$RUNNER_TEMP/out" | head -1)
+          # จดข้อผิดพลาดบน Cloudflare ไว้ ถ้าบอทเล่นไม่ผ่านจะได้เห็นสาเหตุ
+          npx wrangler tail final-table-trial --format json --status error > "$RUNNER_TEMP/tail" 2>&1 &
+          trap 'code=$?; sleep 5; grep -E "\"(message|name|outcome|stack)\":" "$RUNNER_TEMP/tail" | sort | uniq -c | head -40 || true; exit $code' EXIT
+          # เวอร์ชันใหม่ใช้เวลากระจาย รอจนเปิดห้องได้ 3 ครั้งติดกัน
+          ready() { ok=0; for i in $(seq 40); do if node open.mjs "$url" "$TRIAL_KEY" 1; then ok=$((ok+1)); [ $ok = 3 ] && return 0; else ok=0; fi; sleep 5; done; return 1; }
+          ready
+          node bots.mjs "$url" --sec=60 --drop
+          node bots.mjs "$url" --sec=60 --mode=tour --bots=18
+          node open.mjs "$url" "$TRIAL_KEY" 30
+          # ห้องว่างแล้วหยุดและกลับมามือเดิม ใช้เวลารอสั้นๆ แล้วเอาค่าปกติกลับขึ้นไป
+          npx wrangler deploy --secrets-file "$RUNNER_TEMP/secrets" --var EMPTY_MS:2000 > /dev/null
+          sleep 60
+          node idle.mjs "$url" "$TRIAL_KEY" || idle=1
+          npx wrangler deploy --secrets-file "$RUNNER_TEMP/secrets" > /dev/null
+          exit ${idle:-0}

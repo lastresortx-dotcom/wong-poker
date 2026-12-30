@@ -1,6 +1,7 @@
 /* global Peer */
 import { bestHand, positions, MAX_SEATS, maxSeats, SPEEDS, MAX_LEVELS, levelsFor, antesFor, sbAt, anteAt, cleanConfig, cleanPay, pctOk, payoutFor, PAY_TABLE, PAY_ROWS, MAX_ENTRIES, estimate, estimateLeft, dealShares, envelopes, KO_MAX, CHAMP_FROM } from './engine.js';
-import { Host, Client, EMOJI, CHEERS, okFace, newCode, parseCode, savedRoom } from './net.js';
+import { Host, Client, EMOJI, CHEERS, okFace, newCode, onServer, parseCode, savedRoom } from './net.js';
+import { ServerClient, hasServer, myRooms, openRoom } from './server.js';
 import { topOf, remember } from './top.js';
 import * as cloud from './cloud.js';
 import { ticketCard } from './passui.js';
@@ -179,6 +180,7 @@ function drawAccount() {
   $('joinForm').hidden = locked;
   $('createForm').hidden = locked || !!code; // มาจากลิงก์เชิญ ให้เห็นแค่ปุ่มเข้าห้อง
   $('resume').hidden = locked || !mine;
+  drawServer();
   if (mine) $('resume').textContent = tr`กลับไปเปิดห้อง ${s.code} ต่อ`;
   if (cloud.enabled) $('account').replaceChildren(cloud.me
     ? h('div', { class: 'stackv' }, h('div', { class: 'whoami' }, h('b', {}, cloud.me.name), h('button', { class: 'btn', onclick: ui.account }, tr`บัญชีของฉัน`)), tellUsage(), askBox, meet.card(),
@@ -196,8 +198,22 @@ function forgetful() {
   return null;
 }
 
+// ห้องบนเซิร์ฟเวอร์: ตอนนี้เปิดได้เฉพาะผู้ดูแล เพื่อนเข้าได้ทุกคน
+let serverRooms = [];
+function drawServer() {
+  const { server, desk } = createHost, can = hasServer && !!cloud.me?.admin;
+  server.el.hidden = !can;
+  if (!can) server.box.checked = false;
+  desk.el.hidden = server.on;
+  $('hostHint').textContent = server.on ? tr`ชิปสมมุติ ไม่มีเงินจริง เปิดห้องแล้วปิดเครื่องนี้ได้ เกมเดินต่อ` : tr`ชิปสมมุติ ไม่มีเงินจริง คนเปิดห้องควรใช้คอมพิวเตอร์ และเปิดหน้านี้ค้างไว้ตลอดเกม`;
+  $('mine').hidden = !cloud.me || !serverRooms.length;
+  $('mine').replaceChildren(...serverRooms.map(code => h('button', { type: 'button', class: 'btn primary wide', onclick: () => enter(code, cloud.me.name, null, false, false) }, tr`กลับเข้าห้อง ${code} ที่เปิดไว้บนเซิร์ฟเวอร์`)));
+}
+const checkServer = () => myRooms().then(list => { serverRooms = list; if (!net) drawServer(); }).catch(() => {}); // ต่อไม่ได้ก็ใช้หน้านี้ได้ตามปกติ
+
 function showHome(message) {
   gate.close();
+  if (net?.server) { serverRooms = []; checkServer(); }
   net = view = null;
   if (lang !== builtIn) { // เปลี่ยนภาษาไว้ในห้อง ฟอร์มหน้านี้สร้างเป็นภาษาเดิม โหลดใหม่ทั้งหน้า
     try { sessionStorage.setItem(NOTE_KEY, message || ''); } catch { /* โหมดส่วนตัว */ }
@@ -394,9 +410,11 @@ function rulesForm(cfg, cash, { locked = false, closed = false } = {}) { // lock
 }
 // ตัวเลือกของเครื่องที่เปิดห้อง
 const createStart = startForm(0, 0, () => maxSeats({ mode: isTour() && 'tournament', split: createRules.read().split })), createHost = {
+  server: ruleRow(tr`ให้เซิร์ฟเวอร์แจกไพ่ (ทดลอง)`, tr`ปิดเครื่องนี้ได้ เกมเดินต่อ และไม่มีเครื่องของใครเห็นไพ่คนอื่น เพื่อนเข้าด้วยลิงก์เหมือนเดิม ตอนนี้เปิดได้เฉพาะผู้ดูแล`, false),
   desk: ruleRow(tr`ให้เครื่องนี้คุมโต๊ะอย่างเดียว`, tr`ไม่กินที่นั่ง คุณเข้าเล่นและสั่งเกมจากมือถือด้วยบัญชีเดิม ต้องเปิดเครื่องนี้ค้างไว้และตั้งไม่ให้ sleep`, false),
 };
-$('hostBox').append(h('div', { class: 'rules' }, cloud.enabled && createHost.desk.el, createStart.els));
+$('hostBox').append(h('div', { class: 'rules' }, cloud.enabled && [createHost.server.el, createHost.desk.el], createStart.els));
+createHost.server.box.addEventListener('change', () => drawServer());
 const createRules = rulesForm({ split: true, bankSec: 30, anteFrom: 3, breakEvery: 6, lateUntil: 4, buyIn: 100, payTable: savedPay() }, true);
 
 // ตาราง blind ที่แก้ได้ แถวที่ fixed ลงไปแก้ไม่ได้แล้ว anteOf() = กติกา ante ตอนนี้ ถ้าทุกคนจ่ายจะแก้ยอดแต่ละ level ได้
@@ -581,15 +599,27 @@ $('createForm').addEventListener('submit', e => {
   const name = getName();
   if (!name) return;
   if (!createStart.check()) return;
-  const old = savedRoom();
+  const old = !createHost.server.on && savedRoom(); // ห้องบนเซิร์ฟเวอร์ไม่ทับห้องที่เก็บในเครื่องนี้
   if (old && !confirm(tr`ห้อง ${old.code} ที่เปิดค้างไว้จะหายไป เปิดห้องใหม่เลยไหม`)) return;
   const v = id => +$(id).value;
   const { at, min } = createStart.read(), cfg = { mode: e.target.elements.mode.value, stack: v('stack'), sb: v('sb'), turnSec: v('turnSec'), ...createTour.read(), ...createRules.read() };
   if (isTour()) keepPay(cfg);
+  if (createHost.server.on) return openOnServer(name, { cfg, startAt: at, startMin: min }, e.target.querySelector('button:not([type=button])'));
   const code = newCode();
   if (meetFor?.kind === 'online') linkMeet({ room: code });
   enter(code, name, { desk: createHost.desk.on, startAt: at, startMin: min, cfg });
 });
+async function openOnServer(name, info, btn) {
+  btn.disabled = true;
+  try {
+    const code = await openRoom(info);
+    if (meetFor?.kind === 'online') linkMeet({ room: code });
+    enter(code, name, null, false, false);
+  } catch (e) {
+    if (!e.status && !e.code) console.warn(e);
+    openDialog(h('p', {}, e.status === 403 ? tr`บัญชีนี้เปิดห้องบนเซิร์ฟเวอร์ไม่ได้ ตอนนี้เปิดได้เฉพาะผู้ดูแล` : tr`ต่อเซิร์ฟเวอร์แจกไพ่ไม่ได้ ลองใหม่อีกครั้ง หรือปิดตัวเลือกให้เซิร์ฟเวอร์แจกไพ่ แล้วเปิดห้องแบบเดิม`));
+  } finally { btn.disabled = false; }
+}
 $('joinForm').addEventListener('submit', e => {
   e.preventDefault();
   const code = parseCode($('code').value);
@@ -607,8 +637,9 @@ function resume() {
   enter(saved.code, cloud.me?.name || mine?.name || nameInput.value.trim() || tr`เจ้าห้อง`, { saved });
 }
 
-function enter(code, name, host, take = false) { // take = ย้ายที่นั่งจากเครื่องที่เปิดห้องมาเครื่องนี้
-  if (typeof Peer === 'undefined') { showHome(); return openDialog(h('p', {}, tr`โหลดระบบเชื่อมต่อไม่สำเร็จ เช็กอินเทอร์เน็ตแล้วรีเฟรชหน้านี้`)); }
+function enter(code, name, host, take = false, ask = !take) { // take = ย้ายที่นั่งจากเครื่องที่เปิดห้องมาเครื่องนี้ ask = ให้เลือกก่อนว่าจะเล่นหรือดู
+  const Guest = onServer(code) ? ServerClient : Client;
+  if (typeof Peer === 'undefined' && Guest === Client) { showHome(); return openDialog(h('p', {}, tr`โหลดระบบเชื่อมต่อไม่สำเร็จ เช็กอินเทอร์เน็ตแล้วรีเฟรชหน้านี้`)); }
   history.replaceState(null, '', location.pathname + location.search + '#' + code);
   $('home').hidden = true; $('room').hidden = false;
   closeScene(); hideClosing(); closingSaid = ''; onChat([]); faces.clear();
@@ -620,7 +651,7 @@ function enter(code, name, host, take = false) { // take = ย้ายที่
   $('info').textContent = tr`ห้อง ${code}`;
   const opts = { code, token, name, onView, onStatus, onSay, onHistory, onSeason, onRecap, onChat, onFace, face: myFace(), theme: prefs.theme };
   onStatus('connecting');
-  net = host ? new Host({ ...opts, ...host }) : new Client({ ...opts, take, ask: !take, onGate: g => { $('room').hidden = true; gate.show(g, code); } });
+  net = host ? new Host({ ...opts, ...host }) : new Guest({ ...opts, take, ask, onGate: g => { $('room').hidden = true; gate.show(g, code); } });
   keepAwake();
 }
 
@@ -644,6 +675,7 @@ const NOTICE = {
   weakhost: 'เน็ตเครื่องนี้ปกติ แต่เจ้าห้องยังไม่ตอบ กำลังรอ…',
   allquiet: 'เพื่อนเงียบพร้อมกันทุกคน เน็ตของเครื่องเจ้าห้องนี้อาจสะดุด',
   notfound: 'ยังไม่เจอห้องนี้ เจ้าห้องอาจปิดหน้าเว็บอยู่ กำลังลองใหม่เรื่อยๆ',
+  silent: 'เน็ตเครื่องนี้ปกติ แต่เซิร์ฟเวอร์ยังไม่ตอบ กำลังรอ…',
   dup: 'ห้องนี้ถูกเปิดอยู่ในแท็บอื่น ปิดแท็บนั้นแล้วรีเฟรชหน้านี้',
 };
 const BYE = {
@@ -651,6 +683,7 @@ const BYE = {
   verify: 'ตรวจบัญชีไม่สำเร็จ ลองเข้าห้องอีกครั้ง ถ้ายังไม่ได้ให้ออกจากระบบแล้วเข้าใหม่',
   watchfull: 'ผู้ชมเต็มแล้ว ลองใหม่อีกครั้งภายหลัง หรือกดเข้าห้องเพื่อเล่น',
   closed: 'เจ้าห้องปิดห้องแล้ว',
+  gone: 'ไม่มีห้องนี้แล้ว เจ้าห้องอาจปิดไปแล้ว หรือรหัสไม่ถูก',
   kicked: 'เจ้าห้องเชิญคุณออกจากห้อง',
   replaced: 'คุณเปิดห้องนี้ในอีกแท็บหรืออีกเครื่องแล้ว หน้านี้จึงหยุดทำงาน',
   same: 'แท็บนี้ใช้ตัวตนเดียวกับเจ้าห้อง ถ้าอยากเล่นอีกคนในเครื่องเดียวกัน ให้เติม ?p=2 ก่อนเครื่องหมาย # ในลิงก์',
@@ -665,6 +698,7 @@ function askTake(code) {
 function onStatus(s) {
   if (s === 'sameuser') return askTake(net.code);
   if (s === 'ended') return exit(tr`คุณสั่งปิดห้องจากอีกเครื่องแล้ว`);
+  if (s === 'weakhost' && net?.server) s = 'silent';
   if (BYE[s]) { history.replaceState(null, '', location.pathname + location.search); return showHome(tr(BYE[s])); }
   $('notice').hidden = !NOTICE[s];
   $('notice').textContent = tr(NOTICE[s] || '');
@@ -1418,6 +1452,7 @@ function drawBar() {
     const n = v.players.filter(p => p.conn).length, auto = v.startAt || v.startMin, going = v.goLeft != null;
     if (auto) out.push(h('p', { id: 'startNote' }));
     if (isDesk()) out.push(note(tr`เครื่องนี้คุมโต๊ะอย่างเดียว ห้ามปิดหน้านี้ และอย่าให้เครื่อง sleep ถ้าจะเล่น ให้เข้าห้อง ${net.code} จากมือถือด้วยบัญชี ${cloud.me?.name}`));
+    if (isBoss() && net.server) out.push(h('p', { class: 'hint' }, tr`เซิร์ฟเวอร์เป็นคนแจกไพ่ ปิดหน้านี้ได้ เกมเดินต่อ`));
     if (isBoss()) out.push(note(n < 2 ? tr`ส่งลิงก์ชวนเพื่อนก่อน ต้องมีอย่างน้อย 2 คน` : tr`พร้อมแล้ว ${n} คน`),
       h('div', { class: 'acts vote' }, going ? btn(tr`หยุดนับ`, { t: 'startat', at: null, min: null }, '') : h('button', { class: 'btn', onclick: startDialog }, auto ? tr`แก้การเริ่มเอง` : tr`ตั้งให้เริ่มเอง`),
         n < 2 ? h('button', { class: 'btn primary', onclick: invite }, tr`ชวนเพื่อน`) : btn(auto ? tr`เริ่มเลย` : tr`เริ่มเกม`, { t: 'start' })));
@@ -1907,7 +1942,7 @@ $('menuBtn').addEventListener('click', () => {
 function closeRoom() {
   const n = view.players.filter(p => p !== me() && p.conn).length;
   const keep = cls => h('button', { class: 'btn wide ' + cls, onclick: () => dlg.close() }, tr`ไม่ปิด เล่นต่อ`);
-  openDialog(h('h2', {}, tr`ปิดห้องไหม`), h('p', {}, tr`เกมจะจบทันที${n ? tr` และเพื่อน ${n} คนจะหลุดออก` : ''} กลับมาเล่นต่อไม่ได้${net.isHost ? '' : tr` ถ้าจะเปิดห้องใหม่ที่คอม ต้องกลับไปกดที่เครื่องนั้น`}`),
+  openDialog(h('h2', {}, tr`ปิดห้องไหม`), h('p', {}, tr`เกมจะจบทันที${n ? tr` และเพื่อน ${n} คนจะหลุดออก` : ''} กลับมาเล่นต่อไม่ได้${net.isHost || net.server ? '' : tr` ถ้าจะเปิดห้องใหม่ที่คอม ต้องกลับไปกดที่เครื่องนั้น`}`),
     h('button', { class: 'btn wide danger', onclick: () => {
       const yes = h('button', { class: 'btn wide danger', disabled: true, onclick: exitRoom }, tr`ยืนยันปิดห้อง`);
       openDialog(h('h2', {}, tr`แน่ใจนะ ปิดห้องจริงๆ`), keep('primary'), yes);
@@ -1989,4 +2024,4 @@ syncForm();
 const saved = savedRoom();
 if (saved && saved.token === token && linkCode() === saved.code) resume(); // เจ้าห้องรีเฟรช
 else { let note = ''; try { note = sessionStorage.getItem(NOTE_KEY); sessionStorage.removeItem(NOTE_KEY); } catch { /* โหมดส่วนตัว */ } showHome(note); }
-cloud.sync().then(() => { syncFace(); if (!net) drawAccount(); }).catch(() => { if (!net) drawAccount(); }).finally(() => { checkAsks(); cloud.markSeen(); });
+cloud.sync().then(() => { syncFace(); if (!net) drawAccount(); }).catch(() => { if (!net) drawAccount(); }).finally(() => { checkAsks(); checkServer(); cloud.markSeen(); });
