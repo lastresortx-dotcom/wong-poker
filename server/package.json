@@ -1,0 +1,12 @@
+{
+  "name": "final-table-server",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "bots": "node bots.mjs http://localhost:8787"
+  },
+  "devDependencies": {
+    "wrangler": "^4.177.0"
+  }
+}
