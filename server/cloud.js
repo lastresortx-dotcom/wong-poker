@@ -16,7 +16,6 @@ export async function whoIs(pass) {
   const p = await find('players/' + pid, token).catch(e => { if (['denied', 'signedout'].includes(e.code)) return null; throw e; });
   return p && typeof body.sub === 'string' && p.uid === body.sub && !p.wait ? { uid: body.sub, pid, name: p.name, token, exp: body.exp * 1000 } : null;
 }
-export const isAdmin = async who => !!await find('admins/' + who.uid, who.token);
 
 export class RoomCloud {
   enabled = true;

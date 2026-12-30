@@ -5,6 +5,7 @@ import { Table } from '../js/engine.js';
 
 const none = () => {};
 const MAX_TEXT = 16384; // ข้อความจากผู้เล่นยาวสุด (รูปโปรไฟล์ราว 9 KB)
+const SOON = 3600000; // มารอก่อนเวลานัดได้นานเท่านี้
 const PER_SEC = 30; // ส่งถี่กว่านี้ถือว่าแกล้ง ปกติราววินาทีละครั้ง
 export const okToken = t => typeof t === 'string' && t.length >= 16 && t.length <= 64;
 const randomToken = () => Array.from(crypto.getRandomValues(new Uint8Array(24)), b => b.toString(16).padStart(2, '0')).join('');
@@ -52,9 +53,17 @@ export class Room extends Host {
     clearInterval(this.beat); // เก็บทุกครั้งที่เกมเปลี่ยนอยู่แล้ว ไม่ต้องเก็บซ้ำทุก 2 วินาที
   }
   openPeer() {}
+  accept(line) { this.movedAt = Date.now(); super.accept(line); }
+  // นานเท่าไรแล้วที่ไม่มีมือใหม่ ไม่มีใครกดอะไร และไม่มีใครเข้ามา ใกล้เวลาที่นัดเริ่มไม่นับว่าเงียบ
+  idleFor(now = Date.now()) {
+    const { phase, startAt } = this.table.s, hands = this.table.tables.reduce((n, t) => n + t.s.handNo, 0);
+    if (hands !== this.hands || (phase === 'lobby' && startAt > now && startAt < now + SOON)) { this.hands = hands; this.movedAt = now; }
+    return now - this.movedAt;
+  }
   isBoss(token) { return this.owner ? token === this.owner : super.isBoss(token); }
   command(token, m, name) {
-    if (m.t === 'auth') { if (this.isBoss(token) && typeof m.pass === 'string') this.cloud.readTicket?.(m.pass).catch(() => {}); return; }
+    if (m.t === 'auth') { if (this.isBoss(token) && typeof m.pass === 'string') this.cloud.readTicket?.(m.pass).catch(() => {}); return; } // เครื่องตอบเอง ไม่ใช่คนกด
+    this.movedAt = Date.now();
     if (m.t === 'rules' && this.owner) m = { ...m, rules: { ...m.rules, tix: 0 } };
     return super.command(token, m, name);
   }
@@ -68,9 +77,10 @@ export class Room extends Host {
   end() {
     if (this.closed) return;
     this.finish();
-    for (const c of [...this.conns.keys()]) { this.send(c, { t: 'bye', why: 'closed' }); setTimeout(() => c.close(), 300); }
-    this.stop(); this.onEnd();
+    this.part('closed'); this.stop(); this.onEnd();
   }
+  // บอกทุกคนว่าทำไมแล้วตัดสาย
+  part(why) { for (const c of [...this.conns.keys()]) { this.send(c, { t: 'bye', why }); setTimeout(() => c.close(), 300); } }
   stop() { this.closed = true; this.stopLoop(); clearInterval(this.beat); }
   close() { this.end(); }
 }

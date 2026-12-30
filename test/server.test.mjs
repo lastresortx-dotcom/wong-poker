@@ -2,7 +2,7 @@ import './env.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Room, Line, newRoom, okToken } from '../server/room.js';
-import { RoomCloud, isAdmin, whoIs } from '../server/cloud.js';
+import { RoomCloud, whoIs } from '../server/cloud.js';
 import { newCode, onServer, parseCode } from '../js/net.js';
 import { ServerClient } from '../js/server.js';
 import { until } from './line.mjs';
@@ -105,6 +105,22 @@ test('เซิร์ฟเวอร์: หยุดห้องที่ไม
   await soon(() => s.ended && b.status.includes('closed'), 'เพื่อนไม่รู้ว่าปิดห้อง');
 }));
 
+test('เซิร์ฟเวอร์: เปิดหน้าค้างไว้แต่ไม่มีใครเล่น นับว่าเงียบ แล้วพักห้องโดยเกมยังอยู่', run(async s => {
+  const [a, b] = await playing(s), { room } = s, t = room.table, later = min => room.idleFor(Date.now() + min * 60000);
+  assert.ok(room.idleFor() < 1000 && later(30) >= 30 * 60000 - 1000);
+  t.s.handNo++; assert.equal(later(30), 0); assert.ok(later(50) >= 20 * 60000 - 1000); // มือใหม่ = มีคนเล่น
+  room.movedAt = 0; a.c.do({ t: 'say', text: 'รอแป๊บ' }); await soon(() => room.idleFor() < 1000);
+  a.c.do({ t: 'auth', pass: 'x' }); room.movedAt = 0; await until(() => false, 50); assert.ok(room.idleFor() > 1000); // เครื่องส่งเอง ไม่ใช่คนกด
+  const no = t.s.handNo, phase = t.s.phase;
+  Object.assign(t.s, { phase: 'lobby', startAt: Date.now() + 50 * 60000 }); assert.ok(room.idleFor() < 1000); // มารอก่อนเวลานัด
+  room.movedAt = 0; t.s.startAt = Date.now() + 5 * 3600000; assert.ok(room.idleFor() > 1000); // นัดอีกนาน ไม่ต้องเปิดค้างไว้
+  Object.assign(t.s, { phase, startAt: null });
+  room.part('rest'); room.rest();
+  await soon(() => a.status.includes('rest') && b.status.includes('rest'), 'ไม่มีใครรู้ว่าห้องพัก');
+  assert.equal(s.disk.state.handNo, no); assert.ok(!s.ended);
+  await soon(() => !room.conns.size, 'สายยังค้าง');
+}));
+
 test('เซิร์ฟเวอร์: ข้อความเสีย ยาวเกิน หรือถี่เกิน ไม่ทำให้ห้องล้ม', run(async s => {
   const [a] = await playing(s), hit = send => {
     const near = new Pipe(), far = new Pipe(); near.other = far; far.other = near;
@@ -185,10 +201,10 @@ async function oneHand(room, list) {
   await soon(() => { for (const x of list) if (x.v.opts) x.do({ t: 'act', a: x.v.opts.toCall ? 'fold' : 'check', turnNo: x.v.turnNo }); return t.s.street === 'end' || t.s.handNo > no; }, 'มือไม่จบ');
 }
 
-test('เซิร์ฟเวอร์: เชื่อเฉพาะบัตรผ่านที่ Firebase รับ และเปิดห้องได้เฉพาะผู้ดูแล', withAccounts(async ({ db, people }) => {
+test('เซิร์ฟเวอร์: เชื่อเฉพาะบัตรผ่านที่ Firebase รับ คนที่ยังไม่อนุมัติไม่ผ่าน', withAccounts(async ({ db, people }) => {
   const boss = await whoIs(db.pass('Boss')), ann = await whoIs(db.pass('Ann'));
   assert.equal(boss.name, 'Boss'); assert.equal(boss.uid, people.Boss.uid);
-  assert.equal(await isAdmin(boss), true); assert.equal(await isAdmin(ann), false);
+  assert.equal(ann.pid, people.Ann.pid);
   const bad = { 'ชื่อบัญชีคนอื่น': db.pass('Ann', { pid: people.Boss.pid }), 'ลายเซ็นปลอม': db.pass('Boss', { sig: 'fake' }), 'หมดอายุ': db.pass('Boss', { exp: -5 }), 'ยังไม่อนุมัติ': db.pass('New'),
     'บัญชีที่ไม่มี': db.pass('Ann', { pid: 'z'.repeat(12) }), 'แอบใส่ path': 'a/../../x ' + db.pass('Ann').split(' ')[1] };
   for (const [why, pass] of Object.entries(bad)) assert.equal(await whoIs(pass).catch(e => e.code === 'missing' ? null : e), null, why);
