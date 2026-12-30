@@ -9,9 +9,9 @@ const PER_SEC = 30; // ส่งถี่กว่านี้ถือว่า
 export const okToken = t => typeof t === 'string' && t.length >= 16 && t.length <= 64;
 const randomToken = () => Array.from(crypto.getRandomValues(new Uint8Array(24)), b => b.toString(16).padStart(2, '0')).join('');
 
-// ข้อมูลตั้งต้นของห้องใหม่ owner = token ของคนเปิดห้อง ซึ่งได้ปุ่มเจ้าห้อง
+// ข้อมูลตั้งต้นของห้องใหม่ คนเปิดห้องได้ปุ่มเจ้าห้อง ห้องที่ใช้บัญชีรู้จากบัญชี ตัวทดลองไม่มีบัญชี รู้จาก owner = token ของเขา
 export function newRoom({ code, cfg, owner, startAt, startMin }, now = Date.now()) {
-  const t = Table.create({ ...cfg, tix: 0 }); // ตั๋ว satellite ต้องมีบัญชี ตัวทดลองยังไม่มี
+  const t = Table.create({ ...cfg, ...(owner && { tix: 0 }) }); // ตั๋ว satellite ต้องมีบัญชี
   t.s.desk = true;
   t.setStart(startAt, now, startMin);
   return { code, owner, savedAt: now, state: t.s };
@@ -43,23 +43,34 @@ export class Line {
 }
 
 export class Room extends Host {
-  // keep(ข้อมูลห้อง) = เก็บลง storage, onEnd = เจ้าห้องกดปิดห้อง
-  constructor(saved, { keep, onEnd = none }) {
-    super({ code: saved.code, saved, token: randomToken(), name: '', onView: none, onSay: none, onHistory: none, onSeason: none, onRecap: none, onChat: none, onFace: none,
+  // keep(ข้อมูลห้อง) = เก็บลง storage, onEnd = เจ้าห้องกดปิดห้อง, cloud = บัญชีและการส่งผลของห้องนี้ (cloud.js) ตัวทดลองไม่มี
+  constructor(saved, { keep, onEnd = none, cloud = { enabled: false, me: null } }) {
+    super({ code: saved.code, saved, cloud, token: randomToken(), name: '', onView: none, onSay: none, onHistory: none, onSeason: none, onRecap: none, onChat: none, onFace: none,
       onStatus: s => { if (s === 'ended') this.end(); } });
     Object.assign(this, { owner: saved.owner, keep, onEnd });
+    cloud.onNeed = () => { for (const [c, i] of this.conns) if (i.token && this.isBoss(i.token)) this.send(c, { t: 'auth' }); };
     clearInterval(this.beat); // เก็บทุกครั้งที่เกมเปลี่ยนอยู่แล้ว ไม่ต้องเก็บซ้ำทุก 2 วินาที
   }
   openPeer() {}
-  isBoss(token) { return token === this.owner; }
+  isBoss(token) { return this.owner ? token === this.owner : super.isBoss(token); }
   command(token, m, name) {
-    if (m.t === 'rules') m = { ...m, rules: { ...m.rules, tix: 0 } };
+    if (m.t === 'auth') { if (this.isBoss(token) && typeof m.pass === 'string') this.cloud.readTicket?.(m.pass).catch(() => {}); return; }
+    if (m.t === 'rules' && this.owner) m = { ...m, rules: { ...m.rules, tix: 0 } };
     return super.command(token, m, name);
   }
+  // เจ้าห้องยังไม่เข้ามาก็ยังอ่านไม่ได้ รอไว้ก่อน ไม่งั้นต้องรออีกชั่วโมง
+  async loadBadges(now) { if (this.cloud.ready) await super.loadBadges(now); }
   save() { if (!this.closed) this.keep?.({ code: this.code, owner: this.owner, savedAt: Date.now(), state: this.table.s }); }
+  // เลิกเล่นแล้ว: ส่งผลรอบสุดท้ายพร้อมมือของแต่ละคน
+  finish() { this.upload(this.table.cash, true); }
   // หยุดนับเวลาและเก็บเกมไว้ เปิดกลับมาเล่นต่อได้
-  rest() { this.save(); this.stop(); }
-  end() { for (const c of [...this.conns.keys()]) { this.send(c, { t: 'bye', why: 'closed' }); setTimeout(() => c.close(), 300); } this.stop(); this.onEnd(); }
+  rest() { this.upload(false); this.save(); this.stop(); }
+  end() {
+    if (this.closed) return;
+    this.finish();
+    for (const c of [...this.conns.keys()]) { this.send(c, { t: 'bye', why: 'closed' }); setTimeout(() => c.close(), 300); }
+    this.stop(); this.onEnd();
+  }
   stop() { this.closed = true; this.stopLoop(); clearInterval(this.beat); }
   close() { this.end(); }
 }

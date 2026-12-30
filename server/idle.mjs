@@ -21,5 +21,5 @@ must(JSON.stringify([a.v.handNo, a.v.turn, cards(a), cards(b)]) === JSON.stringi
 must(a.v.turnLeft > 38000, `เวลาเดินตอนไม่มีคน เหลือ ${a.v.turnLeft}`); // ห้องที่หยุดแล้วเปิดใหม่ให้เวลา 45 วินาที
 a.do({ t: 'close' }); await wait(1500);
 must(b.bye === 'closed', 'เพื่อนไม่รู้ว่าปิดห้อง');
-must((await join(B)).bye === 'notfound', 'ห้องที่ปิดแล้วยังอยู่');
+must((await join(B)).bye === 'gone', 'ห้องที่ปิดแล้วยังอยู่');
 console.log('ผ่าน'); process.exit(0);

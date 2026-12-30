@@ -1,7 +1,7 @@
 // ของที่ไฟล์ใน js/ ถามหาตั้งแต่ตอนโหลด แต่บนเซิร์ฟเวอร์ไม่มี ต้อง import เป็นบรรทัดแรกก่อนไฟล์ใน js/
 import firebase from '../js/cloud-config.js';
 
-// ตัวทดลองยังไม่ต่อ Firebase: ไม่ตรวจบัญชี ไม่ส่งผลเกม และไม่มีทางไปแตะข้อมูลจริงของกลุ่ม
+// ปิด js/cloud.js ซึ่งจำคนที่ login ไว้คนเดียวทั้งเครื่อง หลายห้องใช้เครื่องเดียวกันจะปนกัน แต่ละห้องมีของตัวเองใน cloud.js ของโฟลเดอร์นี้
 firebase.apiKey = '';
 
 const set = (name, value) => { if (typeof globalThis[name] === 'undefined') Object.defineProperty(globalThis, name, { value, configurable: true, writable: true }); };

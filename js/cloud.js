@@ -1,14 +1,13 @@
 // บัญชีผู้เล่นและผลเกมบน Firebase เรียกผ่าน REST ตรงๆ ไม่ต้องโหลด SDK
 import cfg from './cloud-config.js';
-import { tr } from './lang.js';
+import { ROOT, base, CloudError, fail, call, pack, unpackAll, get, find, commit, put, del, runQuery, gamesIn, quizOf, gameWrites, passWrite, BACK, RENAME_DAYS, random } from './store.js';
 import { dayOf } from './daily.js';
 import { firstUse } from './usage.js';
 
 const profile = new URLSearchParams(location.search).get('p') || '';
 const KEY = 'poker-auth' + profile, HOLD = 'poker-hold' + profile, UNSENT = 'poker-unsent' + profile, SEEN = 'poker-seen' + profile, UNSENT_PASS = 'poker-passes' + profile, USED = 'poker-used' + profile;
 const AUTH = cfg.authUrl || 'https://identitytoolkit.googleapis.com/v1', TOKEN = cfg.tokenUrl || 'https://securetoken.googleapis.com/v1';
-const ROOT = `projects/${cfg.projectId}/databases/(default)/documents`, STORE = cfg.storeUrl || 'https://firestore.googleapis.com/v1';
-export const RENAME_DAYS = 30;
+export { CloudError, RENAME_DAYS };
 
 export const enabled = !!(cfg.apiKey && cfg.projectId);
 
@@ -27,26 +26,6 @@ export let hold = enabled && !me ? load(HOLD, null) : null;
 const setHold = v => { hold = v; keep(HOLD, v); };
 if (enabled) addEventListener('storage', e => { if (e.key === KEY) me = load(KEY, null); else if (e.key === HOLD) hold = load(HOLD, null); });
 
-const MESSAGE = () => ({
-  name: tr`ชื่อต้องมี 1-16 ตัว และใช้เครื่องหมาย / ไม่ได้`,
-  pin: tr`PIN ต้องเป็นตัวเลข 6 หลัก`,
-  taken: tr`ชื่อนี้มีคนใช้แล้ว`,
-  nobody: tr`ยังไม่มีบัญชีชื่อนี้`,
-  wrong: tr`PIN ไม่ถูก`,
-  wait: tr`ลองผิดหลายครั้งเกินไป รอสักพักแล้วลองใหม่`,
-  invite: tr`รหัสเชิญไม่ถูก`,
-  reset: tr`รหัสรีเซ็ตไม่ถูก หรือถูกใช้ไปแล้ว`,
-  admin: tr`รหัสผู้ดูแลไม่ถูก`,
-  denied: tr`ทำรายการนี้ไม่ได้`,
-  soon: tr`เปลี่ยนชื่อได้ทุก ${RENAME_DAYS} วัน ยังไม่ถึงเวลา`,
-  signedout: tr`บัญชีนี้ต้อง login ใหม่`,
-  offline: tr`ต่ออินเทอร์เน็ตไม่ได้ ลองใหม่อีกครั้ง`,
-});
-export class CloudError extends Error {
-  constructor(code) { super(MESSAGE()[code] || tr`ติดต่อระบบบัญชีไม่ได้ ลองใหม่อีกครั้ง`); this.code = code; }
-}
-const fail = code => { throw new CloudError(code); };
-
 const cleanName = n => String(n ?? '').normalize('NFC').replace(/\s+/g, ' ').trim();
 function checkName(n) {
   n = cleanName(n);
@@ -55,28 +34,9 @@ function checkName(n) {
 }
 const checkPin = p => /^\d{6}$/.test(p) ? p : fail('pin');
 const keyOf = n => n.toLowerCase();
-const random = (n, abc = 'abcdefghijkmnpqrstuvwxyz23456789') => [...crypto.getRandomValues(new Uint8Array(n))].map(b => abc[b % 32]).join('');
 
 // ---------- REST ----------
 
-async function call(url, body, token, form) {
-  let r;
-  try {
-    r = await fetch(url, {
-      method: body ? 'POST' : 'GET',
-      headers: { ...(body && { 'Content-Type': form ? 'application/x-www-form-urlencoded' : 'application/json' }), ...(token && { Authorization: 'Bearer ' + token }) },
-      body: body && (form ? new URLSearchParams(body) : JSON.stringify(body)), signal: AbortSignal.timeout?.(12000),
-    });
-  } catch { fail('offline'); }
-  const j = await r.json().catch(() => ({}));
-  if (r.ok) return j;
-  const e = (Array.isArray(j) ? j[0] : j)?.error, text = `${e?.status || ''} ${e?.message || ''}`;
-  const code = /INVALID_LOGIN_CREDENTIALS|INVALID_PASSWORD|EMAIL_NOT_FOUND/.test(text) ? 'wrong' : /TOO_MANY_ATTEMPTS/.test(text) ? 'wait'
-    : /TOKEN_EXPIRED|USER_DISABLED|USER_NOT_FOUND|INVALID_REFRESH_TOKEN|UNAUTHENTICATED/.test(text) ? 'signedout'
-      : /PERMISSION_DENIED/.test(text) ? 'denied' : r.status === 404 ? 'missing' : 'failed';
-  if (code !== 'missing') console.warn('cloud', r.status, text.slice(0, 200));
-  return fail(code);
-}
 const auth = (what, body) => call(`${AUTH}/accounts:${what}?key=${cfg.apiKey}`, { ...body, returnSecureToken: true });
 const session = r => ({ uid: r.localId, refresh: r.refreshToken, token: r.idToken, exp: Date.now() + r.expiresIn * 1000 });
 
@@ -94,41 +54,7 @@ async function token() {
   return refreshing;
 }
 
-// แปลงไปกลับระหว่าง JSON ธรรมดากับรูปแบบของ Firestore
-function pack(v) {
-  if (v == null) return { nullValue: null };
-  if (typeof v === 'string') return { stringValue: v };
-  if (typeof v === 'boolean') return { booleanValue: v };
-  if (typeof v === 'number') return Number.isInteger(v) ? { integerValue: String(v) } : { doubleValue: v };
-  if (v instanceof Date) return { timestampValue: v.toISOString() };
-  if (Array.isArray(v)) return { arrayValue: { values: v.map(pack) } };
-  return { mapValue: { fields: packAll(v) } };
-}
-const packAll = o => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined).map(([k, v]) => [k, pack(v)]));
-function unpack(v) {
-  if ('integerValue' in v) return +v.integerValue;
-  if ('timestampValue' in v) return new Date(v.timestampValue);
-  if ('arrayValue' in v) return (v.arrayValue.values || []).map(unpack);
-  if ('mapValue' in v) return unpackAll(v.mapValue.fields);
-  return Object.values(v)[0];
-}
-const unpackAll = (f = {}) => Object.fromEntries(Object.entries(f).map(([k, v]) => [k, unpack(v)]));
-
-const get = (path, tok) => call(`${STORE}/${ROOT}/${path.split('/').map(encodeURIComponent).join('/')}`, null, tok).then(d => unpackAll(d.fields));
-const find = (path, tok) => get(path, tok).catch(e => { if (e.code === 'missing') return null; throw e; });
-const commit = (writes, tok) => call(`${STORE}/${ROOT}:commit`, { writes }, tok);
-// only = แก้เฉพาะช่องนี้, stamp = ช่องที่ให้เซิร์ฟเวอร์ใส่เวลาเอง
-// push = เพิ่มรายการต่อท้าย array โดยไม่ต้องอ่านของเดิมก่อน รายการที่มีแล้วไม่เพิ่มซ้ำ
-// add = บวกเลขเข้ากับของเดิมที่เซิร์ฟเวอร์ หลายเครื่องบวกพร้อมกันได้
-const put = (path, data, { only, exists, stamp, push, add } = {}) => ({
-  update: { name: `${ROOT}/${path}`, fields: packAll(data) }, ...(only && { updateMask: { fieldPaths: only } }),
-  ...(exists != null && { currentDocument: { exists } }), ...(stamp && { updateTransforms: stamp.map(f => ({ fieldPath: f, setToServerValue: 'REQUEST_TIME' })) }),
-  ...(push && { updateTransforms: Object.entries(push).map(([f, list]) => ({ fieldPath: f, appendMissingElements: { values: list.map(pack) } })) }),
-  ...(add && { updateTransforms: Object.entries(add).map(([f, n]) => ({ fieldPath: f, increment: pack(n) })) }),
-});
-const del = path => ({ delete: `${ROOT}/${path}` });
-const query = async (q, under = '') => (await call(`${STORE}/${ROOT}${under}:runQuery`, { structuredQuery: q }, await token()))
-  .filter(x => x.document).map(x => ({ id: x.document.name.split('/').pop(), ...unpackAll(x.document.fields) }));
+const query = async (q, under) => runQuery(q, under, await token());
 
 // ---------- บัญชี ----------
 
@@ -293,7 +219,7 @@ export const gameTimes = from => query({ from: [{ collectionId: 'games' }], sele
 // ---------- ตารางคะแนน Daily Quiz ----------
 
 // ใบคะแนนของทุกคนในเดือน ('2026-12') [{ pid, name, d: { วันที่: ถูกกี่ข้อ } }]
-export const quizMonth = month => query({ from: [{ collectionId: 'quiz' }], where: { fieldFilter: { field: { fieldPath: 'month' }, op: 'EQUAL', value: pack(month) } }, limit: 200 });
+export const quizMonth = month => quizOf(query, month);
 // ส่งผลของวัน ('2026-12-29') วันละครั้ง กฎของฐานข้อมูลไม่ยอมให้แก้วันที่ส่งแล้ว
 export const sendQuiz = async (day, n) => {
   const month = day.slice(0, 7), d = String(+day.slice(8));
@@ -316,6 +242,9 @@ export async function readTicket(id, room) {
   return p.uid === t.uid ? { pid: t.pid, name: p.name } : null;
 }
 
+// บัตรผ่านให้เซิร์ฟเวอร์แจกไพ่ของเราถาม Firebase ว่าเราเป็นเจ้าของบัญชีจริง ใช้แทนเราได้จนหมดอายุ (ไม่เกิน 1 ชั่วโมง) ห้ามส่งให้เครื่องของเพื่อน
+export async function pass() { const tok = await token(); return `${me.pid} ${tok}`; }
+
 export const gameId = () => random(16);
 
 // ---------- งาน onsite ----------
@@ -335,7 +264,7 @@ export const readQr = async id => (await find('qr/' + id, await token()))?.img |
 // since = เวลาแก้ล่าสุดที่มีอยู่แล้ว ถ้ายังไม่เปลี่ยนคืน null โดยไม่โหลด log ใหม่
 export async function readLive(id, since) {
   const name = `${ROOT}/live/${id}`, ask = async (...only) => {
-    const tok = await token(), t = Date.now(), [r] = await call(`${STORE}/${ROOT}:batchGet`, { documents: [name], ...(only.length && { mask: { fieldPaths: only } }) }, tok), took = Date.now() - t;
+    const tok = await token(), t = Date.now(), [r] = await call(`${base()}:batchGet`, { documents: [name], ...(only.length && { mask: { fieldPaths: only } }) }, tok), took = Date.now() - t;
     if (took < 3000) { const x = Date.parse(r.readTime) - t - took / 2; skew = Math.abs(x - skew) > 1000 ? x : skew + (x - skew) * .2; } // ค่อยๆ ปรับ เลขจะได้ไม่กระโดด
     return r.found || fail('missing');
   };
@@ -357,7 +286,6 @@ export const unsignLive = async (id, pid = me.pid) => commit([put('signups/' + i
 
 // ---------- ตั๋วเข้างาน onsite จาก satellite ----------
 
-const BACK = { used: '', event: '', usedAt: null };
 const passes = field => async () => (await query({ from: [{ collectionId: 'passes' }], where: { fieldFilter: { field: { fieldPath: field }, op: 'EQUAL', value: pack(me.pid) } }, limit: 200 })).sort((a, b) => b.at - a.at);
 export const passesTo = passes('to'), passesFrom = passes('from'); // ที่เราถือ และที่เราแจก
 // จบทัวร์แล้วเครื่องเจ้าห้องออกตั๋ว เก็บในเครื่องก่อน ส่งไม่ผ่านก็ลองใหม่ครั้งหน้า ใบเดิมไม่ออกซ้ำ
@@ -374,7 +302,7 @@ export function flushPasses() {
       if (!me || x.from !== me.pid) continue;
       try {
         const tok = await token();
-        if (!await find('passes/' + id, tok)) await commit([put('passes/' + id, { ...x, ...BACK, fromName: me.name, at: new Date(x.at), till: new Date(x.till) }, { exists: false })], tok);
+        if (!await find('passes/' + id, tok)) await commit([passWrite(id, x, me.name)], tok);
       } catch (e) { if (!e.code) console.error(e); continue; }
       const now = load(UNSENT_PASS, {});
       delete now[id]; keep(UNSENT_PASS, Object.keys(now).length ? now : null);
@@ -433,20 +361,20 @@ export function flush() {
   return flushing = (async () => {
     do {
       again = false;
-      for (const [id, { id: _, luck = {}, own: hands = {}, ...data }] of Object.entries(load(UNSENT, {}))) {
-        if (!me || data.host !== me.uid) continue;
-        const each = (kind, l) => Object.entries(l).map(([pid, c]) => put(`players/${pid}/${kind}/${id}`, { ...c, at: data.at })), own = [...each('luck', luck), ...each('hands', hands)];
+      for (const [id, doc] of Object.entries(load(UNSENT, {}))) {
+        if (!me || doc.host !== me.uid) continue;
+        const [game, ...own] = gameWrites(doc).map(w => put(...w));
         let sent = false;
         try {
-          await commit([put('games/' + id, data)], await token());
+          await commit([game], await token());
           sent = true;
           while (own.length) await commit(own.splice(0, 4), await token()); // กฎจำกัดจำนวนครั้งที่เปิดเอกสารอื่นต่อการส่งหนึ่งครั้ง
         } catch (e) {
           if (e.code !== 'denied') return;
-          if (sent && data.at > Date.now() - KEEP_LUCK) continue; // ยังไม่ได้วางกฎใหม่ใน Firebase เก็บไว้ส่งครั้งหน้า
+          if (sent && doc.at > Date.now() - KEEP_LUCK) continue; // ยังไม่ได้วางกฎใหม่ใน Firebase เก็บไว้ส่งครั้งหน้า
         }
         const now = load(UNSENT, {});
-        if (now[id]?.end === data.end) { delete now[id]; keep(UNSENT, Object.keys(now).length ? now : null); } // ระหว่างส่งอาจมีผลใหม่กว่า
+        if (now[id]?.end === doc.end) { delete now[id]; keep(UNSENT, Object.keys(now).length ? now : null); } // ระหว่างส่งอาจมีผลใหม่กว่า
       }
     } while (again);
   })().finally(() => { flushing = null; });
@@ -469,16 +397,5 @@ export const themeUse = from => query({ from: [{ collectionId: 'games' }], selec
 
 export const recentGames = n => query({ from: [{ collectionId: 'games' }], orderBy: [{ field: { fieldPath: 'at' }, direction: 'DESCENDING' }], limit: n });
 
-// เกมทั้งหมดที่เริ่มในช่วง [from, to) ทยอยโหลดทีละหน้า
-const PAGE = 300;
-export async function gamesBetween(from, to, only) { // only = ขอมาแค่ช่องเหล่านี้
-  const all = new Map(), at = (op, v) => ({ fieldFilter: { field: { fieldPath: 'at' }, op, value: pack(v) } });
-  for (let end = Number.isFinite(to) ? to - 1 : Number.MAX_SAFE_INTEGER; ;) {
-    const page = await query({ from: [{ collectionId: 'games' }], ...(only && { select: { fields: only.map(fieldPath => ({ fieldPath })) } }), where: { compositeFilter: { op: 'AND', filters: [at('GREATER_THAN_OR_EQUAL', from), at('LESS_THAN_OR_EQUAL', end)] } },
-      orderBy: [{ field: { fieldPath: 'at' }, direction: 'DESCENDING' }], limit: PAGE });
-    const before = all.size;
-    for (const g of page) all.set(g.id, g);
-    if (page.length < PAGE || all.size === before) return [...all.values()];
-    end = page.at(-1).at; // เกมที่เริ่มพร้อมกันพอดีจะมาซ้ำ Map ตัดให้
-  }
-}
+// เกมทั้งหมดที่เริ่มในช่วง [from, to) only = ขอมาแค่ช่องเหล่านี้
+export const gamesBetween = (from, to, only) => gamesIn(query, from, to, only);

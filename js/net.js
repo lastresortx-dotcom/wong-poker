@@ -39,7 +39,9 @@ function steadyInterval(fn, ms) {
   } catch { const t = setInterval(fn, ms); return () => clearInterval(t); }
 }
 
-export const newCode = () => Array.from({ length: 6 }, () => ALPHA[randomInt(ALPHA.length)]).join('');
+// ห้องที่เซิร์ฟเวอร์แจกไพ่ขึ้นต้นด้วย L ซึ่งรหัสที่เบราว์เซอร์สุ่มเองไม่เคยมี เห็นรหัสก็รู้ว่าต้องต่อไปไหน
+export const onServer = code => code[0] === 'L';
+export const newCode = server => (server ? 'L' : '') + Array.from({ length: server ? 5 : 6 }, () => ALPHA[randomInt(ALPHA.length)]).join('');
 export const parseCode = text => (String(text).toUpperCase().match(/[A-Z2-9]{6}(?=\s*$)/) || [])[0] || null;
 
 export function savedRoom() {
@@ -57,8 +59,8 @@ function sendLeft() {
 }
 
 export class Host {
-  constructor({ code, cfg, saved, desk, startAt, startMin, token, name, face = '', theme = '', onView, onStatus, onSay, onHistory, onSeason, onRecap, onChat, onFace }) {
-    Object.assign(this, { code, token, name, onView, onStatus, onSay, onHistory, onSeason, onRecap, onChat, onFace, isHost: true });
+  constructor({ code, cfg, saved, desk, startAt, startMin, token, name, face = '', theme = '', cloud: own = cloud, onView, onStatus, onSay, onHistory, onSeason, onRecap, onChat, onFace }) {
+    Object.assign(this, { code, token, name, onView, onStatus, onSay, onHistory, onSeason, onRecap, onChat, onFace, isHost: true, cloud: own }); // cloud = บัญชีและที่ส่งผล บนเซิร์ฟเวอร์แต่ละห้องมีของตัวเอง
     this.looks = new Map(); // token -> โต๊ะที่กดดูอยู่ (ทัวร์สองโต๊ะ)
     this.wids = new Map(); // token -> รหัสผู้ชมที่คนอื่นเห็นได้ (token ห้ามหลุดไปหาใคร)
     this.said = new Map(); // token -> เวลาที่ส่งข้อความล่าสุด
@@ -76,13 +78,13 @@ export class Host {
       sendLeft();
       this.table = Table.create(cfg);
       // desk = เครื่องนี้คุมโต๊ะอย่างเดียว ไม่นั่ง เจ้าของบัญชีเข้ามาเล่นและสั่งเกมจากอีกเครื่อง
-      this.table.s.desk = !!desk && !!cloud.me;
+      this.table.s.desk = !!desk && !!this.cloud.me;
       if (!this.table.s.desk) this.table.join(token, name, now);
       this.table.setStart(startAt, now, startMin);
     }
     const st = this.table.s;
-    st.statsOn = cloud.enabled ? !!cloud.me : null;
-    if (cloud.me && !st.desk) st.accounts[token] = { pid: cloud.me.pid, name: cloud.me.name }; else delete st.accounts[token];
+    st.statsOn = this.cloud.enabled ? !!this.cloud.me : null;
+    if (this.cloud.me && !st.desk) st.accounts[token] = { pid: this.cloud.me.pid, name: this.cloud.me.name }; else delete st.accounts[token];
     this.table.onHand = hand => { try { this.record(hand); } catch (e) { console.error(e); } }; // สถิติพังต้องไม่ทำให้เกมหยุด
     this.badges = new Map(); this.badgesAt = 0; // บัญชี -> เหรียญตรา
     this.openPeer(0);
@@ -134,9 +136,9 @@ export class Host {
         // token ของเจ้าห้องใช้ได้จากแท็บเจ้าห้องเท่านั้น
         if (m.token === this.token) return this.drop(conn, 'same');
         if (info.gate) return this.admit(conn, info, m, info.acc); // เลือกแล้วว่าจะเล่นหรือดู บัญชีตรวจไว้แล้วตอนเข้ามา
-        if (!cloud.enabled || !cloud.me || typeof m.ticket !== 'string') return this.admit(conn, info, m, null);
+        if (!this.cloud.enabled || !this.cloud.me || typeof m.ticket !== 'string') return this.admit(conn, info, m, null);
         info.busy = true;
-        within(5000, cloud.readTicket(m.ticket, this.code).catch(() => null)).then(acc => {
+        within(5000, this.cloud.readTicket(m.ticket, this.code).catch(() => null)).then(acc => {
           info.busy = false;
           if (!this.closed && this.conns.has(conn)) this.admit(conn, info, m, acc);
         });
@@ -161,7 +163,7 @@ export class Host {
         if (t.byToken(k) || t.s.queue.some(q => q.token === k)) token = k; else delete accounts[k];
       }
       accounts[token] = acc;
-    } else if (cloud.enabled) {
+    } else if (this.cloud.enabled) {
       if (m.anon) return this.drop(conn, 'needlogin'); // ต้องมีบัญชีถึงจะเข้าห้องได้
       if (!accounts[token]) return this.drop(conn, 'verify'); // เคยตรวจผ่านในห้องนี้แล้วเท่านั้นที่ให้ต่อกลับโดยไม่มีตั๋ว
     }
@@ -239,25 +241,25 @@ export class Host {
   // คนที่สั่งเกมได้: เครื่องที่เปิดห้อง และบัญชีเดียวกันที่เข้ามาจากอีกเครื่อง
   isBoss(token) {
     const { desk, accounts } = this.table.s;
-    return token === this.token || (desk && !!cloud.me && accounts[token]?.pid === cloud.me.pid);
+    return token === this.token || (desk && !!this.cloud.me && accounts[token]?.pid === this.cloud.me.pid);
   }
 
   // เปิด: ฝากที่นั่งไว้ให้เครื่องอื่นของบัญชีนี้มารับ ปิด: เอาที่นั่งกลับมาเล่นที่เครื่องนี้
   setDesk(on) {
     const t = this.table, { accounts, queue } = t.s;
-    if (!cloud.me || on === t.s.desk) return false;
+    if (!this.cloud.me || on === t.s.desk) return false;
     if (on) {
       const spare = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
       t.retoken(this.token, spare); t.offline(spare);
       accounts[spare] = accounts[this.token]; delete accounts[this.token];
       this.faces.set(spare, this.faces.get(this.token) || '');
     } else {
-      const mine = Object.keys(accounts).filter(k => accounts[k].pid === cloud.me.pid);
+      const mine = Object.keys(accounts).filter(k => accounts[k].pid === this.cloud.me.pid);
       for (const [c, i] of [...this.conns]) if (mine.includes(i.token)) { i.token = null; this.drop(c, 'replaced'); }
       const seat = mine.find(k => t.byToken(k) || queue.some(q => q.token === k));
       if (seat) t.retoken(seat, this.token);
       for (const k of mine) delete accounts[k];
-      accounts[this.token] = { pid: cloud.me.pid, name: cloud.me.name };
+      accounts[this.token] = { pid: this.cloud.me.pid, name: this.cloud.me.name };
       t.join(this.token, this.name, Date.now());
     }
     t.s.desk = on;
@@ -279,9 +281,9 @@ export class Host {
     tallyHand(s.tally, hand); // นับไว้เสมอ เปิดดูกลางเกมจะได้มีตัวเลขเลย
     if (!this.table.cash) recordHand(s.reel ??= newGame('', 0), hand, id => id); // ไฮไลต์นับทุกคน ไม่ต้อง login
     const now = Date.now(), pidOf = id => s.accounts[this.table.byId(id)?.token]?.pid;
-    if (!cloud.me || (!s.rec && hand.rows.filter(r => pidOf(r.id)).length < 2)) return; // เก็บเมื่อมีคน login เล่นด้วยกันอย่างน้อย 2 คน
+    if (!this.cloud.me || (!s.rec && hand.rows.filter(r => pidOf(r.id)).length < 2)) return; // เก็บเมื่อมีคน login เล่นด้วยกันอย่างน้อย 2 คน
     if (s.rec && this.table.cash && now - s.rec.at > GAME_MS) { this.upload(true); s.rec = null; }
-    s.rec ??= newGame(cloud.gameId(), now);
+    s.rec ??= newGame(this.cloud.gameId(), now);
     recordHand(s.rec, hand, pidOf);
     logHand(s.rec, hand, pidOf);
     if (s.rec.hands % 10 === 0) this.upload(false);
@@ -298,10 +300,10 @@ export class Host {
 
   // เหรียญตราของทุกคนในกลุ่ม อ่านใหม่ชั่วโมงละครั้ง อ่านไม่ได้ก็เล่นต่อได้ตามปกติ
   async loadBadges(now) {
-    if (!cloud.me || now - this.badgesAt < 36e5) return;
+    if (!this.cloud.me || now - this.badgesAt < 36e5) return;
     this.badgesAt = now;
     const { from, months } = badgeSpan(now), miss = e => { if (!e.code) console.error(e); return null; };
-    const [games, ...quiz] = await Promise.all([cloud.gamesBetween(from, Infinity, ['at', 'mode', 'entries', 'prizes', 'bounty', 'players']), ...months.map(cloud.quizMonth)].map(x => x.catch(miss)));
+    const [games, ...quiz] = await Promise.all([this.cloud.gamesBetween(from, Infinity, ['at', 'mode', 'entries', 'prizes', 'bounty', 'players']), ...months.map(this.cloud.quizMonth)].map(x => x.catch(miss)));
     if (this.closed || (!games && !quiz.some(Boolean))) return;
     this.badges = badgesFor(games || [], quiz.flatMap(x => x || []), now);
     this.publish();
@@ -323,21 +325,21 @@ export class Host {
 
   upload(done, ended = done) {
     const { rec, accounts } = this.table.s;
-    if (!rec || rec.done || !cloud.me) return;
+    if (!rec || rec.done || !this.cloud.me) return;
     rec.done = done;
     this.noteThemes(rec, accounts);
-    cloud.saveGame(gameDoc(rec, this.table, { room: this.code, host: cloud.me.uid, done, ended, now: Date.now() }));
+    this.cloud.saveGame(gameDoc(rec, this.table, { room: this.code, host: this.cloud.me.uid, done, ended, now: Date.now() }));
   }
 
   // satellite จบแล้ว ออกตั๋วเข้าบัญชีของคนที่ได้ ครั้งเดียวต่อทัวร์
   giveTickets(now) {
     const { s } = this.table, { cfg } = s;
-    if (!cfg.tix || s.tixTill || !cloud.me) return;
+    if (!cfg.tix || s.tixTill || !this.cloud.me) return;
     s.tixTill = now + cfg.tixDays * 864e5;
     const { tix } = this.table.money(), to = s.players.filter(p => p.place <= tix).map(p => s.accounts[p.token]).filter(Boolean);
-    cloud.issuePasses(s.rec?.id || cloud.gameId(), cfg.tixDays, cfg.tixValue, to.map(a => ({ pid: a.pid, name: a.name })));
+    this.cloud.issuePasses(s.rec?.id || this.cloud.gameId(), cfg.tixDays, cfg.tixValue, to.map(a => ({ pid: a.pid, name: a.name })));
   }
-  ticketInfo() { const { cfg, tixTill } = this.table.s; return cfg.tix ? { giver: cloud.me?.name || '', tixTill } : {}; }
+  ticketInfo() { const { cfg, tixTill } = this.table.s; return cfg.tix ? { giver: this.cloud.me?.name || '', tixTill } : {}; }
 
   send(conn, msg) { try { if (conn.open) conn.send(msg); } catch { /* loop จะเก็บกวาดเอง */ } }
 
@@ -529,7 +531,7 @@ export class Client {
     this.last = Date.now();
     this.live = this.weak = this.gated = false; this.n = 0; this.hello = null;
     if (!this.missing) this.onStatus(this.failed ? 'slow' : 'connecting');
-    if (!RELAY_ONLY) this.tryDirect(round);
+    if (!RELAY_ONLY || this.server) this.tryDirect(round);
     round.timer = setTimeout(() => this.tryRelay(round), RELAY_ONLY || this.usedRelay ? 0 : 4000);
     round.giveUp = setTimeout(() => {
       if (round !== this.round || this.conn) return;
@@ -574,8 +576,7 @@ export class Client {
         this.hello();
       };
       if (!cloud.me) return hello(null);
-      this.ticket ??= cloud.ticket(this.code).catch(() => { this.ticket = null; return null; }); // พลาดแล้วลองใหม่ตอนต่อรอบหน้า
-      within(5000, this.ticket).then(hello);
+      within(5000, this.proof()).then(hello);
     });
     conn.on('data', m => {
       if (conn !== this.conn || this.closed) return;
@@ -611,6 +612,9 @@ export class Client {
       this.retry();
     });
   }
+
+  // ของที่ให้เจ้าห้องตรวจว่าเราเป็นเจ้าของบัญชีจริง พลาดแล้วลองใหม่ตอนต่อรอบหน้า
+  proof() { return this.ticket ??= cloud.ticket(this.code).catch(() => { this.ticket = null; return null; }); }
 
   // เลือกในหน้าก่อนเข้าห้องแล้ว ถ้าสายหลุดอยู่ จะส่งเองตอนต่อติด
   choose(watch) {
