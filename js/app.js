@@ -198,7 +198,7 @@ function forgetful() {
   return null;
 }
 
-// ห้องบนเซิร์ฟเวอร์: สมาชิกทุกคนเลือกได้ตอนเปิดห้อง ไม่เลือก = เครื่องนี้แจกไพ่เองแบบเดิม
+// ห้องบนเซิร์ฟเวอร์: ค่าเริ่มต้นของห้องใหม่ สมาชิกทุกคนเลือกให้เครื่องนี้แจกไพ่เองแบบเดิมได้
 let serverRooms = [];
 const useServer = () => hasServer && !!cloud.me && $('createForm').elements.dealer.value === 'server';
 function drawServer() {
