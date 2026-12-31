@@ -1,11 +1,12 @@
 // ทางเข้าของเซิร์ฟเวอร์บน Cloudflare: หนึ่งห้องคือหนึ่ง Durable Object
 import { DurableObject } from 'cloudflare:workers';
 import { Room, Line, newRoom, okToken } from './room.js';
-import { RoomCloud, isAdmin, whoIs } from './cloud.js';
+import { RoomCloud, whoIs } from './cloud.js';
 import { newCode } from '../js/net.js';
 import firebase from '../js/cloud-config.js';
 
 const EMPTY = 60000; // มิลลิวินาที (ตั้ง EMPTY_MS ให้สั้นลงตอนทดสอบได้) ไม่มีใครต่ออยู่นานเท่านี้ หยุดห้องไว้ก่อน จะได้ไม่กินโควตา
+const STILL = 30 * 60000; // (STILL_MS) มีคนเปิดหน้าค้างไว้แต่ไม่มีใครเล่นนานเท่านี้ ก็หยุดห้องเหมือนกัน แท็บที่ลืมปิดทั้งวันกินโควตาฟรีเกือบหมด
 const FORGET = 24 * 3600000; // ไม่มีใครกลับมานานเท่านี้ ปิดห้อง
 const KEEP = 30 * FORGET; // ผลที่ยังส่งไม่ถึง Firebase รอเจ้าห้องกลับมาได้นานเท่านี้
 const LOCATION = 'apac-se';
@@ -15,6 +16,7 @@ export class PokerRoom extends DurableObject {
   constructor(ctx, env) { super(ctx, env); setup(env); }
   get kv() { return this.ctx.storage.kv; }
   get empty() { return +this.env.EMPTY_MS || EMPTY; }
+  get still() { return +this.env.STILL_MS || STILL; }
   get cloud() { return this.account ??= this.kv.get('boss') ? new RoomCloud(this.kv) : undefined; } // ตัวทดลองไม่มีบัญชี
 
   create({ boss, ...info }) {
@@ -35,15 +37,17 @@ export class PokerRoom extends DurableObject {
       keep: x => this.kv.put('room', JSON.stringify(x)),
       onEnd: () => { this.forget(); },
     });
-    this.watch = setInterval(() => this.idle(), Math.min(15000, this.empty));
+    this.watch = setInterval(() => this.idle(), Math.min(15000, this.empty, this.still));
     this.busyAt = Date.now();
     return this.room;
   }
 
   idle() {
     if (this.cloud?.left) this.cloud.flush(); // ส่งไม่ผ่านรอบก่อน
-    if (this.room.conns.size) { this.busyAt = Date.now(); return; }
-    if (Date.now() - this.busyAt < this.empty) return;
+    const some = this.room.conns.size > 0, still = this.room.idleFor() >= this.still;
+    if (some && !still) { this.busyAt = Date.now(); return; }
+    if (!some && Date.now() - this.busyAt < this.empty) return;
+    if (some) this.room.part('rest');
     this.room.rest();
     this.sleep();
     this.ctx.storage.setAlarm(Date.now() + FORGET);
@@ -94,11 +98,11 @@ const same = async (a, b) => {
 };
 const say = (status, why) => Response.json({ why }, { status });
 
-// ใครเปิดห้องได้: เว็บจริงต้องเป็นผู้ดูแล ตัวทดลองไม่มีบัญชี ใช้กุญแจกันคนนอก ไม่ได้ตั้งกุญแจ = เปิดห้องไม่ได้
+// ใครเปิดห้องได้: เว็บจริงต้องเป็นสมาชิกที่อนุมัติแล้ว ตัวทดลองไม่มีบัญชี ใช้กุญแจกันคนนอก ไม่ได้ตั้งกุญแจ = เปิดห้องไม่ได้
 async function opener(req, env, m) {
   if (env.FIREBASE === 'on') {
     const who = await whoIs(m.pass);
-    return who && await isAdmin(who) ? { boss: { uid: who.uid, pid: who.pid, name: who.name } } : null;
+    return who ? { boss: { uid: who.uid, pid: who.pid, name: who.name } } : null;
   }
   return env.TRIAL_KEY && await same(req.headers.get('X-Trial-Key') || '', env.TRIAL_KEY) && okToken(m.owner) ? { owner: m.owner } : null;
 }
@@ -118,7 +122,7 @@ async function answer(req, env) {
     return r ? Response.json(r) : say(403, 'boss');
   }
   const by = await opener(req, env, m);
-  if (!by) return say(403, 'admin');
+  if (!by) return say(403, 'member');
   for (let i = 0; i < 5; i++) {
     const next = newCode(true);
     if (await roomOf(env, next).create({ ...by, code: next, cfg: m.cfg, startAt: m.startAt, startMin: m.startMin })) return Response.json({ code: next });

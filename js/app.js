@@ -198,14 +198,14 @@ function forgetful() {
   return null;
 }
 
-// ห้องบนเซิร์ฟเวอร์: ตอนนี้เปิดได้เฉพาะผู้ดูแล เพื่อนเข้าได้ทุกคน
+// ห้องบนเซิร์ฟเวอร์: สมาชิกทุกคนเลือกได้ตอนเปิดห้อง ไม่เลือก = เครื่องนี้แจกไพ่เองแบบเดิม
 let serverRooms = [];
+const useServer = () => hasServer && !!cloud.me && $('createForm').elements.dealer.value === 'server';
 function drawServer() {
-  const { server, desk } = createHost, can = hasServer && !!cloud.me?.admin;
-  server.el.hidden = !can;
-  if (!can) server.box.checked = false;
-  desk.el.hidden = server.on;
-  $('hostHint').textContent = server.on ? tr`ชิปสมมุติ ไม่มีเงินจริง เปิดห้องแล้วปิดเครื่องนี้ได้ เกมเดินต่อ` : tr`ชิปสมมุติ ไม่มีเงินจริง คนเปิดห้องควรใช้คอมพิวเตอร์ และเปิดหน้านี้ค้างไว้ตลอดเกม`;
+  const on = useServer();
+  $('dealer').hidden = !hasServer || !cloud.me;
+  createHost.desk.el.hidden = on;
+  $('hostHint').textContent = on ? tr`ชิปสมมุติ ไม่มีเงินจริง เปิดห้องแล้วปิดเครื่องนี้ได้ เกมเดินต่อ` : tr`ชิปสมมุติ ไม่มีเงินจริง คนเปิดห้องควรใช้คอมพิวเตอร์ และเปิดหน้านี้ค้างไว้ตลอดเกม`;
   $('mine').hidden = !cloud.me || !serverRooms.length;
   $('mine').replaceChildren(...serverRooms.map(code => h('button', { type: 'button', class: 'btn primary wide', onclick: () => enter(code, cloud.me.name, null, false, false) }, tr`กลับเข้าห้อง ${code} ที่เปิดไว้บนเซิร์ฟเวอร์`)));
 }
@@ -410,11 +410,10 @@ function rulesForm(cfg, cash, { locked = false, closed = false } = {}) { // lock
 }
 // ตัวเลือกของเครื่องที่เปิดห้อง
 const createStart = startForm(0, 0, () => maxSeats({ mode: isTour() && 'tournament', split: createRules.read().split })), createHost = {
-  server: ruleRow(tr`ให้เซิร์ฟเวอร์แจกไพ่ (ทดลอง)`, tr`ปิดเครื่องนี้ได้ เกมเดินต่อ และไม่มีเครื่องของใครเห็นไพ่คนอื่น เพื่อนเข้าด้วยลิงก์เหมือนเดิม ตอนนี้เปิดได้เฉพาะผู้ดูแล`, false),
   desk: ruleRow(tr`ให้เครื่องนี้คุมโต๊ะอย่างเดียว`, tr`ไม่กินที่นั่ง คุณเข้าเล่นและสั่งเกมจากมือถือด้วยบัญชีเดิม ต้องเปิดเครื่องนี้ค้างไว้และตั้งไม่ให้ sleep`, false),
 };
-$('hostBox').append(h('div', { class: 'rules' }, cloud.enabled && [createHost.server.el, createHost.desk.el], createStart.els));
-createHost.server.box.addEventListener('change', () => drawServer());
+$('hostBox').append(h('div', { class: 'rules' }, cloud.enabled && createHost.desk.el, createStart.els));
+$('dealer').addEventListener('change', drawServer);
 const createRules = rulesForm({ split: true, bankSec: 30, anteFrom: 3, breakEvery: 6, lateUntil: 4, buyIn: 100, payTable: savedPay() }, true);
 
 // ตาราง blind ที่แก้ได้ แถวที่ fixed ลงไปแก้ไม่ได้แล้ว anteOf() = กติกา ante ตอนนี้ ถ้าทุกคนจ่ายจะแก้ยอดแต่ละ level ได้
@@ -599,16 +598,20 @@ $('createForm').addEventListener('submit', e => {
   const name = getName();
   if (!name) return;
   if (!createStart.check()) return;
-  const old = !createHost.server.on && savedRoom(); // ห้องบนเซิร์ฟเวอร์ไม่ทับห้องที่เก็บในเครื่องนี้
-  if (old && !confirm(tr`ห้อง ${old.code} ที่เปิดค้างไว้จะหายไป เปิดห้องใหม่เลยไหม`)) return;
   const v = id => +$(id).value;
   const { at, min } = createStart.read(), cfg = { mode: e.target.elements.mode.value, stack: v('stack'), sb: v('sb'), turnSec: v('turnSec'), ...createTour.read(), ...createRules.read() };
   if (isTour()) keepPay(cfg);
-  if (createHost.server.on) return openOnServer(name, { cfg, startAt: at, startMin: min }, e.target.querySelector('button:not([type=button])'));
+  const info = { cfg, startAt: at, startMin: min };
+  if (useServer()) openOnServer(name, info, e.target.querySelector('button:not([type=button])')); else openHere(name, info);
+});
+// เครื่องนี้แจกไพ่เอง เก็บได้ทีละห้อง
+function openHere(name, info) {
+  const old = savedRoom();
+  if (old && !confirm(tr`ห้อง ${old.code} ที่เปิดค้างไว้จะหายไป เปิดห้องใหม่เลยไหม`)) return;
   const code = newCode();
   if (meetFor?.kind === 'online') linkMeet({ room: code });
-  enter(code, name, { desk: createHost.desk.on, startAt: at, startMin: min, cfg });
-});
+  enter(code, name, { desk: !createHost.desk.el.hidden && createHost.desk.on, ...info });
+}
 async function openOnServer(name, info, btn) {
   btn.disabled = true;
   try {
@@ -617,7 +620,8 @@ async function openOnServer(name, info, btn) {
     enter(code, name, null, false, false);
   } catch (e) {
     if (!e.status && !e.code) console.warn(e);
-    openDialog(h('p', {}, e.status === 403 ? tr`บัญชีนี้เปิดห้องบนเซิร์ฟเวอร์ไม่ได้ ตอนนี้เปิดได้เฉพาะผู้ดูแล` : tr`ต่อเซิร์ฟเวอร์แจกไพ่ไม่ได้ ลองใหม่อีกครั้ง หรือปิดตัวเลือกให้เซิร์ฟเวอร์แจกไพ่ แล้วเปิดห้องแบบเดิม`));
+    openDialog(h('h2', {}, tr`เซิร์ฟเวอร์แจกไพ่ยังไม่ตอบ`), h('p', {}, tr`ลองเปิดห้องอีกครั้ง หรือให้เครื่องนี้แจกไพ่แทน ต้องเปิดหน้าเว็บนี้ค้างไว้จนเลิกเล่น`),
+      h('button', { class: 'btn primary wide', onclick: () => { dlg.close(); openHere(name, info); } }, tr`ให้เครื่องนี้แจกไพ่แทน`));
   } finally { btn.disabled = false; }
 }
 $('joinForm').addEventListener('submit', e => {
@@ -685,6 +689,7 @@ const BYE = {
   closed: 'เจ้าห้องปิดห้องแล้ว',
   gone: 'ไม่มีห้องนี้แล้ว เจ้าห้องอาจปิดไปแล้ว หรือรหัสไม่ถูก',
   kicked: 'เจ้าห้องเชิญคุณออกจากห้อง',
+  rest: 'ห้องนี้ไม่มีใครเล่นมาพักใหญ่ เลยหยุดพักไว้ให้ กดเข้าห้องเมื่อพร้อม เกมยังอยู่ครบ',
   replaced: 'คุณเปิดห้องนี้ในอีกแท็บหรืออีกเครื่องแล้ว หน้านี้จึงหยุดทำงาน',
   same: 'แท็บนี้ใช้ตัวตนเดียวกับเจ้าห้อง ถ้าอยากเล่นอีกคนในเครื่องเดียวกัน ให้เติม ?p=2 ก่อนเครื่องหมาย # ในลิงก์',
 };
@@ -699,7 +704,7 @@ function onStatus(s) {
   if (s === 'sameuser') return askTake(net.code);
   if (s === 'ended') return exit(tr`คุณสั่งปิดห้องจากอีกเครื่องแล้ว`);
   if (s === 'weakhost' && net?.server) s = 'silent';
-  if (BYE[s]) { history.replaceState(null, '', location.pathname + location.search); return showHome(tr(BYE[s])); }
+  if (BYE[s]) { if (s !== 'rest') history.replaceState(null, '', location.pathname + location.search); return showHome(tr(BYE[s])); } // ห้องที่พักไว้ยังอยู่ หน้าแรกจึงเหลือรหัสกับปุ่มเข้าห้อง
   $('notice').hidden = !NOTICE[s];
   $('notice').textContent = tr(NOTICE[s] || '');
   gate.note(tr(NOTICE[s] || ''));
