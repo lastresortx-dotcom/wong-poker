@@ -71,6 +71,7 @@ textarea { resize: vertical; line-height: 1.45; }
 .modes b { display: block; font-size: 1.05rem; }
 .modes input:checked + span { border-color: var(--call); background: var(--call); color: #fff; }
 .modes input:focus-visible + span { outline: 3px solid var(--pink); outline-offset: 2px; }
+.modes legend:not(.sr) { padding: 0 0 8px; font-size: .95rem; font-weight: 600; }
 
 /* ห้อง */
 #room { height: 100dvh; display: grid; grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr); overflow: hidden; }

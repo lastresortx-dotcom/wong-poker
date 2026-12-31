@@ -198,13 +198,13 @@ function forgetful() {
   return null;
 }
 
-// ห้องบนเซิร์ฟเวอร์: สมาชิกทุกคนเปิดได้ ปิดตัวเลือกไว้ = เครื่องนี้แจกไพ่เองแบบเดิม
+// ห้องบนเซิร์ฟเวอร์: สมาชิกทุกคนเลือกได้ตอนเปิดห้อง ไม่เลือก = เครื่องนี้แจกไพ่เองแบบเดิม
 let serverRooms = [];
-const useServer = () => hasServer && !!cloud.me && createHost.server.on;
+const useServer = () => hasServer && !!cloud.me && $('createForm').elements.dealer.value === 'server';
 function drawServer() {
-  const { server, desk } = createHost, on = useServer();
-  server.el.hidden = !hasServer || !cloud.me;
-  desk.el.hidden = on;
+  const on = useServer();
+  $('dealer').hidden = !hasServer || !cloud.me;
+  createHost.desk.el.hidden = on;
   $('hostHint').textContent = on ? tr`ชิปสมมุติ ไม่มีเงินจริง เปิดห้องแล้วปิดเครื่องนี้ได้ เกมเดินต่อ` : tr`ชิปสมมุติ ไม่มีเงินจริง คนเปิดห้องควรใช้คอมพิวเตอร์ และเปิดหน้านี้ค้างไว้ตลอดเกม`;
   $('mine').hidden = !cloud.me || !serverRooms.length;
   $('mine').replaceChildren(...serverRooms.map(code => h('button', { type: 'button', class: 'btn primary wide', onclick: () => enter(code, cloud.me.name, null, false, false) }, tr`กลับเข้าห้อง ${code} ที่เปิดไว้บนเซิร์ฟเวอร์`)));
@@ -410,11 +410,10 @@ function rulesForm(cfg, cash, { locked = false, closed = false } = {}) { // lock
 }
 // ตัวเลือกของเครื่องที่เปิดห้อง
 const createStart = startForm(0, 0, () => maxSeats({ mode: isTour() && 'tournament', split: createRules.read().split })), createHost = {
-  server: ruleRow(tr`ให้เซิร์ฟเวอร์แจกไพ่`, tr`ปิดเครื่องนี้ได้ เกมเดินต่อ และไม่มีเครื่องของใครเห็นไพ่คนอื่น ถ้าปิดข้อนี้ เครื่องนี้จะแจกไพ่เอง ต้องเปิดหน้าเว็บค้างไว้`, true),
   desk: ruleRow(tr`ให้เครื่องนี้คุมโต๊ะอย่างเดียว`, tr`ไม่กินที่นั่ง คุณเข้าเล่นและสั่งเกมจากมือถือด้วยบัญชีเดิม ต้องเปิดเครื่องนี้ค้างไว้และตั้งไม่ให้ sleep`, false),
 };
-$('hostBox').append(h('div', { class: 'rules' }, cloud.enabled && [createHost.server.el, createHost.desk.el], createStart.els));
-createHost.server.box.addEventListener('change', () => drawServer());
+$('hostBox').append(h('div', { class: 'rules' }, cloud.enabled && createHost.desk.el, createStart.els));
+$('dealer').addEventListener('change', drawServer);
 const createRules = rulesForm({ split: true, bankSec: 30, anteFrom: 3, breakEvery: 6, lateUntil: 4, buyIn: 100, payTable: savedPay() }, true);
 
 // ตาราง blind ที่แก้ได้ แถวที่ fixed ลงไปแก้ไม่ได้แล้ว anteOf() = กติกา ante ตอนนี้ ถ้าทุกคนจ่ายจะแก้ยอดแต่ละ level ได้
