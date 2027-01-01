@@ -1,6 +1,7 @@
 import './env.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { Room, Line, newRoom, okToken } from '../server/room.js';
 import { Login, RoomCloud, whoIs } from '../server/cloud.js';
 import { newCode, onServer, parseCode } from '../js/net.js';
@@ -315,6 +316,15 @@ test('เซิร์ฟเวอร์: สมัครตัวตนของ
   db.users.clear();
   await assert.rejects(new Login(kv).pass(), { code: 'wrong' }); assert.equal(db.users.size, 0); // บัญชีหาย ไม่แอบสร้างใหม่
 }));
+
+test('กฎของฐานข้อมูล: ผลเกม ดวง และมือ เขียนได้เฉพาะตัวตนของเซิร์ฟเวอร์', async () => {
+  const rules = await readFile(new URL('../firestore.rules', import.meta.url), 'utf8');
+  assert.match(rules, /function server\(\) \{ return signed\(\) && uid\(\) == '[A-Za-z0-9]{28}'; \}/);
+  for (const what of ['/games/{id}', '/players/{pid}/luck/{game}', '/players/{pid}/hands/{game}']) {
+    const part = rules.split(`match ${what} {`)[1].split('\n    }')[0], writes = part.match(/allow (create|update)[^:]*: if [^\n]*/g);
+    assert.ok(writes.length && writes.every(x => /: if server\(\) && /.test(x)), what);
+  }
+});
 
 test('รหัสห้อง: ห้องบนเซิร์ฟเวอร์ขึ้นต้นด้วย L ห้องแบบเดิมไม่มีทางซ้ำ', () => {
   for (let i = 0; i < 300; i++) {

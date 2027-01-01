@@ -16,7 +16,7 @@ service cloud.firestore {
     function admin() { return member() && has('admins', uid()); }
     function mypid() { return before('joins', uid()).pid; }
     // เซิร์ฟเวอร์แจกไพ่: ตัวตนเดียวที่ส่งผลเกมได้ uid นี้ไม่ใช่ความลับ ดูได้ที่ (ที่อยู่เซิร์ฟเวอร์)/account
-    function server() { return signed() && uid() == 'SERVER_UID'; }
+    function server() { return signed() && uid() == 'kJZz6zvwonRaR7gt66rBn09hxjT2'; }
     function goodName() {
       return data().name is string && data().name.size() >= 1 && data().name.size() <= 16
         && !data().name.matches('.*/.*') && data().key == data().name.lower();
