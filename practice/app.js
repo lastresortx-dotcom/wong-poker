@@ -32,7 +32,7 @@ worker.onmessage = ({ data: { id, a, error } }) => {
 worker.onerror = e => { failed = e.message; draw(); };
 
 // ---------- เดินเกม ----------
-function begin() { G = new Game({ mode: set.mode, hands: +set.hands, pool: +set.pool }); tip = pending = last = null; log = []; skip = over = false; failed = ''; draw(); run(); }
+function begin() { G = new Game({ mode: set.mode, hands: +set.hands, pool: +set.pool }); tip = pending = last = null; log = []; skip = over = false; failed = ''; draw(); scrollTo(0, 0); run(); }
 function run() {
   clearTimeout(timer);
   if (!G || over || dlg.open) return;
@@ -100,7 +100,7 @@ function draw() {
       h('div', {}, h('small', {}, 'ได้เงิน'), h('b', {}, live <= G.prizes.length ? 'ทุกคนที่เหลือ' : `${G.prizes.length} คน`)),
       h('div', {}, h('small', {}, 'มือที่'), h('b', {}, s.handNo)),
       h('nav', {}, h('button', { onclick: structure }, 'Blind และรางวัล'), h('button', { onclick: review }, 'ตาที่เล่นไป'), h('button', { onclick: () => ask2('เลิกทัวร์นี้ กลับหน้าแรกไหม', home) }, 'เลิก'))),
-    h('section', { class: 'left' }, table(P), bar()),
+    h('section', { class: 'left' }, table(P), strip(), bar()),
     side(P)));
 }
 function table(P) {
@@ -117,6 +117,12 @@ function table(P) {
   const pot = res ? res.pot : s.players.reduce((t, p) => t + p.total, 0) + s.ante;
   const say = res ? res.wins.map(w => `${s.players.find(p => p.id === w.id).name} ได้ ${one(w.amount / s.bb)} BB${w.hand ? ' · ' + w.hand : ''}`).join(', ') : '';
   return h('div', { class: 'felt' }, h('div', { class: 'mid' }, h('div', { class: 'board' }, s.board.map(c => card(c))), h('div', { class: 'pot num' }, `กองกลาง ${one(pot / s.bb)} BB`), h('div', { class: 'say num' }, say)), seats);
+}
+// จอแคบ: คำแนะนำย่อเหนือปุ่ม แตะแล้วเลื่อนลงไปดูตารางเต็ม
+function strip() {
+  const t = tip, show = t && G.mine && set.tip === 'before', x = show && t.list[t.pick], e = show && (t.eq ?? t.eqCalled), v = last && (last.same ? 'ตรงกับคำแนะนำ' : last.ok ? 'ใกล้เคียงคำแนะนำ' : 'แนะนำ ' + last.best);
+  return h('button', { class: 'strip num', 'aria-label': 'ดูคำแนะนำเต็ม', onclick: () => $('.side').scrollIntoView({ behavior: 'smooth' }) },
+    show ? [h('b', {}, label(x)), h('span', {}, `${e == null ? '' : `ชนะ ${pct(e)} · `}EV ${sign(x.ev)} BB`)] : h('span', { class: 'dim' }, failed ? 'ตานี้ไม่มีคำแนะนำ' : G.mine && !pending ? tip ? 'ตาคุณ ตัดสินใจก่อน' : 'กำลังคิด' : v ? `ตาล่าสุด ${label(last)}: ${v}` : 'รอถึงตาคุณ'), h('span', { class: 'more' }, 'ดูเต็ม ↓'));
 }
 function bar() {
   const { s } = G, me = G.t.byId(G.me);

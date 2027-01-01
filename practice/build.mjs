@@ -9,4 +9,5 @@ let html = readFileSync(here + 'page.html', 'utf8');
 for (const [tag, text] of [['/*CSS*/', readFileSync(here + 'page.css', 'utf8')], ['/*WORKER*/', 'window.WORKER=' + safe(JSON.stringify(pack('worker.js')))], ['/*APP*/', safe(pack('app.js'))]]) html = html.replace(tag, () => text);
 mkdirSync(out, { recursive: true });
 writeFileSync(out + '/tournament-practice.html', html);
+writeFileSync(here + 'index.html', html); // หน้าที่เปิดจากลิงก์บนเว็บ ต้อง commit ทุกครั้งที่แก้
 console.log(out + '/tournament-practice.html', Math.round(html.length / 1024) + ' KB');
