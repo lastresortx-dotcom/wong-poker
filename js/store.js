@@ -29,12 +29,12 @@ export const fail = code => { throw new CloudError(code); };
 
 // ---------- REST ----------
 
-export async function call(url, body, token, form) {
+export async function call(url, body, token, form, more) { // more = header เพิ่ม
   let r;
   try {
     r = await fetch(url, {
       method: body ? 'POST' : 'GET',
-      headers: { ...(body && { 'Content-Type': form ? 'application/x-www-form-urlencoded' : 'application/json' }), ...(token && { Authorization: 'Bearer ' + token }) },
+      headers: { ...(body && { 'Content-Type': form ? 'application/x-www-form-urlencoded' : 'application/json' }), ...(token && { Authorization: 'Bearer ' + token }), ...more },
       body: body && (form ? new URLSearchParams(body) : JSON.stringify(body)), signal: AbortSignal.timeout?.(12000),
     });
   } catch { fail('offline'); }

@@ -2,6 +2,7 @@
 import firebase from '../js/cloud-config.js';
 
 // ปิด js/cloud.js ซึ่งจำคนที่ login ไว้คนเดียวทั้งเครื่อง หลายห้องใช้เครื่องเดียวกันจะปนกัน แต่ละห้องมีของตัวเองใน cloud.js ของโฟลเดอร์นี้
+export const { apiKey } = firebase; // ใช้ตอนเซิร์ฟเวอร์ login ในชื่อตัวเอง (cloud.js ของโฟลเดอร์นี้) ไม่ใช่ความลับ
 firebase.apiKey = '';
 
 const set = (name, value) => { if (typeof globalThis[name] === 'undefined') Object.defineProperty(globalThis, name, { value, configurable: true, writable: true }); };

@@ -21,7 +21,7 @@ export function overviewUI({ h, openDialog }) {
       box.replaceChildren(...[
         !(seen && days) && h('p', { class: 'warnbox' }, tr`ยังไม่ได้เปิดส่วนนี้ในฐานข้อมูล วางไฟล์ firestore.rules ล่าสุดใน Firebase → Firestore Database → Rules แล้วกด Publish`),
         table(['', tr`วันนี้`, tr`7 วัน`], [seen && [tr`คนเข้าเว็บ`, v.today, v.week], [tr`เกมที่เล่น`, g.today, g.week]].filter(Boolean)),
-        h('p', { class: 'hint' }, tr`7 วันนับรวมวันนี้ เกมนับเฉพาะที่เก็บสถิติ คือมีคน login เล่นด้วยกันอย่างน้อย 2 คน`),
+        h('p', { class: 'hint' }, tr`7 วันนับรวมวันนี้ เกมนับเฉพาะที่เก็บสถิติ คือห้องที่เซิร์ฟเวอร์แจกไพ่ และมีคน login เล่นด้วยกันอย่างน้อย 2 คน`),
         days && h('h3', {}, tr`ฟีเจอร์ที่มีคนใช้`),
         days && table([tr`ฟีเจอร์`, tr`7 วัน`, tr`30 วัน`], features(days, now).map(f => [NAME()[f.what], f.week, f.month])),
         days && h('p', { class: 'hint' }, tr`หนึ่งคนนับวันละครั้งต่อฟีเจอร์ต่อเครื่อง เป็นยอดรวม ไม่มีชื่อว่าใครใช้`),

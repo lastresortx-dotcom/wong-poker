@@ -15,6 +15,8 @@ service cloud.firestore {
     function member() { return account() && !('wait' in before('players', before('joins', uid()).pid)); }
     function admin() { return member() && has('admins', uid()); }
     function mypid() { return before('joins', uid()).pid; }
+    // เซิร์ฟเวอร์แจกไพ่: ตัวตนเดียวที่ส่งผลเกมได้ uid นี้ไม่ใช่ความลับ ดูได้ที่ (ที่อยู่เซิร์ฟเวอร์)/account
+    function server() { return signed() && uid() == 'SERVER_UID'; }
     function goodName() {
       return data().name is string && data().name.size() >= 1 && data().name.size() <= 16
         && !data().name.matches('.*/.*') && data().key == data().name.lower();
@@ -87,26 +89,24 @@ service cloud.firestore {
         && data().uid == uid() && data().pid == before('joins', uid()).pid;
     }
 
-    // ผลเกม: เจ้าห้องเป็นคนส่ง และแก้ได้เฉพาะเกมของตัวเอง
+    // ผลเกม: เซิร์ฟเวอร์ที่แจกไพ่เป็นคนส่งเท่านั้น สมาชิกเขียนหรือแก้เองไม่ได้ host = ใครเปิดห้อง
     match /games/{id} {
-      allow read: if member();
-      allow create: if member() && data().host == uid() && data().at is int && data().at < request.time.toMillis() + 86400000;
-      allow update: if member() && resource.data.host == uid() && data().host == uid() && data().at == resource.data.at;
+      allow read: if server() || member();
+      allow create: if server() && data().at is int && data().at < request.time.toMillis() + 86400000;
+      allow update: if server() && data().at == resource.data.at;
       allow delete: if admin();
     }
 
-    // เช็คดวง: แต่ละเกมได้คู่และติดคู่กี่ครั้ง เจ้าห้องของเกมนั้นเป็นคนส่ง อ่านได้แค่เจ้าตัว
+    // เช็คดวง: แต่ละเกมได้คู่และติดคู่กี่ครั้ง เซิร์ฟเวอร์เป็นคนส่ง อ่านได้แค่เจ้าตัว
     match /players/{pid}/luck/{game} {
       allow read: if member() && mypid() == pid;
-      allow create, update: if member() && later('games', game).host == uid()
-        && data().at == later('games', game).at
+      allow create, update: if server() && data().at == later('games', game).at
         && data().keys().hasOnly(['at', 'n', 'pp', 'f', 't', 'r']) && data().n is int;
     }
-    // มือของแต่ละคนไว้วิเคราะห์: เจ้าห้องของเกมนั้นส่งให้หลังเลิกเล่น อ่านได้แค่เจ้าตัว
+    // มือของแต่ละคนไว้วิเคราะห์: เซิร์ฟเวอร์ส่งให้หลังเลิกเล่น อ่านได้แค่เจ้าตัว
     match /players/{pid}/hands/{game} {
       allow read: if member() && mypid() == pid;
-      allow create, update: if member() && later('games', game).host == uid() && pid in later('games', game).pids
-        && data().at == later('games', game).at
+      allow create, update: if server() && data().at == later('games', game).at && pid in later('games', game).pids
         && data().keys().hasOnly(['at', 'mode', 'paid', 'ko', 'n', 'net', 'list']) && data().n is int
         && data().list is string && data().list.size() < 900000;
     }
@@ -144,7 +144,7 @@ service cloud.firestore {
         return data().keys().hasOnly(['pid', 'month', 'name', 'd']) && data().pid == mypid() && data().name == before('players', mypid()).name
           && (adds(now, old) || adds(now - duration.value(1, 'd'), old));
       }
-      allow read: if member();
+      allow read: if server() || member();
       allow create: if member() && valid({});
       allow update: if member() && valid(resource.data.d);
     }
@@ -181,16 +181,18 @@ service cloud.firestore {
       allow delete: if member() && resource.data.pid == mypid() || admin();
     }
 
-    // ตั๋วเข้างาน onsite ที่ได้จาก satellite: ออกได้ในชื่อตัวเองเท่านั้น และใช้ได้เฉพาะงานของคนออก ปลอมมาก็ใช้กับงานคนอื่นไม่ได้
+    // ตั๋วเข้างาน onsite ที่ได้จาก satellite: ออกได้ในชื่อตัวเองเท่านั้น (ห้องบนเซิร์ฟเวอร์ เซิร์ฟเวอร์ออกให้ในชื่อคนเปิดห้อง) และใช้ได้เฉพาะงานของคนออก ปลอมมาก็ใช้กับงานคนอื่นไม่ได้
     // เห็นแค่คนออกกับคนถือ คนถือหรือคนออกโอนให้สมาชิกคนอื่นได้ คนออกเป็นคนกดใช้
     match /passes/{id} {
       function free() { return resource.data.used == '' && resource.data.till > request.time; }
       function holder() { return has('players', data().to) && !('wait' in before('players', data().to)) && data().toName == before('players', data().to).name; }
-      allow get: if member() && (resource == null || resource.data.to == mypid() || resource.data.from == mypid());
+      function giver() { return server() ? has('players', data().from) && data().fromName is string && data().fromName.size() <= 16
+        : member() && data().from == mypid() && data().fromName == before('players', mypid()).name; }
+      allow get: if server() || member() && (resource == null || resource.data.to == mypid() || resource.data.from == mypid());
       allow list: if member() && (resource.data.to == mypid() || resource.data.from == mypid());
-      allow create: if member() && id.matches('[a-z0-9]{16}_[a-z0-9]{12}')
+      allow create: if giver() && id.matches('[a-z0-9]{16}_[a-z0-9]{12}')
         && data().keys().hasOnly(['from', 'fromName', 'to', 'toName', 'value', 'at', 'till', 'used', 'event', 'usedAt'])
-        && data().from == mypid() && data().fromName == before('players', mypid()).name && has('players', data().to)
+        && has('players', data().to)
         && data().toName is string && data().toName.size() <= 16 && data().value is int && data().value > 0 && data().value <= 10000000
         && data().at is timestamp && data().till is timestamp && data().till <= request.time + duration.value(366, 'd')
         && data().used == '' && data().event == '' && data().usedAt == null;

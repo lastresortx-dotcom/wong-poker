@@ -620,7 +620,7 @@ async function openOnServer(name, info, btn) {
     enter(code, name, null, false, false);
   } catch (e) {
     if (!e.status && !e.code) console.warn(e);
-    openDialog(h('h2', {}, tr`เซิร์ฟเวอร์แจกไพ่ยังไม่ตอบ`), h('p', {}, tr`ลองเปิดห้องอีกครั้ง หรือให้เครื่องนี้แจกไพ่แทน ต้องเปิดหน้าเว็บนี้ค้างไว้จนเลิกเล่น`),
+    openDialog(h('h2', {}, tr`เซิร์ฟเวอร์แจกไพ่ยังไม่ตอบ`), h('p', {}, tr`ลองเปิดห้องอีกครั้ง หรือให้เครื่องนี้แจกไพ่แทน ต้องเปิดหน้าเว็บนี้ค้างไว้จนเลิกเล่น และห้องนั้นไม่เก็บสถิติและอันดับ`),
       h('button', { class: 'btn primary wide', onclick: () => { dlg.close(); openHere(name, info); } }, tr`ให้เครื่องนี้แจกไพ่แทน`));
   } finally { btn.disabled = false; }
 }
@@ -1463,7 +1463,7 @@ function drawBar() {
         n < 2 ? h('button', { class: 'btn primary', onclick: invite }, tr`ชวนเพื่อน`) : btn(auto ? tr`เริ่มเลย` : tr`เริ่มเกม`, { t: 'start' })));
     else if (my) out.push(note(tr`มากันแล้ว ${n} คน${auto ? tr` เปิดหน้านี้รอไว้ได้เลย` : tr` รอเจ้าห้องกดเริ่ม`}`));
     else out.push(...watching(v, my, note, btn));
-    if (v.stats) out.push(h('p', { class: 'hint' }, !v.stats.on ? tr`เจ้าห้องยังไม่ได้ login ห้องนี้จะไม่เก็บสถิติ` : tr`เก็บสถิติให้ ${v.stats.n} คนที่ login${v.stats.n < 2 ? tr` (ต้องมีอย่างน้อย 2 คน)` : ''}${v.stats.mine || isDesk() ? '' : tr` ไม่รวมคุณ`}`));
+    if (v.stats) out.push(h('p', { class: 'hint' }, !v.stats.on ? tr`เครื่องของเจ้าห้องแจกไพ่เอง ห้องนี้จึงไม่เก็บสถิติและอันดับ` : tr`เก็บสถิติให้ ${v.stats.n} คนที่ login${v.stats.n < 2 ? tr` (ต้องมีอย่างน้อย 2 คน)` : ''}${v.stats.mine || isDesk() ? '' : tr` ไม่รวมคุณ`}`));
     if (v.queue.n && my) out.push(note(tr`รอคิว: ${v.queue.names.join(', ')}`));
   } else if (v.phase === 'finished') {
     out.push(h('div', { class: 'acts' }, h('button', { class: 'btn', onclick: scores }, tr`ดูอันดับ`), v.recap && h('button', { class: 'btn', onclick: () => net.do({ t: 'recap' }) }, tr`ไฮไลต์`), h('button', { class: 'btn', onclick: () => askSeason() }, tr`คะแนนสะสม`)));

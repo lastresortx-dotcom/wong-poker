@@ -53,8 +53,6 @@ export class ServerClient extends Client {
   tryDirect(round) {
     const link = round.link = new Link(`${cfg.url.replace(/^http/, 'ws')}/room/${this.code}`);
     this.use(round, link, false);
-    // ผลเกมส่งในชื่อเจ้าห้อง บัตรผ่านหมดอายุทุกชั่วโมง เซิร์ฟเวอร์จึงขอใบใหม่ได้ ขอได้เฉพาะเซิร์ฟเวอร์ ห้องแบบเดิมไม่มีทางนี้
-    link.on('data', m => { if (m?.t === 'auth') this.proof().then(pass => { if (pass) link.send({ t: 'auth', pass }); }); });
     link.on('close', () => { if (round === this.round && !this.conn) { this.hangUp(); this.retry(); } }); // ต่อไม่ติดตั้งแต่แรก
   }
   tryRelay() {}

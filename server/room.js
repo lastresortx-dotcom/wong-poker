@@ -49,7 +49,6 @@ export class Room extends Host {
     super({ code: saved.code, saved, cloud, token: randomToken(), name: '', onView: none, onSay: none, onHistory: none, onSeason: none, onRecap: none, onChat: none, onFace: none,
       onStatus: s => { if (s === 'ended') this.end(); } });
     Object.assign(this, { owner: saved.owner, keep, onEnd });
-    cloud.onNeed = () => { for (const [c, i] of this.conns) if (i.token && this.isBoss(i.token)) this.send(c, { t: 'auth' }); };
     clearInterval(this.beat); // เก็บทุกครั้งที่เกมเปลี่ยนอยู่แล้ว ไม่ต้องเก็บซ้ำทุก 2 วินาที
   }
   openPeer() {}
@@ -62,13 +61,10 @@ export class Room extends Host {
   }
   isBoss(token) { return this.owner ? token === this.owner : super.isBoss(token); }
   command(token, m, name) {
-    if (m.t === 'auth') { if (this.isBoss(token) && typeof m.pass === 'string') this.cloud.readTicket?.(m.pass).catch(() => {}); return; } // เครื่องตอบเอง ไม่ใช่คนกด
     this.movedAt = Date.now();
     if (m.t === 'rules' && this.owner) m = { ...m, rules: { ...m.rules, tix: 0 } };
     return super.command(token, m, name);
   }
-  // เจ้าห้องยังไม่เข้ามาก็ยังอ่านไม่ได้ รอไว้ก่อน ไม่งั้นต้องรออีกชั่วโมง
-  async loadBadges(now) { if (this.cloud.ready) await super.loadBadges(now); }
   save() { if (!this.closed) this.keep?.({ code: this.code, owner: this.owner, savedAt: Date.now(), state: this.table.s }); }
   // เลิกเล่นแล้ว: ส่งผลรอบสุดท้ายพร้อมมือของแต่ละคน
   finish() { this.upload(this.table.cash, true); }

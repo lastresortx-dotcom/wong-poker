@@ -1,11 +1,11 @@
 // บัญชีผู้เล่นและผลเกมบน Firebase เรียกผ่าน REST ตรงๆ ไม่ต้องโหลด SDK
 import cfg from './cloud-config.js';
-import { ROOT, base, CloudError, fail, call, pack, unpackAll, get, find, commit, put, del, runQuery, gamesIn, quizOf, gameWrites, passWrite, BACK, RENAME_DAYS, random } from './store.js';
+import { ROOT, base, CloudError, fail, call, pack, unpackAll, get, find, commit, put, del, runQuery, gamesIn, quizOf, passWrite, BACK, RENAME_DAYS, random } from './store.js';
 import { dayOf } from './daily.js';
 import { firstUse } from './usage.js';
 
 const profile = new URLSearchParams(location.search).get('p') || '';
-const KEY = 'poker-auth' + profile, HOLD = 'poker-hold' + profile, UNSENT = 'poker-unsent' + profile, SEEN = 'poker-seen' + profile, UNSENT_PASS = 'poker-passes' + profile, USED = 'poker-used' + profile;
+const KEY = 'poker-auth' + profile, HOLD = 'poker-hold' + profile, SEEN = 'poker-seen' + profile, UNSENT_PASS = 'poker-passes' + profile, USED = 'poker-used' + profile;
 const AUTH = cfg.authUrl || 'https://identitytoolkit.googleapis.com/v1', TOKEN = cfg.tokenUrl || 'https://securetoken.googleapis.com/v1';
 export { CloudError, RENAME_DAYS };
 
@@ -138,7 +138,7 @@ export async function sync() {
   if (p.uid !== me.uid) return setMe(null);
   if (p.wait) { setHold({ ...me }); return setMe(null); }
   setMe({ ...me, name: p.name, login: p.login }); face = p.face || '';
-  flush(); flushPasses();
+  flushPasses();
 }
 
 // วันที่เปลี่ยนชื่อได้อีกครั้ง (null = ตอนนี้เลย)
@@ -349,36 +349,6 @@ export async function luckVote(month, mine, retry = true) {
   return next;
 }
 
-// ส่งไม่สำเร็จเก็บไว้ในเครื่องก่อน แล้วลองใหม่ครั้งหน้า
-export function saveGame(doc) {
-  keep(UNSENT, { ...load(UNSENT, {}), [doc.id]: doc });
-  return flush();
-}
-const KEEP_LUCK = 30 * 864e5;
-let flushing = null, again = false;
-export function flush() {
-  if (flushing) { again = true; return flushing; }
-  return flushing = (async () => {
-    do {
-      again = false;
-      for (const [id, doc] of Object.entries(load(UNSENT, {}))) {
-        if (!me || doc.host !== me.uid) continue;
-        const [game, ...own] = gameWrites(doc).map(w => put(...w));
-        let sent = false;
-        try {
-          await commit([game], await token());
-          sent = true;
-          while (own.length) await commit(own.splice(0, 4), await token()); // กฎจำกัดจำนวนครั้งที่เปิดเอกสารอื่นต่อการส่งหนึ่งครั้ง
-        } catch (e) {
-          if (e.code !== 'denied') return;
-          if (sent && doc.at > Date.now() - KEEP_LUCK) continue; // ยังไม่ได้วางกฎใหม่ใน Firebase เก็บไว้ส่งครั้งหน้า
-        }
-        const now = load(UNSENT, {});
-        if (now[id]?.end === doc.end) { delete now[id]; keep(UNSENT, Object.keys(now).length ? now : null); } // ระหว่างส่งอาจมีผลใหม่กว่า
-      }
-    } while (again);
-  })().finally(() => { flushing = null; });
-}
 // ---------- มือของฉัน ----------
 
 // เกมที่มีมือเก็บไว้ ใหม่สุดก่อน ไม่โหลดตัวมือ กฎของฐานข้อมูลให้อ่านได้แค่เจ้าตัว

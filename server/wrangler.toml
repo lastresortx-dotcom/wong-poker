@@ -12,6 +12,10 @@ class_name = "PokerRoom"
 tag = "v1"
 new_sqlite_classes = ["PokerRoom"]
 
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["Account"]
+
 # ตัวจริงที่เว็บใช้: npx wrangler deploy --env live
 [env.live]
 name = "final-table"
@@ -22,3 +26,7 @@ FIREBASE = "on"
 [[env.live.durable_objects.bindings]]
 name = "ROOM"
 class_name = "PokerRoom"
+
+[[env.live.durable_objects.bindings]]
+name = "ACCOUNT"
+class_name = "Account"
