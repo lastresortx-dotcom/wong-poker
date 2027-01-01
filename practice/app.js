@@ -94,10 +94,10 @@ function draw() {
   const { s } = G, P = pos(), b = G.blinds(G.level), nx = G.blinds(G.level + 1), live = s.players.filter(p => p.stack > 0 || p.inHand && s.street !== 'end').length;
   app.replaceChildren(h('div', { class: 'game' },
     h('header', { class: 'top num' },
-      h('div', {}, h('small', {}, `Level ${G.level}`), h('b', {}, `${int(b.sb)}/${int(b.bb)} ante ${int(b.ante)}`)),
+      h('div', {}, h('small', {}, `Level ${G.level}`), h('b', {}, `${int(b.sb)}/${int(b.bb)}`, h('span', { class: 'ante' }, ` ante ${int(b.ante)}`))),
       h('div', {}, h('small', {}, G.toNext > 1 ? `อีก ${G.toNext} มือขึ้นเป็น` : 'มือหน้าขึ้นเป็น'), h('b', {}, `${int(nx.sb)}/${int(nx.bb)}`)),
       h('div', {}, h('small', {}, 'เหลือ'), h('b', {}, `${live} คน`)),
-      h('div', {}, h('small', {}, 'ได้เงิน'), h('b', {}, live <= G.prizes.length ? 'ทุกคนที่เหลือ' : `${G.prizes.length} คน`)),
+      h('div', {}, h('small', {}, 'ได้เงิน'), h('b', {}, live <= G.prizes.length ? 'ทุกคน' : `${G.prizes.length} คน`)),
       h('div', {}, h('small', {}, 'มือที่'), h('b', {}, s.handNo)),
       h('nav', {}, h('button', { onclick: structure }, 'Blind และรางวัล'), h('button', { onclick: review }, 'ตาที่เล่นไป'), h('button', { onclick: () => ask2('เลิกทัวร์นี้ กลับหน้าแรกไหม', home) }, 'เลิก'))),
     h('section', { class: 'left' }, table(P), strip(), bar()),
