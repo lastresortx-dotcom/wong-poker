@@ -1,23 +1,36 @@
 // ทางเข้าของเซิร์ฟเวอร์บน Cloudflare: หนึ่งห้องคือหนึ่ง Durable Object
 import { DurableObject } from 'cloudflare:workers';
 import { Room, Line, newRoom, okToken } from './room.js';
-import { RoomCloud, whoIs } from './cloud.js';
+import { Login, RoomCloud, whoIs } from './cloud.js';
 import { newCode } from '../js/net.js';
+import { CloudError } from '../js/store.js';
 import firebase from '../js/cloud-config.js';
 
 const EMPTY = 60000; // มิลลิวินาที (ตั้ง EMPTY_MS ให้สั้นลงตอนทดสอบได้) ไม่มีใครต่ออยู่นานเท่านี้ หยุดห้องไว้ก่อน จะได้ไม่กินโควตา
 const STILL = 30 * 60000; // (STILL_MS) มีคนเปิดหน้าค้างไว้แต่ไม่มีใครเล่นนานเท่านี้ ก็หยุดห้องเหมือนกัน แท็บที่ลืมปิดทั้งวันกินโควตาฟรีเกือบหมด
 const FORGET = 24 * 3600000; // ไม่มีใครกลับมานานเท่านี้ ปิดห้อง
-const KEEP = 30 * FORGET; // ผลที่ยังส่งไม่ถึง Firebase รอเจ้าห้องกลับมาได้นานเท่านี้
+const KEEP = 30 * FORGET; // ผลที่ยังส่งไม่ถึง Firebase ตอนปิดห้อง ลองส่งใหม่ไปเรื่อยๆ นานเท่านี้
+const AGAIN = [10 * 60000, 6 * 3600000]; // เว้นช่วงลองใหม่สั้นสุดและยาวสุด (AGAIN_MS = สั้นสุดตอนทดสอบ)
 const LOCATION = 'apac-se';
-const setup = env => { if (env.STORE_URL) firebase.storeUrl = env.STORE_URL; }; // Firebase จำลองตอนทดสอบ
+const setup = env => { if (env.STORE_URL) Object.assign(firebase, { storeUrl: env.STORE_URL, authUrl: env.AUTH_URL }); }; // Firebase จำลองตอนทดสอบ
+
+// ตัวตนของเซิร์ฟเวอร์ใน Firebase ทุกห้องมาขอบัตรผ่านจากที่นี่ที่เดียว
+export class Account extends DurableObject {
+  constructor(ctx, env) { super(ctx, env); setup(env); this.login = new Login(ctx.storage.kv); }
+  async pass() { try { return await this.login.pass(); } catch (e) { if (!e.code) console.error(e); return { why: e.code || 'failed' }; } }
+}
+const account = async env => {
+  const r = await env.ACCOUNT.get(env.ACCOUNT.idFromName('server')).pass();
+  if (r.why) throw new CloudError(r.why);
+  return r;
+};
 
 export class PokerRoom extends DurableObject {
   constructor(ctx, env) { super(ctx, env); setup(env); }
   get kv() { return this.ctx.storage.kv; }
   get empty() { return +this.env.EMPTY_MS || EMPTY; }
   get still() { return +this.env.STILL_MS || STILL; }
-  get cloud() { return this.account ??= this.kv.get('boss') ? new RoomCloud(this.kv) : undefined; } // ตัวทดลองไม่มีบัญชี
+  get cloud() { return this.account ??= this.kv.get('boss') ? new RoomCloud(this.kv, () => account(this.env)) : undefined; } // ตัวทดลองไม่มีบัญชี
 
   create({ boss, ...info }) {
     if (this.kv.get('room') || this.kv.get('boss')) return false;
@@ -43,7 +56,7 @@ export class PokerRoom extends DurableObject {
   }
 
   idle() {
-    if (this.cloud?.left) this.cloud.flush(); // ส่งไม่ผ่านรอบก่อน
+    this.cloud?.retry(); // ส่งไม่ผ่านรอบก่อน
     const some = this.room.conns.size > 0, still = this.room.idleFor() >= this.still;
     if (some && !still) { this.busyAt = Date.now(); return; }
     if (!some && Date.now() - this.busyAt < this.empty) return;
@@ -54,20 +67,21 @@ export class PokerRoom extends DurableObject {
   }
   sleep() { clearInterval(this.watch); this.room = null; }
 
-  // ห้องปิดแล้ว ผลที่ยังส่งไม่ถึงเก็บไว้รอเจ้าห้อง
+  // ห้องปิดแล้ว ผลที่ยังส่งไม่ถึงเก็บไว้ลองใหม่ ยิ่งนานยิ่งเว้นห่าง
   async forget() {
     this.sleep();
     this.kv.delete('room');
     await this.cloud?.flush();
-    if (this.cloud?.left) return this.ctx.storage.setAlarm(Date.now() + KEEP);
-    await this.wipe();
+    const at = this.kv.get('closed') || Date.now(), age = Date.now() - at;
+    if (!this.cloud?.left || age > KEEP) return this.wipe();
+    this.kv.put('closed', at);
+    return this.ctx.storage.setAlarm(Date.now() + Math.min(Math.max(age, +this.env.AGAIN_MS || AGAIN[0]), AGAIN[1]));
   }
   async wipe() { this.account = undefined; await this.ctx.storage.deleteAlarm(); await this.ctx.storage.deleteAll(); }
   async alarm() {
     if (this.room) return;
     const room = this.wake();
-    if (!room) return this.wipe();
-    room.finish(); room.stop();
+    if (room) { room.finish(); room.stop(); }
     await this.forget();
   }
 
@@ -108,7 +122,8 @@ async function opener(req, env, m) {
 }
 
 async function answer(req, env) {
-  const [, path, code] = new URL(req.url).pathname.match(/^\/(room)(?:\/([A-Z2-9]{6}))?$/) || [];
+  const { pathname } = new URL(req.url), [, path, code] = pathname.match(/^\/(room)(?:\/([A-Z2-9]{6}))?$/) || [];
+  if (pathname === '/account' && env.FIREBASE === 'on') return Response.json({ uid: (await account(env)).uid }); // ไม่ใช่ความลับ ใช้ใส่ใน firestore.rules
   if (!path) return say(404, 'path');
   if (code && req.headers.get('Upgrade') === 'websocket') return roomOf(env, code).fetch(req);
   if (req.method !== 'POST') return say(405, 'method');

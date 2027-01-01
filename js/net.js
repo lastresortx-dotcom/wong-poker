@@ -48,16 +48,6 @@ export function savedRoom() {
   try { return JSON.parse(localStorage.getItem(SAVE_KEY)); } catch { return null; }
 }
 
-// ห้องเก่าที่เจ้าห้องปิดหน้าไปโดยไม่กดปิดห้อง ส่งผลให้ครบก่อนที่ห้องใหม่จะเขียนทับ
-function sendLeft() {
-  const old = savedRoom(), rec = old?.state?.rec;
-  if (!rec || rec.done || !cloud.me) return;
-  try {
-    const t = new Table(old.state);
-    cloud.saveGame(gameDoc(rec, t, { room: old.code, host: cloud.me.uid, done: t.cash, ended: true, now: old.savedAt }));
-  } catch (e) { console.error(e); }
-}
-
 export class Host {
   constructor({ code, cfg, saved, desk, startAt, startMin, token, name, face = '', theme = '', cloud: own = cloud, onView, onStatus, onSay, onHistory, onSeason, onRecap, onChat, onFace }) {
     Object.assign(this, { code, token, name, onView, onStatus, onSay, onHistory, onSeason, onRecap, onChat, onFace, isHost: true, cloud: own }); // cloud = บัญชีและที่ส่งผล บนเซิร์ฟเวอร์แต่ละห้องมีของตัวเอง
@@ -75,7 +65,6 @@ export class Host {
       // ให้เวลาเพื่อนต่อกลับเข้ามาก่อนนับเวลาตานี้ใหม่
       for (const { s: st } of this.table.tables) if (st.turn) { st.bankOn = false; st.turnMs = st.cfg.turnSec * 1000 + 15000; st.deadline = (st.pausedAt ?? now) + st.turnMs; }
     } else {
-      sendLeft();
       this.table = Table.create(cfg);
       // desk = เครื่องนี้คุมโต๊ะอย่างเดียว ไม่นั่ง เจ้าของบัญชีเข้ามาเล่นและสั่งเกมจากอีกเครื่อง
       this.table.s.desk = !!desk && !!this.cloud.me;
@@ -83,7 +72,7 @@ export class Host {
       this.table.setStart(startAt, now, startMin);
     }
     const st = this.table.s;
-    st.statsOn = this.cloud.enabled ? !!this.cloud.me : null;
+    st.statsOn = this.cloud.enabled ? this.keeps : null;
     if (this.cloud.me && !st.desk) st.accounts[token] = { pid: this.cloud.me.pid, name: this.cloud.me.name }; else delete st.accounts[token];
     this.table.onHand = hand => { try { this.record(hand); } catch (e) { console.error(e); } }; // สถิติพังต้องไม่ทำให้เกมหยุด
     this.badges = new Map(); this.badgesAt = 0; // บัญชี -> เหรียญตรา
@@ -276,12 +265,15 @@ export class Host {
 
   // ---------- สถิติ ----------
 
+  // ฐานข้อมูลรับผลจากเซิร์ฟเวอร์แจกไพ่เท่านั้น เบราว์เซอร์แจกเองไม่มี saveGame ให้เรียก จึงไม่เก็บ
+  get keeps() { return !!this.cloud.me && !!this.cloud.saveGame; }
+
   record(hand) {
     const s = this.table.s;
     tallyHand(s.tally, hand); // นับไว้เสมอ เปิดดูกลางเกมจะได้มีตัวเลขเลย
     if (!this.table.cash) recordHand(s.reel ??= newGame('', 0), hand, id => id); // ไฮไลต์นับทุกคน ไม่ต้อง login
     const now = Date.now(), pidOf = id => s.accounts[this.table.byId(id)?.token]?.pid;
-    if (!this.cloud.me || (!s.rec && hand.rows.filter(r => pidOf(r.id)).length < 2)) return; // เก็บเมื่อมีคน login เล่นด้วยกันอย่างน้อย 2 คน
+    if (!this.keeps || (!s.rec && hand.rows.filter(r => pidOf(r.id)).length < 2)) return; // เก็บเมื่อมีคน login เล่นด้วยกันอย่างน้อย 2 คน
     if (s.rec && this.table.cash && now - s.rec.at > GAME_MS) { this.upload(true); s.rec = null; }
     s.rec ??= newGame(this.cloud.gameId(), now);
     recordHand(s.rec, hand, pidOf);
@@ -325,7 +317,7 @@ export class Host {
 
   upload(done, ended = done) {
     const { rec, accounts } = this.table.s;
-    if (!rec || rec.done || !this.cloud.me) return;
+    if (!rec || rec.done || !this.keeps) return;
     rec.done = done;
     this.noteThemes(rec, accounts);
     this.cloud.saveGame(gameDoc(rec, this.table, { room: this.code, host: this.cloud.me.uid, done, ended, now: Date.now() }));

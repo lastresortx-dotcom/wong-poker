@@ -28,5 +28,9 @@ jobs:
           npx wrangler deploy --env live
           url=$(node -p "require('fs').readFileSync('../js/server-config.js', 'utf8').match(/https:[^']+/)[0]")
           # คนไม่มีบัญชีเปิดห้องไม่ได้ (403) = เวอร์ชันนี้ตอบแล้ว
-          for i in $(seq 24); do [ "$(curl -s -o /dev/null -w '%{http_code}' -X POST -d '{}' "$url/room")" = 403 ] && exit 0; sleep 5; done
-          echo "::error::เซิร์ฟเวอร์ไม่ตอบที่ $url"; exit 1
+          for i in $(seq 24); do [ "$(curl -s -o /dev/null -w '%{http_code}' -X POST -d '{}' "$url/room")" = 403 ] && ok=1 && break; sleep 5; done
+          [ -n "$ok" ] || { echo "::error::เซิร์ฟเวอร์ไม่ตอบที่ $url"; exit 1; }
+          # ฐานข้อมูลรับผลเกมจาก uid นี้เท่านั้น ไม่ใช่ความลับ
+          for i in $(seq 12); do uid=$(curl -s "$url/account" | grep -oE '"uid":"[^"]+"' | cut -d'"' -f4); [ -n "$uid" ] && break; sleep 5; done
+          echo "uid ของเซิร์ฟเวอร์: ${uid:-login Firebase ไม่ได้}"
+          grep -qF "'${uid:-ไม่มี}'" ../firestore.rules || echo "::warning::firestore.rules ยังไม่มี uid ของเซิร์ฟเวอร์ ผลเกมจะรออยู่ในห้อง (ดู FIREBASE.md ข้อ 5)"

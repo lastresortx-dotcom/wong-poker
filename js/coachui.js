@@ -207,16 +207,16 @@ export function coachUI({ h, tiny, openDialog, share, onSignedOut }) {
       body, none(tr`ตัดสินจากสิ่งที่คุณรู้ตอนนั้น ไม่ใช่ผลแพ้ชนะ ไพ่ของคู่แข่งเป็นการประมาณ turn ตัวต่อตัวคำนวณแบบย่อ (คิดไพ่ river ทุกใบ แต่ให้ bet ที่ river ได้ขนาดเดียว) flop ตัวต่อตัวเทียบกับตารางที่คำนวณไว้ ส่วนมือที่มีหลายคน บอกแค่จุดที่พลาดชัด`));
   }
 
-  // id = เกมที่เพิ่งจบ เปิดจากหน้าจบทัวร์ เครื่องเจ้าห้องอาจกำลังส่งมืออยู่
+  // id = เกมที่เพิ่งจบ เปิดจากหน้าจบทัวร์ เซิร์ฟเวอร์อาจกำลังส่งมืออยู่
   return async function show(id = null) {
     cloud.used('coach');
     const me = ++run, box = h('div', { class: 'stackv coach' }, none(tr`กำลังโหลด…`)), pick = h('div', {}), alive = () => me === run && box.isConnected && box.closest('dialog')?.open !== false;
     openDialog(h('div', { class: 'dhead coachtop' }, h('h2', {}, tr`วิเคราะห์มือของฉัน`), h('small', { class: 'only' }, tr`เห็นคนเดียว`)), h('p', { class: 'hint trial' }, tr`ช่วงทดลองใช้ฟรี เปิดรับข้อเสนอแนะ`), pick, box);
     try {
       let games = await cloud.myGames(Date.now() - DAYS * 864e5);
-      for (let i = 0; id && !games.some(g => g.id === id) && i < 5 && alive(); i++) { box.replaceChildren(none(tr`รอเครื่องเจ้าห้องส่งมือมาให้…`)); await wait(2500); games = await cloud.myGames(Date.now() - DAYS * 864e5); }
+      for (let i = 0; id && !games.some(g => g.id === id) && i < 5 && alive(); i++) { box.replaceChildren(none(tr`รอเซิร์ฟเวอร์ส่งมือมาให้…`)); await wait(2500); games = await cloud.myGames(Date.now() - DAYS * 864e5); }
       if (!alive()) return;
-      if (!games.length) return box.replaceChildren(h('p', {}, tr`ยังไม่มีมือให้ดู`), none(tr`เล่น Online แล้วเข้าสู่ระบบไว้ มือของคุณจะมาอยู่ที่นี่หลังจบทัวร์หรือปิดห้อง`));
+      if (!games.length) return box.replaceChildren(h('p', {}, tr`ยังไม่มีมือให้ดู`), none(tr`เล่นในห้องที่เซิร์ฟเวอร์แจกไพ่ มือของคุณจะมาอยู่ที่นี่หลังจบทัวร์หรือปิดห้อง`));
       let turn = 0;
       let got = null;
       const styles = () => got ??= cloud.myStyle(Date.now() - DAYS * 864e5).catch(e => { got = null; throw e; }); // โหลดเมื่อเปิดแท็บสถิติ

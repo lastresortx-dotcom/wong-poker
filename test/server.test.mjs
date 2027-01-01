@@ -2,7 +2,7 @@ import './env.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Room, Line, newRoom, okToken } from '../server/room.js';
-import { RoomCloud, whoIs } from '../server/cloud.js';
+import { Login, RoomCloud, whoIs } from '../server/cloud.js';
 import { newCode, onServer, parseCode } from '../js/net.js';
 import { ServerClient } from '../js/server.js';
 import { until } from './line.mjs';
@@ -110,7 +110,6 @@ test('เซิร์ฟเวอร์: เปิดหน้าค้างไ
   assert.ok(room.idleFor() < 1000 && later(30) >= 30 * 60000 - 1000);
   t.s.handNo++; assert.equal(later(30), 0); assert.ok(later(50) >= 20 * 60000 - 1000); // มือใหม่ = มีคนเล่น
   room.movedAt = 0; a.c.do({ t: 'say', text: 'รอแป๊บ' }); await soon(() => room.idleFor() < 1000);
-  a.c.do({ t: 'auth', pass: 'x' }); room.movedAt = 0; await until(() => false, 50); assert.ok(room.idleFor() > 1000); // เครื่องส่งเอง ไม่ใช่คนกด
   const no = t.s.handNo, phase = t.s.phase;
   Object.assign(t.s, { phase: 'lobby', startAt: Date.now() + 50 * 60000 }); assert.ok(room.idleFor() < 1000); // มารอก่อนเวลานัด
   room.movedAt = 0; t.s.startAt = Date.now() + 5 * 3600000; assert.ok(room.idleFor() > 1000); // นัดอีกนาน ไม่ต้องเปิดค้างไว้
@@ -137,13 +136,14 @@ test('เซิร์ฟเวอร์: ข้อความเสีย ย�
 
 // ---------- บัญชีและการส่งผล ----------
 
-// Firestore จำลอง: ตรวจเท่าที่กฎจริงตรวจในเรื่องที่ห้องใช้ บัตรผ่านปลอมหรือหมดอายุใช้ไม่ได้
+// Firestore จำลอง: ตรวจเท่าที่กฎจริงตรวจในเรื่องที่ห้องใช้ บัตรผ่านปลอมหรือหมดอายุใช้ไม่ได้ ผลเกมรับจากตัวตนของเซิร์ฟเวอร์เท่านั้น
+const SERVER = 'uid-server';
 function firestore(people) {
   const real = globalThis.fetch, docs = new Map(), log = [], b64 = o => btoa(JSON.stringify(o)).replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_');
   const val = v => 'integerValue' in v ? +v.integerValue : 'mapValue' in v ? Object.fromEntries(Object.entries(v.mapValue.fields).map(([k, x]) => [k, val(x)])) : 'arrayValue' in v ? (v.arrayValue.values || []).map(val) : Object.values(v)[0];
   const pack = o => ({ fields: Object.fromEntries(Object.entries(o).map(([k, v]) => [k, typeof v === 'boolean' ? { booleanValue: v } : { stringValue: v }])) });
   const db = {
-    docs, log, down: false, refuse: () => false,
+    docs, log, logins: [], users: new Map(), down: false, old: false, refuse: () => false, // old = ยังไม่ได้วางกฎใหม่
     pass: (name, { exp = 3600, pid = people[name].pid, sig = 'good' } = {}) => `${pid} ${b64({ alg: 'RS256' })}.${b64({ sub: people[name].uid, exp: Math.floor(Date.now() / 1000) + exp })}.${sig}`,
     stop: () => { globalThis.fetch = real; },
   };
@@ -151,24 +151,32 @@ function firestore(people) {
   globalThis.fetch = async (url, { body, headers = {} } = {}) => {
     if (db.down) throw new TypeError('ไม่มีเน็ต');
     const say = (status, x) => new Response(JSON.stringify(x), { status }), no = (status, code) => say(status, { error: { status: code, message: '' } });
+    const what = /accounts:(\w+)/.exec(url)?.[1];
+    if (what) { // บัญชีของเซิร์ฟเวอร์
+      const { email, password } = JSON.parse(body), has = db.users.get(email);
+      db.logins.push(what);
+      if (what === 'signUp' ? has : has?.password !== password) return say(400, { error: { status: 'INVALID_ARGUMENT', message: has ? 'EMAIL_EXISTS' : 'INVALID_LOGIN_CREDENTIALS' } });
+      if (!has) db.users.set(email, { password, uid: db.users.size ? SERVER + db.users.size : SERVER });
+      if (db.lost) { db.lost = false; throw new TypeError('ตอบมาไม่ถึง'); }
+      const { uid } = db.users.get(email);
+      return say(200, { localId: uid, idToken: `${b64({ alg: 'RS256' })}.${b64({ sub: uid, exp: Math.floor(Date.now() / 1000) + 3600 })}.good`, expiresIn: '3600' });
+    }
     const path = decodeURIComponent(new URL(url).pathname.split('/documents')[1]), [, claims, sig] = (headers.Authorization || '').replace('Bearer ', '').split('.');
     let me = null;
     try { const c = JSON.parse(atob(claims.replace(/-/g, '+').replace(/_/g, '/'))); if (sig === 'good' && c.exp * 1000 > Date.now()) me = c.sub; } catch { /* ไม่มีบัตร */ }
     if (!me) return no(401, 'UNAUTHENTICATED');
-    const mine = Object.values(people).find(p => p.uid === me);
+    const mine = Object.values(people).find(p => p.uid === me), server = me === SERVER && !db.old;
+    if (!mine && !server) return no(403, 'PERMISSION_DENIED');
     if (path === ':runQuery') return say(200, [{}]);
     if (path === ':commit') {
       const { writes } = JSON.parse(body), next = writes.map(w => [w.update.name.split('/documents/')[1], val({ mapValue: { fields: w.update.fields } })]);
       log.push(next.map(x => x[0]));
-      for (const [p, d] of next) {
-        const game = p.split('/').pop(), host = p.startsWith('games/') ? d.host : p.startsWith('passes/') ? people[Object.keys(people).find(k => people[k].pid === d.from)]?.uid : docs.get('games/' + game)?.host;
-        if (host !== me || db.refuse(p)) return no(403, 'PERMISSION_DENIED');
-      }
+      if (!server || next.some(([p]) => db.refuse(p) || p.startsWith('players/') && !docs.has('games/' + p.split('/')[3]))) return no(403, 'PERMISSION_DENIED');
       for (const [p, d] of next) docs.set(p, d);
       return say(200, {});
     }
     const [kind, id] = path.slice(1).split('/');
-    if (kind === 'admins' && id !== me || kind === 'players' && mine.wait && id !== mine.pid) return no(403, 'PERMISSION_DENIED');
+    if (kind === 'admins' && id !== me || kind === 'players' && (!mine || mine.wait && id !== mine.pid)) return no(403, 'PERMISSION_DENIED');
     return docs.has(`${kind}/${id}`) ? say(200, pack(docs.get(`${kind}/${id}`))) : no(404, 'NOT_FOUND');
   };
   return db;
@@ -181,19 +189,19 @@ class Kv extends Map {
   list({ prefix }) { return [...this].filter(([k]) => k.startsWith(prefix)).sort(([a], [b]) => a < b ? -1 : 1); }
 }
 const withAccounts = fn => async () => {
-  const people = PEOPLE(), db = firestore(people), kv = new Kv(), rooms = [];
+  const people = PEOPLE(), db = firestore(people), kv = new Kv(), rooms = [], login = new Login(new Kv());
   kv.put('boss', { uid: people.Boss.uid, pid: people.Boss.pid, name: 'Boss' });
-  const open = (cfg = CFG, saved = newRoom({ code: 'LAB234', cfg })) => { const r = new Room(JSON.parse(JSON.stringify(saved)), { cloud: new RoomCloud(kv), keep: x => { r.disk = x; }, onEnd: () => { r.over = true; } }); rooms.push(r); return r; };
-  // คนเข้าห้อง pass = บัตรผ่านที่แสดงตอนเข้า และตอนที่เซิร์ฟเวอร์ขอใบใหม่
-  const enter = async (room, name, { pass = db.pass(name), token = name.padEnd(20, '-'), again = pass } = {}) => {
-    const near = new Pipe(), far = new Pipe(), got = { asked: 0, do: m => near.send(JSON.stringify(m)), close: () => near.close() }; near.other = far; far.other = near;
-    near.addEventListener('message', e => { const m = JSON.parse(e.data); if (m.t === 'view') got.v = m.v; if (m.t === 'bye') got.bye = m.why; if (m.t === 'auth') { got.asked++; if (again) got.do({ t: 'auth', pass: again }); } });
+  const open = (cfg = CFG, saved = newRoom({ code: 'LAB234', cfg })) => { const r = new Room(JSON.parse(JSON.stringify(saved)), { cloud: new RoomCloud(kv, () => login.pass()), keep: x => { r.disk = x; }, onEnd: () => { r.over = true; } }); rooms.push(r); return r; };
+  // คนเข้าห้อง pass = บัตรผ่านที่แสดงตอนเข้า
+  const enter = async (room, name, { pass = db.pass(name), token = name.padEnd(20, '-') } = {}) => {
+    const near = new Pipe(), far = new Pipe(), got = { do: m => near.send(JSON.stringify(m)), close: () => near.close() }; near.other = far; far.other = near;
+    near.addEventListener('message', e => { const m = JSON.parse(e.data); if (m.t === 'view') got.v = m.v; if (m.t === 'bye') got.bye = m.why; });
     room.accept(new Line(far));
     got.do({ t: 'hello', token, name, ticket: pass, anon: !pass });
     await soon(() => got.v || got.bye, name + ' ไม่ได้คำตอบ');
     return got;
   };
-  try { await fn({ db, kv, open, enter, people }); } finally { for (const r of rooms) r.stop(); db.stop(); }
+  try { await fn({ db, kv, open, enter, people, login }); } finally { for (const r of rooms) r.stop(); db.stop(); }
 };
 // เล่นมือเดียวจบ: ทุกคนหมอบให้คนสุดท้าย
 async function oneHand(room, list) {
@@ -228,7 +236,7 @@ test('เซิร์ฟเวอร์: ห้องที่ใช้บัญ
   assert.ok(room.table.s.desk && !room.over);
 }));
 
-test('เซิร์ฟเวอร์: ปิดห้องแล้วส่งใบผลก่อน ตามด้วยมือของแต่ละคน ในชื่อเจ้าห้อง', withAccounts(async ({ db, kv, open, enter, people }) => {
+test('เซิร์ฟเวอร์: ปิดห้องแล้วส่งใบผลก่อน ตามด้วยมือของแต่ละคน ในชื่อของเซิร์ฟเวอร์', withAccounts(async ({ db, kv, open, enter, people }) => {
   const room = open(), list = [await enter(room, 'Boss'), await enter(room, 'Ann'), await enter(room, 'Cat')];
   list[0].do({ t: 'start' });
   await soon(() => room.table.s.phase === 'playing');
@@ -247,39 +255,65 @@ test('เซิร์ฟเวอร์: ปิดห้องแล้วส่
   assert.equal(kv.has('room'), false);
 }));
 
-test('เซิร์ฟเวอร์: เจ้าห้องไม่อยู่ ผลรอในห้อง แล้วส่งเองเมื่อเจ้าห้องกลับมา', withAccounts(async ({ db, kv, open, enter }) => {
+test('เซิร์ฟเวอร์: เจ้าห้องไม่อยู่ก็ส่งผลได้ บัตรผ่านของใครไม่ถูกเก็บ', withAccounts(async ({ db, kv, open, enter }) => {
   let room = open(), list = [await enter(room, 'Boss'), await enter(room, 'Ann')];
   list[0].do({ t: 'start' }); await soon(() => room.table.s.phase === 'playing');
   await oneHand(room, list);
-  room.stop(); room = open(CFG, room.disk); // เครื่องล่ม บัตรผ่านในหน่วยความจำหายไป
-  const a = await enter(room, 'Ann');
-  room.finish(); await until(() => false, 50);
-  assert.ok(room.cloud.left >= 1); assert.equal(db.log.length, 0); assert.equal(a.asked, 0); // ไม่ขอบัตรจากคนอื่น
+  room.stop(); room = open(CFG, room.disk); // เครื่องล่ม
+  await enter(room, 'Ann');
   assert.ok(!JSON.stringify([...kv, room.disk]).includes('.good'), 'บัตรผ่านถูกเก็บลง storage');
-  const b = await enter(room, 'Boss');
-  await soon(() => !room.cloud.left, 'กลับมาแล้วไม่ส่ง');
-  assert.ok(b.v.boss && [...db.docs.keys()].some(k => k.startsWith('games/')));
+  room.finish();
+  await soon(() => !room.cloud.left, 'ไม่ส่ง');
+  assert.ok([...db.docs.keys()].some(k => k.startsWith('games/')));
 }));
 
-test('เซิร์ฟเวอร์: บัตรผ่านหมดอายุขอใหม่จากเจ้าห้อง เน็ตล่มลองใหม่ได้ ใบที่ไม่รับไม่พาใบอื่นหาย', withAccounts(async ({ db, kv, open, enter, people }) => {
-  const room = open(), b = await enter(room, 'Boss'), c = room.cloud, doc = (id, end) => ({ id, host: people.Boss.uid, at: 5, end, own: { ['a'.repeat(12)]: { n: 1 }, ['c'.repeat(12)]: { n: 1 } }, luck: { ['a'.repeat(12)]: { n: 1 } } });
-  await soon(() => c.ready);
-  c.who = { ...c.who, exp: Date.now() - 1 };
-  await c.saveGame(doc('g1', 1));
-  await soon(() => b.asked === 1 && !c.left, 'ไม่ได้ขอบัตรใหม่');
-  assert.ok(db.docs.has('games/g1'));
-  db.down = true; await c.saveGame(doc('g2', 1)); await c.saveGame(doc('g2', 2));
+const sheet = (id, end) => ({ id, host: 'uid-Boss', at: 5, end, own: { ['a'.repeat(12)]: { n: 1 }, ['c'.repeat(12)]: { n: 1 } }, luck: { ['a'.repeat(12)]: { n: 1 } } });
+
+test('เซิร์ฟเวอร์: เน็ตล่มลองใหม่ได้ ใบที่ไม่รับไม่พาใบอื่นหาย', withAccounts(async ({ db, open, people }) => {
+  const c = open().cloud;
+  await c.saveGame(sheet('g1', 1));
+  assert.equal(c.left, 0); assert.ok(db.docs.has('games/g1'));
+  db.down = true; await c.saveGame(sheet('g2', 1)); await c.saveGame(sheet('g2', 2));
   assert.equal(c.left, 4); // ผลใหม่ทับผลเก่าของเกมเดียวกัน
   db.down = false; db.refuse = p => p === `players/${'a'.repeat(12)}/hands/g2`;
   await c.flush();
   assert.equal(c.left, 0); assert.equal(db.docs.get('games/g2').end, 2);
   assert.ok(db.docs.has(`players/${'c'.repeat(12)}/hands/g2`) && db.docs.has(`players/${'a'.repeat(12)}/luck/g2`) && !db.docs.has(`players/${'a'.repeat(12)}/hands/g2`));
-  c.saveGame(doc('g3', 1)); await c.saveGame(doc('g3', 2)); // ใบใหม่มาระหว่างที่ใบเก่ากำลังส่ง
+  c.saveGame(sheet('g3', 1)); await c.saveGame(sheet('g3', 2)); // ใบใหม่มาระหว่างที่ใบเก่ากำลังส่ง
   assert.equal(c.left, 0); assert.equal(db.docs.get('games/g3').end, 2);
   await c.issuePasses('t1', 30, 500, [{ pid: people.Ann.pid, name: 'Ann' }]);
   const p = db.docs.get(`passes/t1_${people.Ann.pid}`);
   assert.equal(p.from, people.Boss.pid); assert.equal(p.fromName, 'Boss'); assert.equal(p.value, 500);
   assert.deepEqual(await c.gamesBetween(0, Infinity, ['at']), []); assert.deepEqual(await c.quizMonth('2026-12'), []);
+}));
+
+test('เซิร์ฟเวอร์: ยังไม่ได้วางกฎใหม่ ผลรออยู่ครบ วางแล้วส่งเอง', withAccounts(async ({ db, open }) => {
+  const c = open().cloud;
+  db.old = true;
+  await c.saveGame(sheet('g1', 1)); await c.issuePasses('g1', 30, 500, [{ pid: 'a'.repeat(12), name: 'Ann' }]);
+  assert.equal(c.left, 5); assert.ok(c.fails >= 2 && c.nextAt > Date.now() + 15000); // ไม่ถามถี่
+  db.docs.set('games/g1', {}); [...c.kv.keys()].filter(k => k.includes('games/')).forEach(k => c.kv.delete(k));
+  await c.flush();
+  assert.equal(c.left, 4, 'มือที่รออยู่โดยไม่มีใบผลหาย'); // ใบผลไปถึงแล้วตั้งแต่ก่อนเปลี่ยนกฎ
+  db.old = false;
+  c.retry(); assert.equal(c.flushing, null); // ยังไม่ถึงเวลา
+  c.nextAt = 0; await c.retry();
+  assert.equal(c.left, 0); assert.equal(c.fails, 0);
+}));
+
+test('เซิร์ฟเวอร์: สมัครตัวตนของตัวเองครั้งเดียว แล้วใช้ตัวเดิมตลอด', withAccounts(async ({ db }) => {
+  const kv = new Kv(), first = new Login(kv);
+  db.lost = true; // สมัครสำเร็จแต่คำตอบหายกลางทาง
+  const all = await Promise.all([first.pass(), first.pass(), first.pass()]);
+  assert.ok(all.every(x => x.uid === SERVER)); assert.equal(db.users.size, 1);
+  const n = db.logins.length;
+  await first.pass(); assert.equal(db.logins.length, n); // บัตรยังไม่หมดอายุ
+  first.now.exp = Date.now() + 1000;
+  assert.equal((await first.pass()).uid, SERVER);
+  assert.equal((await new Login(kv).pass()).uid, SERVER); // เครื่องเริ่มใหม่
+  assert.deepEqual(db.logins.slice(n), ['signInWithPassword', 'signInWithPassword']);
+  db.users.clear();
+  await assert.rejects(new Login(kv).pass(), { code: 'wrong' }); assert.equal(db.users.size, 0); // บัญชีหาย ไม่แอบสร้างใหม่
 }));
 
 test('รหัสห้อง: ห้องบนเซิร์ฟเวอร์ขึ้นต้นด้วย L ห้องแบบเดิมไม่มีทางซ้ำ', () => {
