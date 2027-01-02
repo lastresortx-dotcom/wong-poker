@@ -16,6 +16,8 @@ const fmt = n => n.toLocaleString('en-US'), baht = n => '\u0e3f' + fmt(n);
 const mid = key => new Date(monthSpan(key).from + 15 * 864e5); // กลางเดือน อยู่เดือนเดียวกันทุกเขตเวลา
 export const monthName = key => mid(key).toLocaleDateString(locale(), { month: 'long', year: 'numeric' });
 const yearName = key => new Intl.DateTimeFormat(locale(), { year: 'numeric' }).formatToParts(mid(key)).find(x => x.type === 'year').value;
+// มงกุฎของแชมป์ วางบนรูปโปรไฟล์ แสงวิ่งผ่านและมีประกายสามจุด
+export const crown = h => h('span', { class: 'crown', 'aria-hidden': 'true' }, h('img', { src: 'trophy/crown.webp', alt: '' }), h('i'), h('u'), h('u'), h('u'));
 const PLACE = ['แชมป์', 'รองแชมป์', 'อันดับ 3'], CUPS = ['gold', 'silver', 'bronze'];
 
 // onOpen(เดือน, ค่าเข้า) = เปิดห้อง Grand Final คืนรหัสห้อง, onJoin(รหัส) = เข้าห้อง
@@ -51,7 +53,7 @@ export function seasonUI({ h, root, openDialog, closeDialog, goHome, outside, on
   let people = new Map(); // pid → { name, face, i }
   const loadPeople = () => cached('people', async () => { people = new Map((await cloud.roster()).map((p, i) => [p.id, { name: p.name, face: p.face, i }])); }, HOME_GAP);
   const nameOf = x => people.get(x.pid)?.name || x.name || '?';
-  const face = (x, px, gold) => { const p = people.get(x.pid) || x; return h('span', { class: 'avatar' + (gold ? ' gold' : ''), style: { '--f': px + 'px' } }, p.face && okFace(p.face) ? h('img', { class: 'face', src: p.face, alt: '' }) : initial(nameOf(x), p.i ?? 0)); };
+  const face = (x, px, gold) => { const p = people.get(x.pid) || x; return h('span', { class: 'avatar' + (gold ? ' gold' : ''), style: { '--f': px + 'px' } }, p.face && okFace(p.face) ? h('img', { class: 'face', src: p.face, alt: '' }) : initial(nameOf(x), p.i ?? 0), gold && crown(h)); };
 
   // ---------- หน้าแรก ----------
 
