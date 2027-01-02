@@ -2,7 +2,7 @@
 import { GOOD, PASS, PER, SECONDS, SET, drill, grade, test } from './questions.js';
 import { LESSON, LEVEL_TEXT, RESULT } from './text.js';
 
-const app = document.getElementById('app'), KEY = 'poker-study', SITE = 'https://lastresortx-dotcom.github.io/wong-poker/';
+const app = document.getElementById('study'), bots = document.getElementById('app'), KEY = 'poker-study', SITE = 'https://lastresortx-dotcom.github.io/wong-poker/';
 let mem = {};
 const load = () => { try { mem = JSON.parse(localStorage.getItem(KEY)) || mem; } catch { /* โหมดส่วนตัว ใช้ในหน้านี้อย่างเดียว */ } return { tests: [], steps: {}, ...mem }; };
 const save = s => { mem = s; try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* เก็บไม่ได้ก็ยังเล่นได้ */ } };
@@ -23,6 +23,13 @@ function show(html, on = {}) {
 addEventListener('keydown', e => { if (keys && !e.ctrlKey && !e.metaKey && !e.altKey && !e.repeat) keys(e); });
 const day = at => new Date(at).toLocaleDateString('th-TH', { day: 'numeric', month: 'short' });
 
+// สองโหมดในโปรแกรมเดียว: แบบฝึกหัด (#study) กับซ้อมกับบอท (#app จาก practice/app.js)
+function go(where) { app.hidden = where !== 'study'; bots.hidden = !app.hidden; if (where === 'study') home(); else { clearInterval(clock); keys = null; scrollTo(0, 0); } }
+window.studyTabs = on => {
+  const nav = document.createElement('nav'); nav.className = 'tabs'; nav.setAttribute('aria-label', 'เลือกโหมด');
+  for (const [id, name] of [['study', 'วัดระดับและฝึก'], ['bots', 'ซ้อมกับบอท']]) { const b = document.createElement('button'); b.textContent = name; b.dataset.tab = id; if (id === on) b.setAttribute('aria-current', 'page'); b.addEventListener('click', () => go(id)); nav.append(b); }
+  return nav;
+};
 function home() {
   const s = load(), last = s.tests.at(-1);
   show(`
@@ -36,9 +43,11 @@ function home() {
     <section><h2>แบบฝึกหัด: outs และ pot odds</h2><p class="dim">ชุดละ ${SET} ข้อ โจทย์ใหม่ทุกครั้ง ได้ ${GOOD} ข้อขึ้นไปค่อยไปขั้นถัดไป</p>
     <ol class="steps">${Object.entries(LESSON).map(([id, [name, sub]]) => { const b = s.steps[id]; return `<li><button data-step="${id}"><b>${name}</b><span class="dim">${sub}</span><span class="got ${b?.best >= GOOD ? 'ok' : 'dim'}">${b ? `ดีที่สุด ${b.best}/${SET}` : 'ยังไม่เริ่ม'}</span></button></li>`; }).join('')}</ol>
     <p class="dim small" style="margin-top:14px">หัวข้ออื่นยังไม่มีแบบฝึกหัดในหน้านี้ ระหว่างนี้ใช้แท็บ "ฝึก" ใน <a href="${SITE}">The Final Table</a> ได้</p></section>
+    <section><h2>เอาไปใช้ตอนเล่น</h2><p class="dim" style="margin:4px 0 14px">ลงทัวร์กับบอท แล้วตั้งคำแนะนำเป็น "ให้ตัดสินใจเองก่อน" จบทัวร์จะเห็นว่าตาไหนเสียมากสุด</p><button data-bots>ไปซ้อมกับบอท</button></section>
     <p class="dim small" style="margin-top:36px">แบบทดสอบวัดความรู้ ไม่ได้วัดการเล่นจริง ผลเก็บไว้ในเบราว์เซอร์เครื่องนี้เท่านั้น</p>`, {
-    '#start': exam, '#old': () => result(last), '[data-step]': d => lesson(d.step),
+    '[data-bots]': () => go('bots'), '#start': exam, '#old': () => result(last), '[data-step]': d => lesson(d.step),
   });
+  app.prepend(window.studyTabs('study'));
 }
 
 function exam() {
@@ -51,7 +60,7 @@ function exam() {
       return result(t);
     }
     const next = k => { got.push(k); ask(); };
-    show(`<div class="head"><span>ข้อ ${i + 1} จาก ${qs.length}</span><button class="plain" id="quit">เลิกทำ</button></div><div class="bar"><i style="width:${i / qs.length * 100}%"></i></div>
+    show(`<div class="head"><span>ข้อ ${i + 1} จาก ${qs.length}</span><button class="plain" id="quit">เลิกทำ</button></div><div class="prog"><i style="width:${i / qs.length * 100}%"></i></div>
       <div class="stack"><h2>${q.text}</h2>${table(q)}${picks(q)}<button class="plain" id="skip">ไม่แน่ใจ ข้ามข้อนี้</button></div>`, { '#quit': home, '#skip': () => next(-1), '[data-k]': d => next(+d.k) });
     keys = e => { if (q.choices[e.key - 1]) next(e.key - 1); };
   };
@@ -83,7 +92,7 @@ function practice(id, qs, again = false) {
   const ask = () => {
     const i = got.length, q = qs[i];
     if (!q) return finish();
-    show(`<div class="head"><span>${LESSON[id][0]} ข้อ ${i + 1} จาก ${qs.length}</span><button class="plain" id="quit">เลิกทำ</button></div><div class="bar ${timed ? 'time' : ''}"><i style="width:${timed ? 100 : i / qs.length * 100}%"></i></div>
+    show(`<div class="head"><span>${LESSON[id][0]} ข้อ ${i + 1} จาก ${qs.length}</span><button class="plain" id="quit">เลิกทำ</button></div><div class="prog ${timed ? 'time' : ''}"><i style="width:${timed ? 100 : i / qs.length * 100}%"></i></div>
       <div class="stack"><h2>${q.text}</h2>${table(q)}${picks(q)}<div id="after" aria-live="polite"></div></div>`, { '#quit': home, '[data-k]': d => answer(+d.k) });
     const answer = k => {
       if (got.length > i) return;
@@ -96,7 +105,7 @@ function practice(id, qs, again = false) {
     };
     keys = e => { if (q.choices[e.key - 1]) answer(e.key - 1); };
     if (timed) {
-      const end = Date.now() + SECONDS * 1000, bar = app.querySelector('.bar i');
+      const end = Date.now() + SECONDS * 1000, bar = app.querySelector('.prog i');
       clock = setInterval(() => { const left = end - Date.now(); bar.style.width = Math.max(0, left / SECONDS / 10) + '%'; if (left <= 0) answer(-1); }, 250);
     }
   };
@@ -105,9 +114,9 @@ function practice(id, qs, again = false) {
     if (!again) { const s = load(), b = s.steps[id] || { best: 0, n: 0 }; s.steps[id] = { best: Math.max(b.best, n), n: b.n + 1 }; save(s); }
     const good = !again && n >= GOOD;
     show(`<p class="dim">${LESSON[id][0]}</p><h1 class="score">${n}/${qs.length}</h1><p style="margin:10px 0 18px">${again ? miss.length ? 'ยังเหลือข้อที่พลาดอยู่ ดูเฉลยแล้วลองอีกครั้ง' : 'แก้ข้อที่พลาดได้ครบแล้ว' : good ? next ? 'ผ่านขั้นนี้แล้ว' : 'ทำได้ทันเวลา ลองวัดระดับอีกครั้งได้เลย' : `ต้องได้ ${GOOD} ข้อถึงจะผ่าน ดูเฉลยข้อที่พลาดก่อนทำชุดใหม่`}</p>
-      <div class="row">${good && next ? `<button class="main" id="up">ไปขั้น "${LESSON[next][0]}"</button>` : ''}${miss.length ? `<button id="fix" class="${good && next ? '' : 'main'}">ทำข้อที่พลาดอีกครั้ง</button>` : ''}<button id="more">ทำชุดใหม่</button><button id="home">กลับหน้าแรก</button></div>
-      <section><h2>เฉลยทุกข้อ</h2>${review(qs, got)}</section>`, { '#up': () => lesson(next), '#fix': () => practice(id, miss, true), '#more': () => practice(id, drill(id)), '#home': home });
+      <div class="row">${good ? next ? `<button class="main" id="up">ไปขั้น "${LESSON[next][0]}"</button>` : '<button class="main" id="bots">ลองใช้กับบอท</button>' : ''}${miss.length ? `<button id="fix" class="${good ? '' : 'main'}">ทำข้อที่พลาดอีกครั้ง</button>` : ''}<button id="more">ทำชุดใหม่</button><button id="home">กลับหน้าแรก</button></div>
+      <section><h2>เฉลยทุกข้อ</h2>${review(qs, got)}</section>`, { '#up': () => lesson(next), '#bots': () => go('bots'), '#fix': () => practice(id, miss, true), '#more': () => practice(id, drill(id)), '#home': home });
   };
   ask();
 }
-home();
+go('study');

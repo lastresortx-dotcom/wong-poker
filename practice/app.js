@@ -75,7 +75,7 @@ const pos = () => positions(G.s.players, G.s.btn);
 function home() {
   clearTimeout(timer); G = null;
   const pick = (k, list) => h('select', { onchange: e => { set[k] = e.target.value; save('practice', set); } }, list.map(([v, t]) => h('option', { value: v, selected: String(set[k]) === String(v) }, t)));
-  app.replaceChildren(h('main', { class: 'home' },
+  app.replaceChildren(h('main', { class: 'home' }, window.studyTabs?.('bots'), // มีเฉพาะไฟล์ที่รวมกับแบบฝึกหัด (study/)
     h('div', {}, h('h1', {}, 'ซ้อม Tournament'), h('p', { class: 'dim' }, 'เล่นกับบอท มีคำแนะนำสดทุกตา')),
     h('div', { class: 'modes' }, Object.entries(MODES).map(([k, m]) => h('button', { 'aria-pressed': String(set.mode === k), onclick: () => { set.mode = k; save('practice', set); home(); } }, h('b', {}, m.name), h('span', { class: 'dim' }, m.note), h('span', { class: 'dim num' }, `เริ่มที่ blind ${int(LEVELS[m.from - 1])}/${int(LEVELS[m.from - 1] * 2)}`)))),
     h('div', { class: 'opts' },
