@@ -3,6 +3,7 @@ import cfg from './cloud-config.js';
 import { ROOT, base, CloudError, fail, call, pack, unpackAll, get, find, commit, put, del, runQuery, gamesIn, quizOf, passWrite, BACK, RENAME_DAYS, random } from './store.js';
 import { dayOf } from './daily.js';
 import { firstUse } from './usage.js';
+import { byLevel } from './levelrank.js';
 
 const profile = new URLSearchParams(location.search).get('p') || '';
 const KEY = 'poker-auth' + profile, HOLD = 'poker-hold' + profile, SEEN = 'poker-seen' + profile, UNSENT_PASS = 'poker-passes' + profile, USED = 'poker-used' + profile;
@@ -215,6 +216,20 @@ export async function used(what) {
 export const lastSeen = () => query({ from: [{ collectionId: 'seen' }], limit: 200 });
 export const usageSince = from => query({ from: [{ collectionId: 'usage' }], where: { fieldFilter: { field: { fieldPath: '__name__' }, op: 'GREATER_THAN_OR_EQUAL', value: { referenceValue: `${ROOT}/usage/${dayOf(from)}` } } }, limit: 40 });
 export const gameTimes = from => query({ from: [{ collectionId: 'games' }], select: { fields: [{ fieldPath: 'at' }] }, where: { fieldFilter: { field: { fieldPath: 'at' }, op: 'GREATER_THAN_OR_EQUAL', value: pack(from) } }, limit: 1000 });
+
+// ผลแบบประเมินจากหน้า /level/ ส่งได้แค่ของตัวเอง อ่าน (ใหม่สุดก่อน) และลบได้แค่ผู้ดูแล
+// ถ้าดีกว่าครั้งก่อนของเรา ขึ้นอันดับที่สมาชิกทุกคนเห็นไปพร้อมกัน
+export async function sendLevel(id, data) {
+  const tok = await token(), rank = { name: me.name, level: data.level, ok: data.by.reduce((a, b) => a + b, 0), secs: data.secs, from: id }, own = 'levelrank/' + me.pid, was = await find(own, tok);
+  await commit([put('levels/' + id, { pid: me.pid, name: me.name, ...data }, { exists: false, stamp: ['at'] }), ...(!was || byLevel(rank, was) < 0 ? [put(own, rank)] : [])], tok);
+}
+export const levelRank = async () => (await query({ from: [{ collectionId: 'levelrank' }], limit: 200 })).sort(byLevel);
+export const levelResults = () => query({ from: [{ collectionId: 'levels' }], orderBy: [{ field: { fieldPath: 'at' }, direction: 'DESCENDING' }], limit: 300 });
+// ลบใบผล ถ้าเป็นใบที่ใช้ขึ้นอันดับอยู่ คนนั้นหลุดจากอันดับจนกว่าจะทำใหม่
+export async function dropLevel({ id, pid }) {
+  const tok = await token(), rank = await find('levelrank/' + pid, tok);
+  await commit([del('levels/' + id), ...(rank?.from === id ? [del('levelrank/' + pid)] : [])], tok);
+}
 
 // ---------- ตารางคะแนน Daily Quiz ----------
 

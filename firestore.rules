@@ -181,6 +181,30 @@ service cloud.firestore {
       allow delete: if member() && resource.data.pid == mypid() || admin();
     }
 
+    // ผลแบบประเมิน (หน้า /level/): สมาชิกส่งได้แค่ในชื่อตัวเอง ส่งแล้วแก้ไม่ได้ อ่านและลบได้แค่ผู้ดูแล
+    match /levels/{id} {
+      function n(i) { return data().by[i] is int && data().by[i] >= 0 && data().by[i] <= 4; }
+      allow read, delete: if admin();
+      allow create: if member() && id.matches('[a-z0-9]{16}') && data().keys().hasOnly(['pid', 'name', 'level', 'by', 'miss', 'secs', 'at']) && data().at == request.time
+        && data().pid == mypid() && data().name == before('players', mypid()).name
+        && data().level is int && data().level >= 0 && data().level <= 5
+        && data().by is list && data().by.size() == 5 && n(0) && n(1) && n(2) && n(3) && n(4)
+        && data().miss is string && data().miss.size() <= 200 && data().miss.matches('[a-zA-Z,]*')
+        && data().secs is int && data().secs >= 0 && data().secs <= 86400;
+    }
+
+    // อันดับแบบประเมิน: ครั้งที่ดีที่สุดของแต่ละคน สมาชิกทุกคนเห็น ไม่มีหัวข้อที่พลาด ต้องตรงกับใบผลของตัวเองใน levels (from) และดีขึ้นเท่านั้น
+    match /levelrank/{pid} {
+      function sheet() { return later('levels', data().from); }
+      function points(d) { return d.level * 100 + d.ok; }
+      allow read: if member();
+      allow delete: if admin();
+      allow create, update: if member() && pid == mypid() && data().keys().hasOnly(['name', 'level', 'ok', 'secs', 'from'])
+        && data().from is string && sheet().pid == pid && sheet().at == request.time && data().name == sheet().name && data().level == sheet().level && data().secs == sheet().secs
+        && data().ok == sheet().by[0] + sheet().by[1] + sheet().by[2] + sheet().by[3] + sheet().by[4]
+        && (resource == null || points(data()) > points(resource.data) || points(data()) == points(resource.data) && data().secs < resource.data.secs);
+    }
+
     // ตั๋วเข้างาน onsite ที่ได้จาก satellite: ออกได้ในชื่อตัวเองเท่านั้น (ห้องบนเซิร์ฟเวอร์ เซิร์ฟเวอร์ออกให้ในชื่อคนเปิดห้อง) และใช้ได้เฉพาะงานของคนออก ปลอมมาก็ใช้กับงานคนอื่นไม่ได้
     // เห็นแค่คนออกกับคนถือ คนถือหรือคนออกโอนให้สมาชิกคนอื่นได้ คนออกเป็นคนกดใช้
     match /passes/{id} {
