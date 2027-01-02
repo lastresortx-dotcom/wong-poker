@@ -1,7 +1,7 @@
 import './env.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { badgesFor, badgeSpan, okBadges } from '../js/badges.js';
+import { badgesFor, badgeSpan, crownOf, okBadges } from '../js/badges.js';
 import { room } from './line.mjs';
 
 const NOW = +new Date(2027, 1, 10, 20), at = (m, d) => +new Date(2027, m, d, 20), days = n => Object.fromEntries(Array.from({ length: n }, (_, i) => [i + 1, 5]));
@@ -10,8 +10,8 @@ const tour = (when, kos = {}, more) => ({ at: when, mode: 'tournament', entries:
 
 test('เหรียญตรา: มงกุฎเป็นของแชมป์ Grand Final ไม่ใช่คนคะแนนนำ', () => {
   assert.equal(badgesFor([tour(at(0, 5))], [], NOW).size, 0);
-  assert.deepEqual([...badgesFor([tour(at(0, 5)), tour(at(1, 7), {}, { final: '2027-01', done: true })], [], NOW)], [['a', ['champ']]]);
-  assert.deepEqual([...badgesFor([tour(+new Date(2026, 11, 5))], [], NOW)], [['a', ['champ']]]); // ยังไม่ได้ชิง แชมป์ธันวาคมครองต่อ
+  assert.deepEqual([...badgesFor([tour(at(0, 5)), tour(at(1, 7), {}, { final: '2027-01', done: true })], [], NOW)], [['a', ['champ']], ['b', ['second']], ['c', ['third']]]);
+  assert.deepEqual([...badgesFor([tour(+new Date(2026, 11, 5))], [], NOW)], [['a', ['champ']], ['b', ['second']], ['c', ['third']]]); // ยังไม่ได้ชิง แชมป์ธันวาคมครองต่อ
   assert.equal(badgesFor([tour(+new Date(2026, 11, 5), {}, { entries: 4 })], [], NOW).size, 0); // ทัวร์เล็กไม่นับคะแนนเดือน
 });
 test('เหรียญตรา: Daily Quiz ครบ 10 วัน และน็อก 3 ครั้งในทัวร์เดียว', () => {
@@ -22,6 +22,7 @@ test('เหรียญตรา: Daily Quiz ครบ 10 วัน และ�
 test('เหรียญตรา: ช่วงที่ต้องอ่าน และรหัสที่ไม่รู้จักไม่โชว์', () => {
   assert.deepEqual(badgeSpan(NOW), { from: Date.UTC(2026, 11, 1) - 7 * 36e5, months: ['2027-01', '2027-02'] });
   assert.deepEqual(okBadges(['ko', 'x', 'champ']).map(b => b[0]), ['champ', 'ko']);
+  assert.deepEqual([['ko', 'champ'], ['second'], ['quiz', 'third'], ['ko'], undefined].map(badges => crownOf({ badges })), [1, 2, 3, 0, 0]);
   assert.deepEqual([undefined, null, 'ko', {}].flatMap(okBadges), []);
 });
 test('เหรียญตรา: ทุกจอเห็นเหมือนกัน น็อกครบในทัวร์ได้ทันที และไม่ค้างในเกม cash', async () => {

@@ -1,7 +1,7 @@
 // ค่าที่แต่ละคนตั้งเอง เก็บในเครื่องตัวเอง (ส่งให้เจ้าห้องแค่ชื่อธีม ไว้นับธีมยอดนิยม) และเสียงทั้งหมด (สังเคราะห์สด ไม่มีไฟล์เสียง)
 
 import { setLang } from './lang.js';
-import { slain } from './badges.js';
+import { royal, slain } from './badges.js';
 
 const KEY = 'poker-prefs' + (new URLSearchParams(location.search).get('p') || '');
 
@@ -125,13 +125,21 @@ const rake = d => { noise(d, 1900, .5, .35, .5); for (let i = 0; i < 11; i++) ch
 const swish = d => noise(d, 2600, .11, .4, .7);
 const knock = d => { tone(d, 190, .09, .6, 'sine', 90); noise(d, 700, .03, .3); };
 
-// King Slayer: เสียงพากย์กับเสียงกระแทกผสมไว้เป็นไฟล์เดียว โหลดเมื่อมีแชมป์นั่งที่โต๊ะเท่านั้น
+// King Slayer กับ Royal Kill: เสียงพากย์กับเสียงกระแทกผสมไว้เป็นไฟล์เดียว โหลดเมื่อมีแชมป์นั่งที่โต๊ะเท่านั้น
 export const KING_HIT = .9, KING_SAY = [1.2, 1.75]; // วินาทีในไฟล์ที่มงกุฎโดนฟาด และที่พูด KING กับ SLAYER
-let kingBuf;
-export function loadKing() {
-  if (kingBuf || ctx?.state !== 'running' || !prefs.sound) return;
-  kingBuf = {};
-  fetch('sound/king.mp3').then(r => r.ok ? r.arrayBuffer() : Promise.reject()).then(x => ctx.decodeAudioData(x)).then(x => { kingBuf = x; }).catch(() => { kingBuf = null; });
+export const ROYAL_HIT = .7, ROYAL_SAY = [1, 1.62]; // มงกุฎหล่นทับ และที่พูด ROYAL กับ KILL
+const clips = {};
+export function loadClips() {
+  if (ctx?.state !== 'running' || !prefs.sound) return;
+  for (const name of ['king', 'royal']) if (!clips[name]) {
+    clips[name] = {};
+    fetch(`sound/${name}.mp3`).then(r => r.ok ? r.arrayBuffer() : Promise.reject()).then(x => ctx.decodeAudioData(x)).then(x => { clips[name] = x; }).catch(() => { clips[name] = null; });
+  }
+}
+function clip(name) { // ไฟล์ยังไม่มาก็ใช้เสียง KO
+  if (!clips[name]?.duration) return SOUNDS.ko();
+  const s = ctx.createBufferSource(), g = ctx.createGain();
+  s.buffer = clips[name]; g.gain.value = prefs.volume / 100; s.connect(g).connect(ctx.destination); s.start(ctx.currentTime);
 }
 const SOUNDS = {
   turn: () => { tone(0, 660, .22, .35, 'triangle'); tone(.13, 880, .3, .35, 'triangle'); },
@@ -150,11 +158,7 @@ const SOUNDS = {
   win: () => { rake(0); [523, 659, 784, 1047].forEach((f, i) => tone(.45 + i * .09, f, .32, .28, 'triangle')); },
   bounty: () => [784, 988, 1175, 1568, 1175, 1568].forEach((f, i) => tone(i * .08, f, .26, .28, 'triangle')),
   ko: () => { tone(0, 220, .35, .5, 'square', 60); noise(0, 500, .25, .5); tone(.18, 880, .25, .2, 'triangle', 440); },
-  king: () => { // ไฟล์ยังไม่มาก็ใช้เสียง KO
-    if (!kingBuf?.duration) return SOUNDS.ko();
-    const s = ctx.createBufferSource(), g = ctx.createGain();
-    s.buffer = kingBuf; g.gain.value = prefs.volume / 100; s.connect(g).connect(ctx.destination); s.start(ctx.currentTime);
-  },
+  king: () => clip('king'), royal: () => clip('royal'),
   champ: () => [[0, 523], [.14, 523], [.28, 523], [.42, 698], [.7, 587], [.84, 698], [1, 880]].forEach(([d, f]) => { tone(d, f, .4, .28, 'triangle'); tone(d, f / 2, .4, .16, 'sawtooth'); }),
   // เหรียญ add-on: สามโน้ตไล่ขึ้นแบบเกมตู้ แต่งเองไม่ได้ยกมาจากเกมไหน ปิดท้ายด้วยเหรียญตกกระทบ
   coin: () => { tone(0, 1047, .07, .15, 'square'); tone(.06, 1568, .07, .15, 'square'); tone(.12, 2093, .4, .15, 'square'); tone(.12, 4186, .3, .08); chip(.62, .3); },
@@ -166,7 +170,7 @@ const SOUNDS = {
   blindup: () => [[0, 392, .2], [.2, 523, .2], [.4, 659, .2], [.6, 784, .9]].forEach(([d, f, l]) => { tone(d, f, l + .12, .42, 'sawtooth'); tone(d, f * 2, l + .12, .3, 'triangle'); tone(d, f / 2, l + .12, .3, 'square'); }),
 };
 export const audioOn = () => ctx?.state === 'running';
-const SWITCH = { turn: 'sTurn', soon: 'sSoon', warn: 'sTime', tock: 'sClock', tick: 'sTime', closing: 'sTime', deal: 'sCards', card: 'sCards', win: 'sWin', end: 'sWin', bounty: 'sWin', ko: 'sWin', king: 'sWin', champ: 'sWin', say: 'sSay', blindsoon: 'sBlind', blindup: 'sBlind' };
+const SWITCH = { turn: 'sTurn', soon: 'sSoon', warn: 'sTime', tock: 'sClock', tick: 'sTime', closing: 'sTime', deal: 'sCards', card: 'sCards', win: 'sWin', end: 'sWin', bounty: 'sWin', ko: 'sWin', king: 'sWin', royal: 'sWin', champ: 'sWin', say: 'sSay', blindsoon: 'sBlind', blindup: 'sBlind' };
 
 export function play(name, delay = 0) {
   if (!SOUNDS[name] || !prefs.sound || !prefs[SWITCH[name] || 'sAction'] || ctx?.state !== 'running') return false;
@@ -190,7 +194,7 @@ export function soundsFor(a, b) {
   const list = [];
   if (a?.phase === 'playing' && b.phase === 'finished') return [['champ', 0]];
   if (!a || b.phase !== 'playing') return list;
-  if (b.result?.out && b.street === 'end' && a.street !== 'end') list.push([slain(b) ? 'king' : 'ko', awardAt(b) + 1700]);
+  if (b.result?.out && b.street === 'end' && a.street !== 'end') list.push([slain(b) ? 'king' : royal(b) ? 'royal' : 'ko', awardAt(b) + 1700]);
   if ((b.canRebuy && !a.canRebuy) || (b.canAddon && !a.canAddon) || (b.deal?.mine === null && !a.deal) || (a.rest && !b.rest) || (a.queue?.pos && !b.queue.pos && b.players.some(p => p.id === b.me && p.seat != null))) list.push(['turn', 400]);
   addonBuys(a, b).forEach((_, i) => list.push(['coin', i * COIN_GAP]));
   if (b.street && a.handNo !== b.handNo) list.push(['deal', 0], ['blind', 320]);

@@ -22,9 +22,9 @@ import { tableOdds } from './stats.js';
 import { FEW } from './style.js';
 import { GHOSTS, GHOSTS_EN } from './ghosts.js';
 import { tr, trLine, lang, locale } from './lang.js';
-import { prefs, setPref, applyPrefs, canTall, THEMES, DIGITS, GROUPS, play, buzz, soundsFor, awardAt, addonBuys, COIN_GAP, loadKing, KING_HIT, KING_SAY } from './prefs.js';
+import { prefs, setPref, applyPrefs, canTall, THEMES, DIGITS, GROUPS, play, buzz, soundsFor, awardAt, addonBuys, COIN_GAP, loadClips, KING_HIT, KING_SAY, ROYAL_HIT, ROYAL_SAY } from './prefs.js';
 import { topThemes } from './popular.js';
-import { isChamp, okBadges, slain } from './badges.js';
+import { crownOf, isChamp, isCrown, okBadges, royal, slain } from './badges.js';
 import { closing, markAt } from './closing.js';
 import { fullUI } from './full.js';
 
@@ -757,7 +757,7 @@ function onView(v) {
   restEnd = t + (v.rest?.left ?? v.waitLeft ?? 0);
   if (me()?.seat != null && !old?.players.some(p => p.id === old.me && p.seat != null)) train.sat();
   const auto = planned(v);
-  if (v.players.some(isChamp)) loadKing();
+  if (v.players.some(isChamp)) loadClips();
   for (const [name, wait] of soundsFor(prev, v)) if (!auto || name !== 'turn') play(name, wait);
   if (jump && v.opts && !auto) play('turn');
   if (v.opts && (prev?.turnNo !== v.turnNo || prev.bankOn !== v.bankOn)) warned = Infinity;
@@ -1007,7 +1007,7 @@ function render() {
         if (p === my) pickable(el, my, i);
         return el;
       })),
-      h('div', { class: 'pw' }, v.turn === p.id && h('i', { id: 'timer', class: 'ring' + (v.bankOn ? ' bank' : '') }), faceOf(p), isChamp(p) && fallen !== v.handNo + p.id && crown(h, { class: 'crown peeks', 'aria-label': badgeText(p), 'aria-expanded': String(peek?.id === p.id) }), v.turn === p.id && h('b', { id: 'secs', class: v.bankOn ? 'bank' : '', 'aria-hidden': 'true' }), p.hud && h('button', { class: 'peekbtn peeks', 'aria-label': tr`สถิติของ ${p.name}`, 'aria-expanded': String(peek?.id === p.id) }), h('div', { class: 'plate' },
+      h('div', { class: 'pw' }, v.turn === p.id && h('i', { id: 'timer', class: 'ring' + (v.bankOn ? ' bank' : '') }), faceOf(p), crownOf(p) > 0 && fallen !== v.handNo + p.id && crown(h, { 'aria-label': badgeText(p), 'aria-expanded': String(peek?.id === p.id) }, crownOf(p)), v.turn === p.id && h('b', { id: 'secs', class: v.bankOn ? 'bank' : '', 'aria-hidden': 'true' }), p.hud && h('button', { class: 'peekbtn peeks', 'aria-label': tr`สถิติของ ${p.name}`, 'aria-expanded': String(peek?.id === p.id) }), h('div', { class: 'plate' },
         h('span', { class: 'nm' }, medal && h('b', { class: 'medal m' + medal, title: tr`ชิปมากเป็นที่ ${medal}` }, String(medal)), p.name), h('span', { class: 'st', title: prefs.showBB ? tr`แตะเพื่อดูเป็นจำนวนชิป` : tr`แตะเพื่อดูเป็น BB`, style: { '--len': amt(p.stack).length } }, amt(p.stack))),
         v.money && ['fixed', 'pko'].includes(v.cfg.bountyMode) && p.head > 0 && h('span', { class: 'head', title: tr`ค่าหัว` }, fmt(p.head)),
         v.btn === seat && h('span', { class: 'dealer', title: tr`ปุ่มเจ้ามือ` }, 'D'),
@@ -1104,7 +1104,7 @@ function chipRanks(v) {
 // โชว์ข้างป้ายชื่อตลอด แตะแล้วบอกว่าได้มาจากอะไร
 const coin = id => h('i', { class: 'coin b-' + id, 'aria-hidden': 'true' });
 function badgesOf(p) {
-  const own = okBadges(p.badges).filter(([id]) => id !== 'champ'); // แชมป์สวมมงกุฎบนรูปแทน
+  const own = okBadges(p.badges).filter(([id]) => !isCrown(id)); // มงกุฎสวมบนรูปแทน
   return own.length > 0 && h('button', { class: 'badges peeks', 'aria-label': badgeText(p), 'aria-expanded': String(peek?.id === p.id) }, own.map(([id]) => coin(id)));
 }
 
@@ -1242,14 +1242,15 @@ function scenes(prev, v) {
   clearTimeout(sceneTimer);
   sceneTimer = setTimeout(() => {
     if (view?.handNo !== v.handNo) return;
-    const king = slain(v);
-    showScene(king ? 'ko king' : 'ko', king ? 4300 : 3800, king ? kingBody() : h('b', { class: 'shout' }, 'KO!'), out.map(o => {
+    const king = slain(v), kill = royal(v);
+    showScene(king ? 'ko king' : kill ? 'ko royal' : 'ko', king ? 4300 : 3800, king ? kingBody() : kill ? royalBody(v.players.find(p => p.id === kill.id)) : h('b', { class: 'shout' }, 'KO!'), out.map(o => {
       const p = v.players.find(x => x.id === o.id), k = kos?.find(x => x.id === o.id);
       const won = k && (v.cfg.bountyMode === 'mystery' ? tr`เปิดซองได้ ${fmt(k.total)}` : tr`ค่าหัว ${fmt(k.by.reduce((a, b) => a + b.cash, 0))}`);
       return h('p', {}, h('b', {}, o.by.map(name).join(tr` และ `)), isChamp(p) ? tr` โค่นแชมป์ ` : tr` น็อก `, h('b', {}, p.name),
         h('small', {}, [o.again ? tr`ยังซื้อใหม่ได้` : tr`จบอันดับ ${p.place}`, p.prize > 0 && tr`ได้รางวัล ${fmt(p.prize)}`, won].filter(Boolean).join(' · ')), !o.again && prefs.ghosts && h('small', {}, tr`กลายเป็น${ghostName(p)[0]}`));
     }));
     if (king) dethrone(v, king.id);
+    if (kill) crush(v, kill);
   }, awardAt(v) + 1700);
 }
 
@@ -1271,8 +1272,23 @@ function dethrone(v, id) {
   // กล้องซูมเข้าหาคนโดนน็อก แล้วกระชากกลับตอนฟาด
   const box = $('table').getBoundingClientRect(), r = seat?.getBoundingClientRect();
   if (r?.width) $('table').animate([{ transform: 'none', easing: 'cubic-bezier(.3, 0, .2, 1)' }, { transform: 'scale(1.35)', offset: .8, easing: 'cubic-bezier(.2, .9, .3, 1)' }, { transform: 'none' }].map(k => ({ ...k, transformOrigin: `${r.left + r.width / 2 - box.left}px ${r.top + r.height / 2 - box.top}px` })), { duration: ms / .8 });
-  // จอสั่นตามเสียง: ฟาด แล้วทีละคำ
-  for (const [t, px] of [[KING_HIT, 15], [KING_SAY[0] + .04, 9], [KING_SAY[1] + .04, 13]]) $('scene').querySelector('.card-in').animate([1, -.8, .6, -.4, .2, 0].map((k, i) => ({ transform: `translate(${k * px}px, ${(i % 2 ? 1 : -1) * k * px * .6}px)` })), { duration: 380, delay: t * 1000 });
+  shake([KING_HIT, 15], [KING_SAY[0] + .04, 9], [KING_SAY[1] + .04, 13]);
+}
+// จอสั่นตามเสียง: [วินาที, แรง] ตอนฟาด แล้วทีละคำ
+function shake(...list) {
+  for (const [t, px] of list) $('scene').querySelector('.card-in').animate([1, -.8, .6, -.4, .2, 0].map((k, i) => ({ transform: `translate(${k * px}px, ${(i % 2 ? 1 : -1) * k * px * .6}px)` })), { duration: 380, delay: t * 1000 });
+}
+
+// แชมป์น็อกคนอื่น: มงกุฎลอยจากหัวแชมป์ ขยายเป็นยักษ์ แล้วหล่นทับรูปคนที่โดนน็อก
+function royalBody(p) {
+  return [h('div', { class: 'perch', 'aria-hidden': 'true' }, h('i', { class: 'wave' }), h('span', { class: 'prey' }, faceOf(p).cloneNode(true)), crown(h)), h('b', { class: 'shout' }, h('span', {}, 'ROYAL'), ' ', h('span', {}, 'KILL'))];
+}
+function crush(v, { by }) {
+  if (!prefs.anim || still.matches) return;
+  const id = by.find(x => isChamp(v.players.find(p => p.id === x))), from = $('seats').querySelector(`[data-id="${id}"] .crown`)?.getBoundingClientRect(), el = $('scene').querySelector('.perch .crown'), to = el.getBoundingClientRect();
+  const at = (x, y, s, r = 0) => `translate(${x}px, ${y}px) scale(${s}) rotate(${r}deg)`, start = from?.width ? at(from.left + from.width / 2 - to.left - to.width / 2, from.top + from.height / 2 - to.top - to.height / 2, from.width / to.width) : at(0, -220, .3);
+  el.animate([{ transform: start, easing: 'cubic-bezier(.2, .7, .3, 1)' }, { transform: at(0, -150, 1.5, -8), offset: .72, easing: 'cubic-bezier(.7, 0, 1, .6)' }, { transform: at(0, 0, 1) }], { duration: ROYAL_HIT * 1000 });
+  shake([ROYAL_HIT, 14], [ROYAL_SAY[0] + .04, 6], [ROYAL_SAY[1] + .04, 9]);
 }
 
 // ---------- ซองค่าหัว (Mystery) ----------

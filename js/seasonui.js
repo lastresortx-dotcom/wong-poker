@@ -16,9 +16,9 @@ const fmt = n => n.toLocaleString('en-US'), baht = n => '\u0e3f' + fmt(n);
 const mid = key => new Date(monthSpan(key).from + 15 * 864e5); // กลางเดือน อยู่เดือนเดียวกันทุกเขตเวลา
 export const monthName = key => mid(key).toLocaleDateString(locale(), { month: 'long', year: 'numeric' });
 const yearName = key => new Intl.DateTimeFormat(locale(), { year: 'numeric' }).formatToParts(mid(key)).find(x => x.type === 'year').value;
-// มงกุฎของแชมป์ วางบนรูปโปรไฟล์ แสงวิ่งผ่านและมีประกายสามจุด
-export const crown = (h, tap) => h(tap ? 'button' : 'span', { class: 'crown', ...(tap || { 'aria-hidden': 'true' }), style: { '--t': -(Date.now() % 3200) + 'ms' } }, // วาดโต๊ะใหม่ประกายไม่เริ่มใหม่
-  h('img', { src: 'trophy/crown.webp', alt: '' }), h('i'), h('u'), h('u'), h('u'));
+// มงกุฎบนรูปโปรไฟล์ แสงวิ่งผ่านและมีประกายสามจุด place = 1 ทอง 2 เงิน 3 ทองแดง
+export const crown = (h, tap, place = 1) => h(tap ? 'button' : 'span', { ...(tap || { 'aria-hidden': 'true' }), class: `crown c${place}` + (tap ? ' peeks' : ''), style: { '--t': -(Date.now() % 3200) + 'ms' } }, // วาดโต๊ะใหม่ประกายไม่เริ่มใหม่
+  h('img', { src: `trophy/crown${place > 1 ? place : ''}.webp`, alt: '' }), h('i'), h('u'), h('u'), h('u'));
 const PLACE = ['แชมป์', 'รองแชมป์', 'อันดับ 3'], CUPS = ['gold', 'silver', 'bronze'];
 
 // onOpen(เดือน, ค่าเข้า) = เปิดห้อง Grand Final คืนรหัสห้อง, onJoin(รหัส) = เข้าห้อง
@@ -49,13 +49,13 @@ export function seasonUI({ h, root, openDialog, closeDialog, goHome, outside, on
     const { from, to } = monthSpan(FIRST_MONTH), [games, first] = await Promise.all([cloud.finals(GAME_FIELDS), cached('first', () => cloud.gamesBetween(from, to, GAME_FIELDS), Infinity)]);
     return [...finalsOf(games), byPoints(first, FIRST_MONTH)].filter(x => x.podium.length);
   });
-  const wears = (finals, pid) => !!holders(finals, Date.now())?.podium.some(p => p.place === 1 && p.pid === pid); // ครองมงกุฎอยู่ตอนนี้ไหม
+  const wears = (finals, pid) => holders(finals, Date.now())?.podium.find(p => p.place <= 3 && p.pid === pid)?.place || 0; // มงกุฎที่ครองอยู่ตอนนี้ 1 ทอง 2 เงิน 3 ทองแดง
   const readMeet = month => cloud.readMeet(finalMeet(month)).catch(e => { if (e.code === 'missing') return null; throw e; });
 
   let people = new Map(); // pid → { name, face, i }
   const loadPeople = () => cached('people', async () => { people = new Map((await cloud.roster()).map((p, i) => [p.id, { name: p.name, face: p.face, i }])); }, HOME_GAP);
   const nameOf = x => people.get(x.pid)?.name || x.name || '?';
-  const face = (x, px, gold) => { const p = people.get(x.pid) || x; return h('span', { class: 'avatar' + (gold ? ' gold' : ''), style: { '--f': px + 'px' } }, p.face && okFace(p.face) ? h('img', { class: 'face', src: p.face, alt: '' }) : initial(nameOf(x), p.i ?? 0), gold && crown(h)); };
+  const face = (x, px, place) => { const p = people.get(x.pid) || x; return h('span', { class: 'avatar' + (place ? ' gold g' + place : ''), style: { '--f': px + 'px' } }, p.face && okFace(p.face) ? h('img', { class: 'face', src: p.face, alt: '' }) : initial(nameOf(x), p.i ?? 0), place > 0 && crown(h, null, place)); };
 
   // ---------- หน้าแรก ----------
 
@@ -76,7 +76,7 @@ export function seasonUI({ h, root, openDialog, closeDialog, goHome, outside, on
       sheet(split(h('div', {}, h('small', {}, 'Season'), h('h2', {}, monthName(home.month))), h('div', { class: 'right' }, h('small', {}, tr`เหลือ`), h('h2', {}, tr`${days} วัน`))),
         i < 0 ? hint(tr`คุณยังไม่มีคะแนนเดือนนี้ เล่นทัวร์ที่มีตั้งแต่ ${SEASON.field} คนก็เริ่มนับ`) : stats([[tr`อันดับของคุณ`, rows[i].place], [tr`คะแนน`, fmt(rows[i].pts)], gap(rows, i)]),
         h('div', { class: 'two' }, go('#season', tr`ตารางคะแนน`, ''), go('#player-' + cloud.me.pid, tr`ตู้ถ้วยของฉัน`, ''))),
-      champ && h('a', { class: 'sheet champnow', href: '#season-hall' }, cup('gold', 78), h('div', {}, h('small', {}, tr`แชมป์ปัจจุบัน`), h('b', { class: 'name' }, champ.name), h('small', {}, monthName(champ.month))), face(champ, 52, true)),
+      champ && h('a', { class: 'sheet champnow', href: '#season-hall' }, cup('gold', 78), h('div', {}, h('small', {}, tr`แชมป์ปัจจุบัน`), h('b', { class: 'name' }, champ.name), h('small', {}, monthName(champ.month))), face(champ, 52, 1)),
     ].filter(Boolean));
   }
   async function loadHome() {
@@ -181,7 +181,7 @@ export function seasonUI({ h, root, openDialog, closeDialog, goHome, outside, on
           : h('p', {}, tr`เดือนนี้ยังไม่มีทัวร์ที่นับคะแนน`),
         out.length > 0 && hint(tr`ไม่มา: ${out.map(nameOf).join(', ')}`), spare.length > 0 && hint(tr`สำรองตามลำดับ: ${spare.map(nameOf).join(', ')}`)),
       hint(tr`ใครไม่มา คนถัดไปในตารางได้สิทธิ์แทน ถ้ากดเริ่มแล้วใครยังไม่อยู่ในห้อง สิทธิ์ไปที่คนถัดไปที่รออยู่`),
-      hint(tr`คนชนะ Grand Final เป็นแชมป์ของเดือน ได้ถ้วย ชื่อขึ้น Hall of Fame และมีมงกุฎที่โต๊ะ`),
+      hint(tr`คนชนะ Grand Final เป็นแชมป์ของเดือน ได้ถ้วย ชื่อขึ้น Hall of Fame และมงกุฎทองที่โต๊ะ ที่ 2 กับ 3 ได้มงกุฎเงินกับทองแดง`),
     ];
   }
 
@@ -213,7 +213,7 @@ export function seasonUI({ h, root, openDialog, closeDialog, goHome, outside, on
         for (const x of list) for (const p of x.podium) if (p.place === 1) wins[p.pid] = (wins[p.pid] || 0) + 1;
         const [most, n] = Object.entries(wins).sort((a, b) => b[1] - a[1])[0] || [];
         return [list.length > 0 && sheet(split(h('h2', {}, tr`ปี ${y}`), n > 1 && h('small', {}, tr`แชมป์มากที่สุด: ${nameOf({ pid: most })} ${n} สมัย`)),
-          h('ol', { class: 'fame' }, list.map(x => { const first = x.podium.filter(p => p.place === 1), second = x.podium.filter(p => p.place === 2); return h('li', {}, cup('gold', 44), face(first[0], 42, true),
+          h('ol', { class: 'fame' }, list.map(x => { const first = x.podium.filter(p => p.place === 1), second = x.podium.filter(p => p.place === 2); return h('li', {}, cup('gold', 44), face(first[0], 42, 1),
             h('div', {}, first.map(p => h('a', { class: 'who', href: '#player-' + p.pid }, h('b', {}, nameOf(p)))), h('small', {}, second.length ? tr`รองแชมป์ ${second.map(nameOf).join(', ')}` : '')), h('div', { class: 'right' }, h('b', {}, mid(x.month).toLocaleDateString(locale(), { month: 'long' })), h('small', {}, seedText(x)))); }))),
         !k && h('section', { class: 'sheet yearcup' }, cup('year', 88, true), h('div', {}, h('b', {}, tr`แชมป์ปี ${y}`), h('p', {}, tr`ยังไม่มีเจ้าของ`), h('small', {}, tr`${SEASON.final} อันดับแรกของปีชิงกันปลายปี`)))];
       }),
