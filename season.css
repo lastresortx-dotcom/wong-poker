@@ -73,3 +73,18 @@ button.crown { padding: 0; border: 0; background: none; cursor: pointer; pointer
 @keyframes crownspark { 0%, 45%, 100% { scale: 0; rotate: 0deg; } 20% { scale: 1; rotate: 35deg; } }
 .no-anim .crown :is(i, u) { animation: none; } .no-anim .crown u:nth-of-type(1) { scale: .8; }
 @media (prefers-reduced-motion: reduce) { .crown :is(i, u) { animation: none; } .crown u:nth-of-type(1) { scale: .8; } }
+
+/* King Slayer: มีคนน็อกแชมป์ Season จังหวะ .6s ตรงกับ KING_HIT ใน js/prefs.js */
+#scene.king { background: radial-gradient(circle, #0009, #000d); animation: kingdim .4s both; }
+.king .card-in { --f: 150px; padding: 18px 12px 20px; background: none; animation: kingshake .4s .6s; }
+.king .card-in::before { content: ""; position: absolute; z-index: -1; inset: 74px 0 0; background: linear-gradient(90deg, #2a0509, #8e1420 50%, #2a0509); border-block: 3px solid #f2bf45; box-shadow: 0 0 40px #f2bf4566; animation: kingband .22s .6s both cubic-bezier(.2, 1.4, .4, 1); }
+.king .perch { position: relative; width: 126px; height: 84px; }
+.king .crown { left: 0; top: 0; width: 126px; translate: none; transform: rotate(14deg); }
+.king .shout { font-family: "Bai Jamjuree", sans-serif; font-weight: 700; font-size: clamp(2.3rem, 11.5vw, 5rem); color: #ffd34d; text-shadow: 0 3px 0 #5a0c13, 0 0 22px #ffb300aa; }
+.king .shout, .king p { animation: slam .28s .6s both cubic-bezier(.2, 1.4, .4, 1); }
+.king p { animation-delay: 1s; font-size: 1.1rem; }
+@keyframes kingdim { from { opacity: 0; } }
+@keyframes kingband { from { transform: scaleY(0); } }
+@keyframes kingshake { 20% { transform: translate(-9px, 5px); } 40% { transform: translate(8px, -5px); } 60% { transform: translate(-5px, 3px); } 80% { transform: translate(3px, -2px); } }
+.no-anim #scene.king, .no-anim .king :is(.card-in, .shout, p), .no-anim .king .card-in::before { animation: none; }
+@media (prefers-reduced-motion: reduce) { #scene.king, .king .card-in, .king .card-in::before, .king .shout, .king p { animation: none; } }

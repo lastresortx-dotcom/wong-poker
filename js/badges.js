@@ -13,6 +13,10 @@ export const BADGES = [
 ];
 export const okBadges = list => BADGES.filter(([id]) => Array.isArray(list) && list.includes(id)); // จากเครื่องอื่น รหัสที่ไม่รู้จักไม่โชว์
 
+export const isChamp = p => okBadges(p?.badges).some(([id]) => id === 'champ'); // แชมป์ Season สวมมงกุฎบนรูป
+// แชมป์ที่ตกรอบในมือนี้ = มีคนได้เป็น King Slayer (ซอง Mystery มีฉากของตัวเองอยู่แล้ว เวลาไม่พอเล่นสองฉาก)
+export const slain = v => v.result?.kos?.[0]?.slot == null && !v.result?.picks && v.result?.out?.find(o => isChamp(v.players.find(p => p.id === o.id))) || null;
+
 // ข้อมูลที่ต้องอ่าน: เกมตั้งแต่ต้นเดือนก่อนเดือนที่แล้ว (แชมป์คนเดิมครองต่อจนชิงครั้งใหม่จบ) และใบคะแนน Quiz ของสองเดือน
 export const badgeSpan = now => { const month = monthOf(dayOf(now)); const last = monthBefore(month); return { from: monthSpan(monthBefore(last)).from, months: [last, month] }; };
 
