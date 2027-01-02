@@ -363,6 +363,7 @@ export const EN = {
   'เปิดซองได้ {0}': 'Envelope {0}',
   'ค่าหัว {0}': 'Bounty {0}',
   ' และ ': ' and ',
+  ' โค่นแชมป์ ': ' dethroned the champion ',
   ' น็อก ': ' knocked out ',
   'ยังซื้อใหม่ได้': 'Can still rebuy',
   'ได้รางวัล {0}': 'Prize {0}',
