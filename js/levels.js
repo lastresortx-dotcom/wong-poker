@@ -24,15 +24,15 @@ export function levelsUI({ h, openDialog }) {
   return async function show() {
     const box = h('div', { class: 'stackv' }, h('p', { class: 'hint' }, tr`กำลังโหลด…`)), link = h('input', { readonly: true, value: url(), 'aria-label': tr`ลิงก์แบบประเมิน`, onfocus: () => link.select() });
     const copy = h('button', { type: 'button', class: 'btn wide primary', onclick: async () => { try { await navigator.clipboard.writeText(url()); copy.textContent = tr`คัดลอกแล้ว`; } catch { link.select(); } } }, tr`คัดลอกลิงก์แบบประเมิน`);
-    openDialog(h('h2', {}, tr`ผลแบบประเมิน`), h('p', { class: 'hint' }, tr`เห็นเฉพาะผู้ดูแล สมาชิกกลุ่มทำได้เมื่อ login แล้ว`), link, copy, box);
+    openDialog(h('h2', {}, tr`ผลแบบประเมิน`), h('p', { class: 'hint' }, tr`หน้านี้เห็นเฉพาะผู้ดูแล ส่วนอันดับอยู่ในหน้าแบบประเมิน สมาชิกทุกคนเห็น`), link, copy, box);
     let list;
     const draw = () => {
       if (!list.length) return box.replaceChildren(h('p', { class: 'hint' }, tr`ยังไม่มีคนทำ`));
       const s = sumLevels(list), topic = TOPIC();
       const drop = x => { const b = h('button', { type: 'button', class: 'btn', onclick: async () => {
-        if (!confirm(tr`ลบผลของ ${x.name} ไหม`)) return;
+        if (!confirm(tr`ลบผลของ ${x.name} ไหม ถ้าเป็นครั้งที่ขึ้นอันดับอยู่ จะหลุดจากอันดับจนกว่าจะทำใหม่`)) return;
         b.disabled = true;
-        try { await cloud.dropLevel(x.id); list = list.filter(y => y !== x); draw(); } catch (e) { b.disabled = false; b.textContent = e.message; }
+        try { await cloud.dropLevel(x); list = list.filter(y => y !== x); draw(); } catch (e) { b.disabled = false; b.textContent = e.message; }
       } }, tr`ลบ`); return b; };
       box.replaceChildren(
         table([tr`ระดับที่ได้`, tr`กี่ครั้ง`], s.at.map((n, i) => [name(i), n])),

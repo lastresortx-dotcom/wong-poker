@@ -22,11 +22,25 @@ const title = `<h1>คุณเล่นโป๊กเกอร์อยู่�
 function home() {
   if (!cloud.me) return login();
   show(`${title}${ladder()}<div class="stack"><p>ทำในชื่อ <b id="who"></b></p>
-    <p class="dim small">ทำจบแล้ว ชื่อ ระดับ คะแนน หัวข้อที่พลาด และเวลาที่ใช้ จะส่งให้ผู้ดูแลกลุ่ม สมาชิกคนอื่นไม่เห็น ข้อไหนไม่แน่ใจกดข้ามได้ ผลจะตรงกว่าเดา</p>
-    <div><button class="main" id="start">เริ่มทำ</button></div></div>`, { '#start': () => {
+    <p class="dim small">สมาชิกทุกคนเห็นชื่อ ระดับ คะแนน และเวลาของครั้งที่ดีที่สุดในอันดับ ผู้ดูแลเห็นทุกครั้งและหัวข้อที่พลาดด้วย ข้อไหนไม่แน่ใจกดข้ามได้ ผลจะตรงกว่าเดา</p>
+    <div><button class="main" id="start">เริ่มทำ</button></div></div><section id="rank"></section>`, { '#start': () => {
     const from = Date.now(); exam(show, home, t => { const id = random(16), data = sheet(t, (Date.now() - from) / 1000); result(t, sender(() => cloud.sendLevel(id, data))); });
   } });
   app.querySelector('#who').textContent = cloud.me.name;
+  drawRank();
+}
+async function drawRank() {
+  const box = app.querySelector('#rank'); box.innerHTML = '<h2>อันดับของกลุ่ม</h2><p class="dim">กำลังโหลด</p>';
+  const say = text => { const p = document.createElement('p'); p.className = 'dim'; p.textContent = text; box.querySelector('p').replaceWith(p); };
+  let list;
+  try { list = await cloud.levelRank(); } catch (e) { if (!e.code) console.error(e); return say('โหลดอันดับไม่ได้ ลองเปิดหน้านี้ใหม่'); }
+  if (!list.length) return say('ยังไม่มีคนทำ เป็นคนแรกได้เลย');
+  box.innerHTML = '<h2>อันดับของกลุ่ม</h2><p class="dim small">นับครั้งที่ดีที่สุดของแต่ละคน ดูระดับก่อน แล้วจำนวนข้อที่ถูก เท่ากันดูเวลา</p><ol class="rank"></ol>';
+  box.querySelector('ol').append(...list.map((x, i) => {
+    const li = document.createElement('li'), at = list.findIndex(y => y.level === x.level && y.ok === x.ok && y.secs === x.secs) + 1; if (x.id === cloud.me?.pid) li.className = 'mine';
+    li.append(...[['b', at], ['span', x.name], ['strong', x.level ? `ระดับ ${x.level}` : 'ก่อนระดับ 1'], ['small', `ถูก ${x.ok}/20 ใช้ ${Math.floor(x.secs / 60)}:${String(x.secs % 60).padStart(2, '0')} นาที`]].map(([t, v]) => { const e = document.createElement(t); e.textContent = v; return e; }));
+    return li;
+  }));
 }
 function login() {
   show(`${title}${ladder()}${cloud.hold ? '<p class="why">บัญชีของคุณยังรอผู้ดูแลอนุมัติ อนุมัติแล้วเปิดหน้านี้ใหม่ได้เลย</p>' : `<form class="stack"><p>เฉพาะสมาชิกกลุ่ม เข้าสู่ระบบด้วยบัญชี The Final Table ก่อน</p>
@@ -39,13 +53,13 @@ function login() {
   });
 }
 function result(t, send) {
-  show('<div id="sent" role="status"></div>' + resultHtml(t, { how: HOW[t.level] || LEVEL_TEXT[t.level]?.how, buttons: `<button id="again">ทำอีกครั้ง</button><a href="${SITE}">ไปที่ The Final Table</a>` }), { '#again': home });
+  show('<div id="sent" role="status"></div>' + resultHtml(t, { extra: '<section id="rank"></section>', how: HOW[t.level] || LEVEL_TEXT[t.level]?.how, buttons: `<button id="again">ทำอีกครั้ง</button><a href="${SITE}">ไปที่ The Final Table</a>` }), { '#again': home });
   const box = app.querySelector('#sent');
   const go = async () => {
     box.innerHTML = '<p class="dim small">กำลังส่งผล</p>';
-    try { await send(); box.innerHTML = '<p class="dim small">ส่งผลให้ผู้ดูแลแล้ว</p>'; } catch (e) {
+    try { await send(); box.innerHTML = '<p class="dim small">บันทึกผลแล้ว</p>'; drawRank(); } catch (e) {
       if (!e.code) console.error(e);
-      box.innerHTML = '<div class="why"><p class="no">ส่งผลให้ผู้ดูแลไม่สำเร็จ ผลของคุณยังอยู่ในหน้านี้</p><div><button>ส่งอีกครั้ง</button></div></div>'; box.querySelector('button').addEventListener('click', go);
+      box.innerHTML = '<div class="why"><p class="no">ส่งผลไม่สำเร็จ ยังไม่ขึ้นอันดับ ผลของคุณยังอยู่ในหน้านี้</p><div><button>ส่งอีกครั้ง</button></div></div>'; box.querySelector('button').addEventListener('click', go);
     }
   };
   go();

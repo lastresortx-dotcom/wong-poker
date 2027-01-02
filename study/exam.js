@@ -26,13 +26,13 @@ export function exam(show, quit, done) {
   ask();
 }
 // หน้าผล how = ฝึกต่อยังไง, buttons = ปุ่มของหน้าที่เรียก
-export function resultHtml(t, { how, buttons }) {
+export function resultHtml(t, { how, buttons, extra = '' }) {
   const gap = t.by.some((n, i) => i > t.level && n >= PASS), l = LEVEL_TEXT[t.level];
   return `<p class="dim">${t.level ? 'คุณอยู่ระดับ' : 'คุณอยู่'}</p><h1 class="score">${t.level || 'ก่อนระดับ 1'}</h1>
     <h2 style="margin-top:8px">${t.level ? LEVEL_TEXT[t.level - 1].name : 'กำลังเริ่มต้น'}</h2><p>${RESULT[t.level]}</p>
     <ol class="ladder">${LEVEL_TEXT.map((x, i) => `<li><details style="--n:1" class="${i < t.level ? 'on' : ''}"><summary><b>${i + 1}</b><span>${x.name}</span>${pips(t.by[i], PER)}</summary><dl>${x.terms.map(([a, b]) => `<div><dt>${a}</dt><dd>${b}</dd></div>`).join('')}</dl></details></li>`).join('')}</ol>
     <p class="dim small">ผ่านหนึ่งระดับเมื่อถูก ${PASS} จาก ${PER} ข้อ และนับต่อกันจากระดับ 1${gap ? ` ระดับที่สูงกว่านี้คุณผ่านบางส่วนแล้ว แต่ระดับ ${t.level + 1} ยังมีช่องว่าง` : ''}</p>
     ${l ? `<section><h2>ฝึกต่อ: ระดับ ${t.level + 1} ${l.name}</h2><p style="margin:6px 0 14px">${how}</p></section>` : ''}
-    <div class="row">${buttons}</div>
+    <div class="row">${buttons}</div>${extra}
     ${t.qs ? `<section><h2>เฉลยทุกข้อ</h2>${review(t.qs, t.got)}</section>` : ''}`;
 }
