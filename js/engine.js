@@ -20,7 +20,7 @@ export const levelsFor = (speed, sb) => SPEEDS[speed].mult.map(m => Math.round(s
 export const antesFor = (speed, sb) => (SPEEDS[speed].ant || []).map(m => Math.round(sb * m));
 export const MAX_ENTRIES = 30; // คนลงทัวร์รวมทั้งหมด รวมคนที่ตกรอบและคืนที่นั่งไปแล้ว
 const SEAT_MS = 60000; // คนชิปหมดที่ยังซื้อใหม่ได้ กันที่นั่งไว้ได้นานเท่านี้เมื่อมีคนรอ
-const ADDON_MS = 60000, WAIT_MS = 30000; // เวลาตัดสินใจ add-on และเวลารอคนซื้อใหม่เมื่อเหลือคนเดียว
+const ADDON_MS = 60000, ADDON_GO_MS = 10000, WAIT_MS = 30000; // เวลาตัดสินใจ add-on, นับถอยหลังหลังเลือกครบ (เผื่อเปลี่ยนใจ) และเวลารอคนซื้อใหม่เมื่อเหลือคนเดียว
 const CALM_MS = 6000; // แยกหรือรวมโต๊ะแล้วเว้นให้ทุกคนเห็นที่ใหม่ก่อนแจก
 const STREETS = ['pre', 'flop', 'turn', 'river'];
 const HISTORY = 40; // เก็บมือย้อนหลังกี่มือ
@@ -342,7 +342,7 @@ export class Table {
     }
     // เติมช่องที่ห้องซึ่งเซฟไว้ก่อนอัปเดตยังไม่มี
     this.s = { bomb: false, bombNext: false, board2: null, vote: null, runs: 0, bankOn: false, newRules: null, acts: [], history: [],
-      ante: 0, each: 0, handLevel: state.level, breakDue: null, breakEnds: null, addonOpen: false, addonOnly: false, waitEnds: null, outNo: 100, queue: [], deal: null, dealAsk: null, dealHand: null, dealt: null, env: null, season: { no: 0, rows: {} },
+      ante: 0, each: 0, handLevel: state.level, breakDue: null, breakEnds: null, addonOpen: false, addonOnly: false, addonGo: null, waitEnds: null, outNo: 100, queue: [], deal: null, dealAsk: null, dealHand: null, dealt: null, env: null, season: { no: 0, rows: {} },
       runAt: null, rabbit: null, rec: null, reel: null, recap: null, chat: [], shuffleAt: null, shuffleLv: 0, shuffled: 0, rake: 0, accounts: {}, statsOn: null, desk: false, startAt: null, startLate: false, startMin: null, startGo: null, side: null, calm: null, round: null, tally: {}, ...state }; // tally = { id: [มือ, VPIP, PFR] ของเกมนี้ }, rec = สถิติของเกมนี้, reel = จดไว้ทำไฮไลต์, recap = ไฮไลต์ของทัวร์ล่าสุด, calm = เพิ่งจัดโต๊ะใหม่ แจกได้เมื่อไร, round = มือที่แจกพร้อมกันสองโต๊ะตอนใกล้ได้เงิน, accounts = token -> บัญชี
     this.s.cfg = cleanConfig({ payTable: OLD_PAY, ...this.s.cfg });
     for (const p of this.s.players) {
@@ -391,7 +391,7 @@ export class Table {
 
   // เลื่อนเวลาทุกตัว (ใช้ตอนเลิกพัก หรือเจ้าห้องรีเฟรชหน้า)
   shift(ms) {
-    for (const k of ['pausedAt', 'levelEnds', 'breakEnds', 'waitEnds', 'calm']) if (this.s[k] != null) this.s[k] += ms;
+    for (const k of ['pausedAt', 'levelEnds', 'breakEnds', 'addonGo', 'waitEnds', 'calm']) if (this.s[k] != null) this.s[k] += ms;
     for (const t of this.tables) for (const k of ['deadline', 'nextAt', 'shuffleAt']) if (t.s[k] != null) t.s[k] += ms;
     for (const p of this.s.players) if (p.keepTill != null) p.keepTill += ms;
     if (this.s.deal) { this.s.deal.at += ms; this.s.deal.ends += ms; }
@@ -636,11 +636,32 @@ export class Table {
 
   canAddon(p) { return !!p && this.s.addonOpen && p.stack > 0 && p.addon == null; }
 
-  takeAddon(id, yes) {
-    const p = this.byId(id), n = this.s.cfg.addonStack;
-    if (!this.canAddon(p)) return false;
+  // เลือกไปแล้วแต่ยังไม่เริ่มเล่นต่อ เปลี่ยนใจได้ ชิปยังไม่ขยับเพราะยังไม่แจกไพ่
+  canSwap(p) { return !!p && this.s.addonOpen && p.stack > 0 && p.addon != null; }
+
+  takeAddon(id, yes, now) {
+    const p = this.byId(id), n = this.s.cfg.addonStack, had = !!p?.addon;
+    if (!this.canAddon(p) && !(this.canSwap(p) && had !== !!yes)) return false;
     p.addon = !!yes;
     if (yes) { p.stack += n; p.bought += n; this.tell(line`${p.name} ซื้อ add-on ${n}`); }
+    else if (had) { p.stack -= n; p.bought -= n; this.tell(line`${p.name} ยกเลิก add-on ${n}`); }
+    this.s.addonGo = null; // ทุกครั้งที่มีคนเลือกหรือเปลี่ยนใจ เริ่มนับถอยหลังใหม่
+    this.clockAddon(this.s.pausedAt ?? now);
+    return true;
+  }
+
+  // เลือกครบหรือยัง ช่วง add-on ล้วนๆ ไม่รอคนที่หลุดหรือไม่อยู่
+  // ถ้าตรงกับพักเบรก คนปิดจอไปเข้าห้องน้ำยังนับว่าไม่ได้เลือก ไม่งั้นเบรกจบก่อนเขากลับมา
+  get addonDone() {
+    const ps = this.sitting().filter(p => p.stack > 0 && !p.sitOut), { addonOnly } = this.s;
+    return !this.deciding().length && !ps.some(p => p.addon == null && (p.conn || !addonOnly)) && (addonOnly || ps.length > 0);
+  }
+
+  // เลือกครบแล้วนับถอยหลังสั้นๆ ก่อนเล่นต่อ มีคนกลับมาและยังไม่ได้เลือกก็หยุดนับ คืน true ถ้าเปลี่ยน
+  clockAddon(now) {
+    const { s } = this, go = s.addonOpen && this.addonDone ? s.addonGo ?? now + ADDON_GO_MS : null;
+    if (go === s.addonGo) return false;
+    s.addonGo = go;
     return true;
   }
 
@@ -920,9 +941,9 @@ export class Table {
       s.levelEnds = now + s.cfg.levelMin * 60000;
     }
     if (s.breakEnds != null) {
-      const answered = s.addonOnly && !this.deciding().length && !this.sitting().some(p => this.canAddon(p) && p.conn && !p.sitOut);
-      if (now < s.breakEnds && !answered) return false;
-      s.breakEnds = null; s.addonOpen = s.addonOnly = false;
+      const moved = this.clockAddon(now);
+      if (now < s.breakEnds && !(s.addonGo != null && now >= s.addonGo)) return moved;
+      s.breakEnds = s.addonGo = null; s.addonOpen = s.addonOnly = false;
       s.levelEnds = now + s.cfg.levelMin * 60000;
     }
     s.round = s.side && this.onBubble ? [] : null;
@@ -941,7 +962,7 @@ export class Table {
       p.head = 0;
     });
     this.score(now);
-    Object.assign(s, { deal: null, dealAsk: null, phase: 'finished', street: null, levelEnds: null, breakDue: null, breakEnds: null, addonOpen: false, waitEnds: null, calm: null, round: null });
+    Object.assign(s, { deal: null, dealAsk: null, phase: 'finished', street: null, levelEnds: null, breakDue: null, breakEnds: null, addonOpen: false, addonGo: null, waitEnds: null, calm: null, round: null });
     this.clearHand();
   }
 
@@ -1501,8 +1522,8 @@ export class Table {
       sb: this.midHand ? s.sb : cur.sb, bb: this.midHand ? s.bb : cur.bb,
       curBet: s.curBet, turn: s.turn, turnNo: s.turnNo, turnLeft: left(s.deadline), turnMs: s.turnMs,
       ante: cur.ante, level: s.level, levelLeft: left(s.levelEnds), next, canSeat: this.canSeatNew(),
-      breakDue: !!s.breakDue, rest: s.breakEnds == null ? null : { left: left(s.breakEnds), addonOnly: s.addonOnly, addon: s.addonOpen },
-      waitLeft: left(s.waitEnds), rebuyOpen: this.rebuyOpen, canRebuy: this.canReenter(me), canAddon: this.canAddon(me),
+      breakDue: !!s.breakDue, rest: s.breakEnds == null ? null : { left: left(Math.min(s.breakEnds, s.addonGo ?? Infinity)), addonOnly: s.addonOnly, addon: s.addonOpen, all: s.addonGo != null },
+      waitLeft: left(s.waitEnds), rebuyOpen: this.rebuyOpen, canRebuy: this.canReenter(me), canAddon: this.canAddon(me), canSwap: this.canSwap(me),
       queue: { pos, n: line.length, names: line.slice(0, 10).map(q => q.name) }, canQueue: !pos && this.canEnter(token),
       keepLeft: line.length && this.canReenter(me) && me.seat != null && !me.noRebuy ? left(me.keepTill) : null,
       money: money && { entries: money.entries, pool: money.pool, fee: money.fee, prizes: money.prizes, closed: this.closed, ...(money.tix && { tix: money.tix, each: money.each, short: money.short }) }, dealt: s.dealt?.method,

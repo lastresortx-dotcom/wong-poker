@@ -334,24 +334,47 @@ test('คอมคุมโต๊ะ: ย้ายที่นั่งไปอ
   t.reset(); assert.equal(t.s.desk, true);
 });
 
-test('Add-on: เปิดหลัง level ที่ตั้ง คนละครั้ง ตอบครบแล้วเล่นต่อทันที', () => {
+test('Add-on: เปิดหลัง level ที่ตั้ง คนละครั้ง เลือกครบแล้วนับ 10 วินาทีแล้วเล่นต่อ', () => {
   const t = T([1000, 1000], { addonAt: 1, addonStack: 500, turnSec: 180 });
   assert.equal(t.takeAddon('p1', true), false);
   t.s.deadline = 1e9; t.tick(300000); act(t, 'fold'); t.tick(400000);
   assert.ok(t.s.addonOpen); assert.equal(t.tick(400001), false);
-  assert.ok(t.takeAddon('p1', true)); assert.equal(t.takeAddon('p1', true), false); assert.ok(t.takeAddon('p2', false));
-  t.tick(400002); assert.equal(t.s.handNo, 2); assert.equal(chips(t), 2500); assert.equal(t.takeAddon('p2', true), false);
+  assert.ok(t.takeAddon('p1', true, 400001)); assert.equal(t.takeAddon('p1', true, 400001), false); assert.ok(t.takeAddon('p2', false, 400002));
+  t.tick(410001); assert.equal(t.s.handNo, 1); t.tick(410002); assert.equal(t.s.handNo, 2); assert.equal(chips(t), 2500); assert.equal(t.takeAddon('p2', true, 410003), false); assert.equal(t.takeAddon('p1', false, 410003), false);
+});
+
+test('Add-on: เปลี่ยนใจได้จนกว่าจะเริ่มต่อ ชิปและยอดเงินกลับตาม และนับถอยหลังใหม่', () => {
+  const t = T([1000, 1000], { addonAt: 1, addonStack: 500, buyIn: 100, addonCost: 50, turnSec: 180 }), rest = now => t.viewFor(t.byId('p1').token, now).rest;
+  t.s.deadline = 1e9; t.tick(300000); act(t, 'fold'); t.tick(400000);
+  const was = t.byId('p1').stack, pool = t.money().pool;
+  assert.equal(rest(400000).all, false); assert.equal(rest(400000).left, 60000);
+  t.takeAddon('p1', true, 401000); assert.equal(t.byId('p1').stack, was + 500); assert.equal(t.money().pool, pool + 50);
+  assert.ok(t.takeAddon('p1', false, 402000)); assert.equal(t.byId('p1').stack, was); assert.equal(t.byId('p1').bought, 1000); assert.equal(t.money().pool, pool);
+  t.takeAddon('p2', false, 403000); assert.deepEqual([rest(403000).all, rest(403000).left], [true, 10000]);
+  assert.ok(t.takeAddon('p2', true, 412000)); assert.equal(rest(412000).left, 10000); // คนสุดท้ายเปลี่ยนใจ ได้เวลาใหม่
+  t.pause(true, 413000); t.pause(false, 500000); assert.equal(rest(500000).left, 9000); // เจ้าห้องพักเกม เวลาไม่เดิน
+  t.tick(508999); assert.equal(t.s.handNo, 1); t.tick(509000); assert.equal(t.s.handNo, 2); assert.equal(chips(t), 2500);
+});
+
+test('Add-on ตรงกับพักเบรก: เลือกครบเล่นต่อก่อนหมดเบรก แต่คนที่หลุดและยังไม่เลือกยังต้องรอ', () => {
+  const go = () => { const t = T([1000, 1000], { addonAt: 1, addonStack: 500, breakEvery: 1, breakMin: 10, turnSec: 180 }); t.s.deadline = 1e9; t.tick(300000); act(t, 'fold'); t.tick(400000); assert.equal(t.s.addonOnly, false); return t; };
+  const a = go(); a.takeAddon('p1', true, 401000); a.takeAddon('p2', false, 401000); a.tick(411000); assert.equal(a.s.handNo, 2);
+  const b = go(); b.takeAddon('p1', true, 401000); b.byId('p2').conn = false; b.tick(500000); assert.equal(b.s.handNo, 1); b.tick(1000000); assert.equal(b.s.handNo, 2);
+  // ช่วง add-on ล้วนๆ ไม่รอคนหลุด แต่ถ้ากลับมาทันระหว่างนับถอยหลังก็ได้เลือก
+  const c = T([1000, 1000], { addonAt: 1, addonStack: 500, turnSec: 180 }); c.s.deadline = 1e9; c.tick(300000); act(c, 'fold'); c.tick(400000);
+  c.takeAddon('p1', true, 401000); c.byId('p2').conn = false; assert.equal(c.tick(402000), true); assert.equal(c.s.addonGo, 412000);
+  c.byId('p2').conn = true; assert.equal(c.tick(403000), true); assert.equal(c.s.addonGo, null); c.tick(413000); assert.equal(c.s.handNo, 1); c.tick(460000); assert.equal(c.s.handNo, 2);
 });
 
 test('Add-on: ภาพที่ส่งบอกว่าใครเพิ่งซื้อ คนละเหรียญ คนไม่ซื้อไม่มีเหรียญ', () => {
   const t = T([1000, 1000, 1000], { addonAt: 1, addonStack: 500, turnSec: 180 }), see = () => JSON.parse(JSON.stringify(t.viewFor(t.byId('p3').token, 0)));
   t.s.deadline = 1e9; t.tick(300000); act(t, 'fold'); act(t, 'fold'); t.tick(400000);
   const a = see(); assert.equal(a.rest.addon, true);
-  t.takeAddon('p1', false); const b = see();
+  t.takeAddon('p1', false, 400001); const b = see();
   assert.deepEqual(addonBuys(a, b), []); assert.deepEqual(soundsFor(a, b), []);
-  t.takeAddon('p2', true); t.takeAddon('p3', true); const c = see();
+  t.takeAddon('p2', true, 400001); t.takeAddon('p3', true, 400001); const c = see();
   assert.deepEqual(addonBuys(b, c).map(p => p.id), ['p2', 'p3']); assert.deepEqual(soundsFor(b, c), [['coin', 0], ['coin', COIN_GAP]]);
-  t.tick(400002); const d = see(); // คนสุดท้ายตอบแล้วแจกต่อทันที ภาพอาจมาถึงพร้อมมือใหม่
+  t.tick(410001); const d = see(); // ภาพระหว่างทางหายได้ ภาพถัดมาอาจเป็นมือใหม่แล้ว
   assert.equal(d.rest, null); assert.equal(addonBuys(c, d).length, 0); assert.equal(addonBuys(b, d).length, 2);
   assert.equal(addonBuys(null, c).length, 0); // เพิ่งเข้าห้องหรือสลับโต๊ะ ไม่ย้อนเล่นของเก่า
 });
@@ -887,7 +910,7 @@ test('อันดับ: รวมหลายเกม ชื่อล่า�
 
 test('ห้องทัวร์ที่เซฟไว้ก่อนอัปเดตเปิดต่อได้', () => {
   const s = JSON.parse(JSON.stringify(T([1000, 0, 1000]).s));
-  for (const k of ['ante', 'each', 'handLevel', 'breakDue', 'breakEnds', 'addonOpen', 'addonOnly', 'waitEnds', 'outNo', 'queue', 'deal', 'dealAsk', 'dealHand', 'dealt', 'season']) delete s[k];
+  for (const k of ['ante', 'each', 'handLevel', 'breakDue', 'breakEnds', 'addonOpen', 'addonOnly', 'addonGo', 'waitEnds', 'outNo', 'queue', 'deal', 'dealAsk', 'dealHand', 'dealt', 'season']) delete s[k];
   for (const k of ['speed', 'levels', 'anteFrom', 'anteBy', 'antes', 'breakEvery', 'breakMin', 'lateUntil', 'rebuyMax', 'rebuyUntil', 'addonAt', 'addonStack', 'buyIn', 'addonCost', 'payout', 'bountyMode', 'bounty', 'bubble']) delete s.cfg[k];
   s.level = 2; for (const p of s.players) for (const k of ['out', 'buys', 'addon', 'noRebuy', 'keepTill', 'head', 'won', 'kos']) delete p[k];
   s.players[1].place = 3;
@@ -1061,7 +1084,7 @@ for (const mode of ['cash', 'tournament']) test(`จำลองสุ่ม ${m
         if (r === 87 && t.askDeal(p.id, randomInt(2) ? 'icm' : 'chip')) seen.ask++;
         if (s.deal && r > 60) t.answerDeal(p.id, r > 62, now);
         if (s.cfg.buyIn) balance(t);
-        if (s.addonOpen && r > 50 && t.takeAddon(p.id, r > 60)) seen.addon++;
+        if (s.addonOpen && r > 50 && t.takeAddon(p.id, r > 60, now)) seen.addon++;
         if (s.ante) seen.ante++;
         if (s.each) seen.each++;
         if (s.breakEnds != null) seen.rest++;
@@ -1231,7 +1254,7 @@ test('สุ่มเล่นทัวร์สองโต๊ะจนจบ: 
       const { s } = t, r = randomInt(300), p = s.players[randomInt(s.players.length)], tb = s.players.map(x => x.tb).join('');
       if (r < 2) t.sitOut(p.id, true, now); else if (r < 6) t.sitOut(p.id, false, now); else if (r === 7) p.conn = false; else if (r < 12) t.join(p.token, p.name, now);
       else if (r < 40) { if (t.rebuy(p.id, now)) seen.rebuy++; } else if (r < 46) t.skipRebuy(p.id); else if (r === 47 && step < 900) { if (t.join('n' + step, 'N', now)) seen.late++; t.fill(now); }
-      else if (r === 48) t.takeAddon(p.id, true); else if (r === 49 && g % 5 === 0) { const j = JSON.parse(JSON.stringify(t.s)); const u = new Table(j); assert.equal(u.tables.length, t.tables.length); }
+      else if (r === 48) t.takeAddon(p.id, true, now); else if (r === 49 && g % 5 === 0) { const j = JSON.parse(JSON.stringify(t.s)); const u = new Table(j); assert.equal(u.tables.length, t.tables.length); }
       const x = t.tables[randomInt(t.tables.length)];
       if (x.s.turn && randomInt(30)) {
         const q = t.byId(x.s.turn), o = x.options(q), k = randomInt(10);
