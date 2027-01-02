@@ -768,7 +768,7 @@ function onView(v) {
 
 // ---------- add-on ----------
 
-// เหรียญเด้งขึ้นจากหัวคนที่เพิ่งซื้อ อยู่ใน #bubbles เพราะ #fly ถูกล้างตอนแจกมือใหม่ ซึ่งมาทันทีที่คนสุดท้ายตอบ
+// เหรียญเด้งขึ้นจากหัวคนที่เพิ่งซื้อ อยู่ใน #bubbles เพราะ #fly ถูกล้างตอนแจกมือใหม่
 function coins(p, wait) {
   if (!prefs.anim || still.matches || document.hidden) return;
   const el = h('div', { class: 'coins', style: { ...pos(SEAT, (p.seat - (me()?.seat ?? 0) + MAX_SEATS) % MAX_SEATS), '--wait': wait + 'ms' }, 'aria-hidden': 'true' },
@@ -1490,7 +1490,10 @@ function drawBar() {
     out.push(h('p', { id: 'restNote' }));
     if (v.canAddon) out.push(note(tr`เพิ่มได้ ${fmt(v.cfg.addonStack)} ชิป ครั้งเดียว`),
       h('div', { class: 'acts vote' }, btn(tr`ไม่เอา`, { t: 'addon', yes: false }, ''), btn(tr`ซื้อ add-on`, { t: 'addon', yes: true })));
-    else if (my.addon != null && v.rest?.addonOnly) out.push(note(my.addon ? tr`ซื้อ add-on แล้ว` : tr`ไม่ซื้อ add-on`));
+    else if (v.canSwap) { // ปุ่มอยู่ที่เดิม กดซ้ำไม่มีผล กดอีกปุ่มคือเปลี่ยนใจ
+      const pick = (text, yes) => { const on = my.addon === yes, b = btn(on ? '✓ ' + text : text, { t: 'addon', yes }, on ? 'primary' : ''); b.setAttribute('aria-pressed', on); return b; };
+      out.push(note(my.addon ? tr`ซื้อ add-on แล้ว เปลี่ยนใจได้จนกว่าจะเริ่มเล่นต่อ` : tr`ไม่ซื้อ add-on เปลี่ยนใจได้จนกว่าจะเริ่มเล่นต่อ`), h('div', { class: 'acts vote' }, pick(tr`ไม่เอา`, false), pick(tr`ซื้อ add-on`, true)));
+    }
     if (my.sitOut) out.push(btn(tr`กลับมาเล่น`, { t: 'sitout', on: false }));
     if (isBoss() && v.rest) out.push(btn(tr`เล่นต่อเลย`, { t: 'endbreak' }, ''));
   }
@@ -1635,7 +1638,7 @@ function tickClock() {
   if (wait != null) {
     const s = clock(Math.max(0, Math.ceil((view.paused ? wait : restEnd - t) / 1000)));
     if (lv && view.rest) lv.textContent = tr`${view.rest.addonOnly ? tr`ช่วง add-on` : tr`พักเบรก`} เหลือ ${s}`;
-    if (restNote) restNote.textContent = view.rest ? tr`เริ่มเล่นต่อใน ${s}` : tr`รอ ${view.players.filter(p => p.place > 1 && !p.noRebuy && p.conn && p.buys < view.cfg.rebuyMax).map(p => p.name).join(', ')} ตัดสินใจ ${s}`;
+    if (restNote) restNote.textContent = view.rest ? view.rest.all ? tr`เลือกครบแล้ว เริ่มเล่นต่อใน ${s}` : tr`เริ่มเล่นต่อใน ${s}` : tr`รอ ${view.players.filter(p => p.place > 1 && !p.noRebuy && p.conn && p.buys < view.cfg.rebuyMax).map(p => p.name).join(', ')} ตัดสินใจ ${s}`;
   }
 }
 setInterval(tickClock, 200);

@@ -431,9 +431,9 @@ export const EN = {
   'เพิ่มได้ {0} ชิป ครั้งเดียว': 'Add {0} chips, one time only',
   'ไม่เอา': 'No thanks',
   'ซื้อ add-on': 'Buy add-on',
-  'ซื้อ add-on แล้ว': 'Add-on bought',
+  'ซื้อ add-on แล้ว เปลี่ยนใจได้จนกว่าจะเริ่มเล่นต่อ': 'Add-on bought. You can change your mind until play resumes',
   'ซื้อ add-on แล้ว {0} คน': '{0} bought the add-on',
-  'ไม่ซื้อ add-on': 'No add-on',
+  'ไม่ซื้อ add-on เปลี่ยนใจได้จนกว่าจะเริ่มเล่นต่อ': 'No add-on. You can change your mind until play resumes',
   'กลับมาเล่น': 'I\'m back',
   'เล่นต่อเลย': 'Resume now',
   'ชิปหมดแล้ว': 'You\'re out of chips',
@@ -466,6 +466,7 @@ export const EN = {
   'มีคนรอที่นั่ง เก็บที่ไว้ให้อีก {0}': 'Someone is waiting. Your seat is held for {0}',
   '{0} เหลือ {1}': '{0} · {1} left',
   'เริ่มเล่นต่อใน {0}': 'Play resumes in {0}',
+  'เลือกครบแล้ว เริ่มเล่นต่อใน {0}': 'Everyone has chosen. Play resumes in {0}',
   'รอ {0} ตัดสินใจ {1}': 'Waiting for {0} to decide · {1}',
 
   // ---------- ชวนเพื่อน ----------
@@ -837,6 +838,7 @@ export const EN = {
   '{0} เติมชิป {1}': '{0} topped up {1}',
   '{0} ซื้อใหม่ {1} (ครั้งที่ {2})': '{0} rebought {1} (no. {2})',
   '{0} ซื้อ add-on {1}': '{0} bought the {1} add-on',
+  '{0} ยกเลิก add-on {1}': '{0} cancelled the {1} add-on',
   '{0} ขอตกลงแบ่งรางวัล': '{0} proposed a prize split',
   '{0} ไม่รับข้อตกลง เล่นต่อ': '{0} declined the split. Play on',
   'ทุกคนตกลงแบ่งรางวัล': 'Everyone agreed to split the prizes',
