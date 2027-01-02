@@ -1,6 +1,7 @@
 // นัดวันเล่น: รายการบนหน้าแรก ฟอร์มตั้งนัด และหน้าของนัดที่เพื่อนเปิดจากลิงก์มากดว่ามาหรือไม่มา
 import * as cloud from './cloud.js';
 import { cleanMeet, tally, canAnswer, coming, goodTime, nextEvening, icsOf, googleOf, REMIND, AFTER, MAX_TITLE, MAX_PLACE, MAX_NOTE, MAX_WANT } from './meet.js';
+import { isFinalMeet } from './final.js';
 import { tr, locale } from './lang.js';
 
 const PHONE = /Android|iPhone|iPad/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
@@ -32,6 +33,7 @@ export function meetUI({ h, root, openDialog, closeDialog, goHome, outside, onRo
     const l = coming(list, Date.now());
     box.hidden = locked;
     box.replaceChildren(l.length ? h('section', { class: 'sheet' }, h('h2', {}, tr`นัดเล่น`), h('div', { class: 'stackv' }, l.map(m => {
+      if (isFinalMeet(m.id)) return h('a', { class: 'liveitem meetitem', href: '#season-final' }, h('div', {}, h('b', {}, nameOf(m)), h('small', {}, when(m.at))), h('span', {}, tr`ดูผู้เข้าชิง`));
       const t = tally(m, cloud.me?.pid);
       return h('a', { class: 'liveitem meetitem' + (t.mine ? '' : ' unanswered'), href: '#meet-' + m.id }, h('div', {}, h('b', {}, nameOf(m)), h('small', {}, `${when(m.at)} · ${kindText(m)}`), h('small', {}, countText(m, t))),
         h('span', {}, t.mine === 'yes' ? tr`คุณมา` : t.mine === 'no' ? tr`คุณไม่มา` : tr`ยังไม่ตอบ`));

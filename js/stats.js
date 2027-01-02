@@ -239,7 +239,7 @@ export function gameDoc(g, t, { room, host, done, ended = done, now, accounts = 
   for (const p of s.players) {
     const a = accounts[p.token];
     if (!a) continue;
-    const x = { ...blank(), ...g.players[a.pid], name: a.name };
+    const x = { ...blank(), ...g.players[a.pid], name: a.name, ...(p.seed && { seed: p.seed }) };
     if (over) {
       const n = s.players.length, places = t.paidPlaces;
       Object.assign(x, { place: p.place, buys: p.buys, addon: !!p.addon, kos: p.kos, pts: fullPts(n, p.place) }); // แต้มเต็ม คนที่ไม่ติดเงินและไม่ใช่ bubble ถูกปรับเป็น 1 ตอนรวมใน rank.js
@@ -258,7 +258,7 @@ export function gameDoc(g, t, { room, host, done, ended = done, now, accounts = 
   return {
     id: g.id, v: 1, room, host, mode: c.mode, at: g.at, end: now, done, hands: g.hands, rake: g.rake || 0, bb: c.bb,
     entries: s.players.length, guests: s.players.filter(p => !accounts[p.token]).length, prizes: !!m,
-    ...(m && { buyIn: c.buyIn, pool: m.pool, fee: m.fee, bounty: c.bountyMode, dealt: s.dealt?.method || '', ...(m.tix && { tix: m.tix }) }),
+    ...(c.final && { final: c.final }), ...(m && { buyIn: c.buyIn, pool: m.pool, fee: m.fee, bounty: c.bountyMode, dealt: s.dealt?.method || '', ...(m.tix && { tix: m.tix }) }),
     pids: Object.keys(players), players, top: g.top, ...(Object.keys(themes).length && { themes }), ...(ended && luckOf(g.cards)),
     ...(Object.keys(hands).length && { own: Object.fromEntries(Object.entries(hands).map(([pid, x]) => [pid, { ...extra, ...x }])) }), // แยกส่งให้เจ้าตัว ไม่อยู่ในใบผลเกม
   };

@@ -8,10 +8,11 @@ const NOW = +new Date(2027, 1, 10, 20), at = (m, d) => +new Date(2027, m, d, 20)
 const tour = (when, kos = {}, more) => ({ at: when, mode: 'tournament', entries: 5, prizes: false, bounty: 'off', ...more,
   players: Object.fromEntries(['a', 'b', 'c', 'd', 'e'].map((pid, i) => [pid, { place: i + 1, pts: 5 - i, kos: kos[pid] || 0 }])) });
 
-test('เหรียญตรา: แชมป์มาจากเดือนที่แล้วเท่านั้น', () => {
-  assert.deepEqual([...badgesFor([tour(at(0, 5))], [], NOW)], [['a', ['champ']]]);
-  assert.equal(badgesFor([tour(at(1, 5)), tour(+new Date(2026, 11, 5))], [], NOW).size, 0); // เดือนนี้ยังไม่จบ สองเดือนก่อนหมดอายุแล้ว
-  assert.equal(badgesFor([tour(at(0, 5), {}, { entries: 4 })], [], NOW).size, 0); // ทัวร์เล็กไม่นับคะแนนเดือน
+test('เหรียญตรา: มงกุฎเป็นของแชมป์ Grand Final ไม่ใช่คนคะแนนนำ', () => {
+  assert.equal(badgesFor([tour(at(0, 5))], [], NOW).size, 0);
+  assert.deepEqual([...badgesFor([tour(at(0, 5)), tour(at(1, 7), {}, { final: '2027-01', done: true })], [], NOW)], [['a', ['champ']]]);
+  assert.deepEqual([...badgesFor([tour(+new Date(2026, 11, 5))], [], NOW)], [['a', ['champ']]]); // ยังไม่ได้ชิง แชมป์ธันวาคมครองต่อ
+  assert.equal(badgesFor([tour(+new Date(2026, 11, 5), {}, { entries: 4 })], [], NOW).size, 0); // ทัวร์เล็กไม่นับคะแนนเดือน
 });
 test('เหรียญตรา: Daily Quiz ครบ 10 วัน และน็อก 3 ครั้งในทัวร์เดียว', () => {
   assert.deepEqual([...badgesFor([], [{ pid: 'x', d: days(10) }, { pid: 'y', d: days(9) }, { pid: 'z' }, { pid: 'y', d: days(1) }], NOW)], [['x', ['quiz']]]);
@@ -19,7 +20,7 @@ test('เหรียญตรา: Daily Quiz ครบ 10 วัน และ�
   assert.deepEqual([...out], [['c', ['ko']]]);
 });
 test('เหรียญตรา: ช่วงที่ต้องอ่าน และรหัสที่ไม่รู้จักไม่โชว์', () => {
-  assert.deepEqual(badgeSpan(NOW), { from: +new Date(2027, 0, 1), months: ['2027-01', '2027-02'] });
+  assert.deepEqual(badgeSpan(NOW), { from: Date.UTC(2026, 11, 1) - 7 * 36e5, months: ['2027-01', '2027-02'] });
   assert.deepEqual(okBadges(['ko', 'x', 'champ']).map(b => b[0]), ['champ', 'ko']);
   assert.deepEqual([undefined, null, 'ko', {}].flatMap(okBadges), []);
 });

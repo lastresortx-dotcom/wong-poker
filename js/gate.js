@@ -35,7 +35,7 @@ export function gateUI({ h, root, lines, table, prize, start, onPick, onBack }) 
       h('h1', {}, tr`ห้อง ${g.code}`), h('div', { class: 'gatenow' }, h('p', {}, tour ? 'Tournament' : 'Cash game'), state()),
       h('p', { id: 'gateNote', class: 'warnbox', role: 'status', hidden: true }),
       h('fieldset', { class: 'modes' }, h('legend', { class: 'sr' }, tr`จะเล่นหรือดู`),
-        option('play', tr`เล่น|เลือกก่อนเข้าห้อง`, !canPlay ? g.phase === 'finished' ? tr`รอเจ้าห้องเริ่มรอบใหม่` : tr`ทัวร์นี้ปิดรับแล้ว` : full ? tr`โต๊ะเต็ม ต่อคิวรอที่ว่าง` : tr`ได้ที่นั่งและชิปเลย`, !canPlay),
+        option('play', tr`เล่น|เลือกก่อนเข้าห้อง`, !canPlay ? g.phase === 'finished' ? tr`รอเจ้าห้องเริ่มรอบใหม่` : g.ranking ? tr`กำลังดูอันดับของเดือน รอสักครู่` : c.final && g.phase === 'lobby' ? tr`เฉพาะ 10 อันดับแรกของเดือน` : tr`ทัวร์นี้ปิดรับแล้ว` : full ? tr`โต๊ะเต็ม ต่อคิวรอที่ว่าง` : tr`ได้ที่นั่งและชิปเลย`, !canPlay),
         option('watch', tr`ดูอย่างเดียว`, canWatch ? tr`ไม่กินที่นั่ง ส่งอีโมจิเชียร์ได้` : tr`ผู้ชมเต็มแล้ว`, !canWatch)),
       play ? h('section', { class: 'sheet' }, h('h2', {}, tour ? tr`กติกาของทัวร์นี้` : tr`กติกาของห้องนี้`), facts(c), (g.money?.pool > 0 || g.money?.tix > 0) && h('p', {}, prize(g)),
         list.length > 0 && h('ul', { class: 'lines' }, list.map(x => h('li', {}, x))),
@@ -52,6 +52,7 @@ export function gateUI({ h, root, lines, table, prize, start, onPick, onBack }) 
       const k = JSON.stringify(next);
       if (g && k === key) return;
       if (!g) { pick = null; root.replaceChildren(); scrollTo(0, 0); }
+      if (g?.ranking && !next.ranking) pick = null; // เพิ่งรู้อันดับ เลือกให้ใหม่
       g = { ...next, code }; key = k;
       root.hidden = false;
       draw();

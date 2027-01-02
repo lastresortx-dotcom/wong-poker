@@ -45,7 +45,7 @@ export function totals(games, names = {}) {
     for (const [who, n] of Object.entries(p.ko)) x.ko[who] = (x.ko[who] || 0) + n;
     if (g.mode === 'cash') { x.cashGames++; x.cashH += p.h; x.net += p.net; }
     if (g.mode !== 'tournament' || !p.place) continue; // ทัวร์ที่ไม่จบ นับแค่มือที่เล่น
-    x.tours++; x.pts += points(g, p); x.kos += p.kos;
+    x.tours++; x.pts += g.final ? 0 : points(g, p); x.kos += p.kos; // Grand Final ชิงถ้วย ไม่ให้คะแนนเพิ่ม
     if (p.place === 1) x.wins++;
     if (!g.prizes) continue;
     x.prized++; x.money += p.money;
@@ -61,11 +61,11 @@ export const SEASON = { tours: 5, months: 9, field: 5, final: 9 }; // เดื�
 const add = l => l.reduce((a, b) => a + b, 0);
 
 // games = ทุกเกมของเดือนเดียวหรือปีเดียว คืน { pid: { pts, wins, itm, months: [{ from, pts, best: [แต้มที่นับ], n: เล่นกี่ทัวร์, used }] } }
-export function season(games) {
+export function season(games, only) { // only = เกมทั้งหมดอยู่ในเดือนที่เริ่มตอนนี้ ไม่ต้องดูจากเวลาของเครื่อง
   const all = {};
   for (const g of games) {
-    if (g.mode !== 'tournament' || !(g.entries >= SEASON.field)) continue;
-    const d = new Date(g.at), from = +new Date(d.getFullYear(), d.getMonth(), 1);
+    if (g.mode !== 'tournament' || g.final || !(g.entries >= SEASON.field)) continue;
+    const d = new Date(g.at), from = only ?? +new Date(d.getFullYear(), d.getMonth(), 1);
     for (const [pid, p] of Object.entries(g.players)) {
       if (!p.place) continue;
       const x = all[pid] ??= { pts: 0, wins: 0, itm: 0, by: {} };

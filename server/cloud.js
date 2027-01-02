@@ -20,6 +20,9 @@ export async function whoIs(pass) {
   return p && typeof body.sub === 'string' && p.uid === body.sub && !p.wait ? { uid: body.sub, pid, name: p.name } : null;
 }
 
+// เปิดห้อง Grand Final ได้เฉพาะผู้ดูแลกลุ่ม ใช้บัตรผ่านใบเดียวกับที่เพิ่งตรวจ
+export const isAdmin = (pass, uid) => find('admins/' + uid, pass.split(' ')[1]).then(Boolean, e => { if (e.code === 'denied') return false; throw e; });
+
 // ตัวตนของเซิร์ฟเวอร์ใน Firebase มีหนึ่งเดียวทั้งเซิร์ฟเวอร์ สมัครเองครั้งแรกที่ใช้ รหัสอยู่ใน storage นี้ที่เดียว ไม่มีใครเห็น
 // ไม่สมัครใหม่ให้เองถ้าเข้าไม่ได้ เพราะกฎของฐานข้อมูลผูกไว้กับ uid เดิม
 export class Login {

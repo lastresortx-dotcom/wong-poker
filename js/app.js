@@ -1,5 +1,5 @@
 /* global Peer */
-import { bestHand, positions, MAX_SEATS, maxSeats, SPEEDS, MAX_LEVELS, levelsFor, antesFor, sbAt, anteAt, cleanConfig, cleanPay, pctOk, payoutFor, PAY_TABLE, PAY_ROWS, MAX_ENTRIES, estimate, estimateLeft, dealShares, envelopes, KO_MAX, CHAMP_FROM } from './engine.js';
+import { bestHand, positions, MAX_SEATS, maxSeats, SPEEDS, MAX_LEVELS, levelsFor, antesFor, sbAt, anteAt, cleanConfig, cleanPay, pctOk, payoutFor, PAY_TABLE, PAY_ROWS, MAX_ENTRIES, estimate, estimateLeft, dealShares, envelopes, KO_MAX, CHAMP_FROM, FINAL } from './engine.js';
 import { Host, Client, EMOJI, CHEERS, okFace, newCode, onServer, parseCode, savedRoom } from './net.js';
 import { ServerClient, hasServer, myRooms, openRoom } from './server.js';
 import { topOf, remember } from './top.js';
@@ -13,6 +13,8 @@ import { liveUI, liveRoute } from './liveui.js';
 import { trainUI } from './trainui.js';
 import { meetRoute } from './meet.js';
 import { meetUI } from './meetui.js';
+import { seasonRoute } from './final.js';
+import { monthName, seasonUI } from './seasonui.js';
 import { gateUI } from './gate.js';
 import { coachUI } from './coachui.js';
 import { fromRoom, handRoute, handUI } from './handview.js';
@@ -117,12 +119,16 @@ const OUTSIDE = 'openExternalBrowser'; // พารามิเตอร์ท�
 const live = liveUI({ h, root: $('live'), openDialog, closeDialog: () => dlg.close(), settings: () => settings(), goHome: m => showHome(m), outside: OUTSIDE,
   face: (name, i, img) => img && okFace(img) ? h('img', { class: 'face', src: img, alt: '' }) : initial(name, i) });
 const hand = handUI({ h, root: $('hand'), card: c => card(c), pct: l => pct(l), openDialog, dlg: $('dlg'), langs: () => langPicker('hand-lang', reloadHome), goHome: () => { history.replaceState(null, '', location.pathname + location.search); showHome(); } });
-const linkCode = () => liveRoute() || meetRoute() || handRoute() != null ? null : parseCode(location.hash);
+const linkCode = () => liveRoute() || meetRoute() || seasonRoute() || handRoute() != null ? null : parseCode(location.hash);
 
 // นัดที่กำลังจะเปิดห้องหรือเปิดงานให้ { id, title, note, names, kind } ห้องหรืองานที่เปิดจะไปขึ้นในหน้าของนัดนั้น
 let meetFor = null;
-const meet = meetUI({ h, root: $('meet'), openDialog, closeDialog: () => dlg.close(), goHome: () => { history.replaceState(null, '', location.pathname + location.search); showHome(); }, outside: OUTSIDE,
-  onJoin: code => { meet.close(); const s = savedRoom(); if (s?.code === code && s.token === token) resume(); else enter(code, cloud.me.name, null, false); },
+const goHome = () => { history.replaceState(null, '', location.pathname + location.search); showHome(); };
+const joinRoom = code => { meet.close(); season.close(); const s = savedRoom(); if (s?.code === code && s.token === token) resume(); else enter(code, cloud.me.name, null, false); };
+// เจ้าภาพเปิดห้อง Grand Final: แจกบนเซิร์ฟเวอร์เท่านั้น ผลถึงจะเข้า Hall of Fame
+const season = seasonUI({ h, root: $('season'), openDialog, closeDialog: () => dlg.close(), goHome, outside: OUTSIDE, onJoin: joinRoom, okFace, initial: (name, i) => initial(name, i),
+  onOpen: (month, fee) => openRoom({ cfg: { mode: 'tournament', final: month, sb: 50, buyIn: fee, speed: 'normal' }, startAt: null, startMin: null }), canOpen: hasServer });
+const meet = meetUI({ h, root: $('meet'), openDialog, closeDialog: () => dlg.close(), goHome, outside: OUTSIDE, onJoin: joinRoom,
   onRoom: (m, yes) => {
     meetFor = { id: m.id, kind: m.kind, title: meet.nameOf(m), when: meet.when(m.at), note: [`${meet.when(m.at, true)}${m.place ? ' · ' + m.place : ''}`, m.note].filter(Boolean).join('\n'), people: yes };
     store.set(TAB_KEY, m.kind); history.replaceState(null, '', location.pathname + location.search); showHome();
@@ -165,6 +171,9 @@ function drawAccount() {
   const shared = handRoute(); // ลิงก์มือที่เพื่อนแชร์มา ดูได้เลยไม่ต้องเข้าสู่ระบบ
   if (shared != null) { train.close(); if (live.on) live.close(); $('home').hidden = true; return hand.open(shared); }
   hand.close();
+  const fame = seasonRoute(); // หน้า Season และตู้ถ้วย เห็นเฉพาะสมาชิก
+  if (fame && cloud.me) { train.close(); meet.close(); if (live.on) live.close(); $('home').hidden = true; return season.open(fame); }
+  season.close();
   const date = meetRoute(); // ลิงก์นัดวันเล่น ต้องเข้าสู่ระบบก่อนถึงจะเห็น
   if (date && cloud.me) { train.close(); if (live.on) live.close(); $('home').hidden = true; return meet.open(date); }
   meet.close(); drawMeetFor();
@@ -183,10 +192,10 @@ function drawAccount() {
   drawServer();
   if (mine) $('resume').textContent = tr`กลับไปเปิดห้อง ${s.code} ต่อ`;
   if (cloud.enabled) $('account').replaceChildren(cloud.me
-    ? h('div', { class: 'stackv' }, h('div', { class: 'whoami' }, h('b', {}, cloud.me.name), h('button', { class: 'btn', onclick: ui.account }, tr`บัญชีของฉัน`)), tellUsage(), askBox, meet.card(),
+    ? h('div', { class: 'stackv' }, h('div', { class: 'whoami' }, h('b', {}, cloud.me.name), h('button', { class: 'btn', onclick: ui.account }, tr`บัญชีของฉัน`)), tellUsage(), askBox, season.card(), meet.card(),
       h('button', { class: 'btn wide', onclick: openRank }, tr`อันดับของกลุ่ม`), h('button', { class: 'btn wide', onclick: () => showCoach() }, tr`วิเคราะห์มือของฉัน`))
     : cloud.hold ? ui.waitBox()
-    : h('div', { class: 'stackv' }, forgetful(), h('p', {}, date ? tr`เข้าสู่ระบบก่อน แล้วจะเห็นนัดและกดได้ว่ามาหรือไม่มา` : code ? tr`เข้าสู่ระบบก่อน แล้วค่อยเข้าห้อง ${code}` : onsite ? at?.id ? tr`เข้าสู่ระบบก่อน แล้วจะเห็นรายละเอียดงานและกดสมัครได้` : tr`เข้าสู่ระบบก่อนใช้ ใช้บัญชีเดียวกับที่เล่นออนไลน์` : tr`เข้าสู่ระบบก่อนเปิดหรือเข้าห้อง`), h('button', { class: 'btn primary wide', onclick: () => ui.signIn() }, tr`เข้าสู่ระบบ`),
+    : h('div', { class: 'stackv' }, forgetful(), h('p', {}, fame ? tr`เข้าสู่ระบบก่อน แล้วจะเห็นตาราง Season และ Hall of Fame` : date ? tr`เข้าสู่ระบบก่อน แล้วจะเห็นนัดและกดได้ว่ามาหรือไม่มา` : code ? tr`เข้าสู่ระบบก่อน แล้วค่อยเข้าห้อง ${code}` : onsite ? at?.id ? tr`เข้าสู่ระบบก่อน แล้วจะเห็นรายละเอียดงานและกดสมัครได้` : tr`เข้าสู่ระบบก่อนใช้ ใช้บัญชีเดียวกับที่เล่นออนไลน์` : tr`เข้าสู่ระบบก่อนเปิดหรือเข้าห้อง`), h('button', { class: 'btn primary wide', onclick: () => ui.signIn() }, tr`เข้าสู่ระบบ`),
       h('button', { class: 'btn wide', onclick: () => ui.signUp() }, tr`สมัครบัญชีใหม่`), h('p', { class: 'hint' }, tr`สมัครครั้งเดียว ใช้รหัสเชิญของกลุ่ม`)));
 }
 
@@ -552,6 +561,8 @@ $('rulesBox').append(h('h3', {}, tr`กติกาเสริม`), createRule
 
 // สรุปกติกาเสริมที่เปิดอยู่
 const ruleLines = c => [
+  c.final && tr`Grand Final ของ ${monthName(c.final)}: คนที่อันดับดีสุด ${FINAL.seats} คนในห้องตอนเริ่มได้เล่น`,
+  c.final && tr`ชิปตั้งต้น = ${fmt(FINAL.stack)} + คะแนนของเดือน × ${FINAL.per} ไม่มี rebuy`,
   c.sevenTwo && tr`ชนะด้วย 7-2 ต่างดอก ได้จากทุกคนในมือ คนละ ${c.sevenTwo} BB`,
   c.bombEvery && tr`Bomb pot ทุก ${c.bombEvery} มือ ลงคนละ ${c.bombBB} BB`,
   c.runTwice && tr`Run it twice: all-in แล้วเปิดสองรอบได้ ถ้าทุกคนในกองตกลง`,
@@ -1331,9 +1342,11 @@ function ticketEnd(v) {
 function champion(v) {
   if (v.money?.tix) return ticketEnd(v);
   const top = v.players.filter(p => p.place <= 3).sort((a, b) => a.place - b.place), get = p => v.money ? ` ${fmt(p.prize + p.won)}` : '';
-  showScene('champ', 0, h('span', { class: 'cup', 'aria-hidden': 'true' }, '🏆'), h('small', {}, v.dealt ? tr`ตกลงแบ่งรางวัล ชิปนำ` : tr`แชมป์`), h('b', { class: 'shout' }, top[0].name),
+  const { final } = v.cfg, cups = ['gold', 'silver', 'bronze'];
+  showScene('champ', 0, final ? h('img', { class: 'bigcup', src: 'trophy/gold.webp', alt: '' }) : h('span', { class: 'cup', 'aria-hidden': 'true' }, '🏆'), h('small', {}, final ? tr`แชมป์ Season ${monthName(final)}` : v.dealt ? tr`ตกลงแบ่งรางวัล ชิปนำ` : tr`แชมป์`), h('b', { class: 'shout' }, top[0].name),
     top[0].kos > 0 && h('p', {}, tr`น็อกไป ${top[0].kos} คน`), !v.dealt && v.env?.left.length > 0 && h('p', {}, tr`ซองสุดท้าย ${fmt(v.env.left.reduce((a, b) => a + b, 0))}`),
-    h('ol', {}, top.map(p => h('li', {}, h('span', {}, p.name), h('b', {}, get(p))))),
+    h('ol', {}, top.map(p => h('li', {}, h('span', {}, final && h('img', { class: 'minicup', src: `trophy/${cups[p.place - 1]}.webp`, alt: '' }), p.name), h('b', {}, get(p))))),
+    final && h('button', { class: 'btn primary wide', onclick: () => { exit(); location.hash = '#season-hall'; } }, tr`ดู Hall of Fame`),
     h('div', { class: 'acts' }, v.recap && h('button', { class: 'btn primary', onclick: () => net.do({ t: 'recap' }) }, tr`ดูไฮไลต์`), h('button', { class: 'btn', onclick: closeScene }, tr`ดูโต๊ะ`)));
   if (prefs.anim && !still.matches) confetti(44);
 }
@@ -1458,6 +1471,7 @@ function drawBar() {
     if (auto) out.push(h('p', { id: 'startNote' }));
     if (isDesk()) out.push(note(tr`เครื่องนี้คุมโต๊ะอย่างเดียว ห้ามปิดหน้านี้ และอย่าให้เครื่อง sleep ถ้าจะเล่น ให้เข้าห้อง ${net.code} จากมือถือด้วยบัญชี ${cloud.me?.name}`));
     if (isBoss() && net.server) out.push(h('p', { class: 'hint' }, tr`เซิร์ฟเวอร์เป็นคนแจกไพ่ ปิดหน้านี้ได้ เกมเดินต่อ`));
+    if (v.cfg.final) out.push(h('p', { class: 'hint' }, tr`เข้ามารอได้ถึงอันดับ ${FINAL.pool} ของเดือน กดเริ่มแล้ว ${FINAL.seats} คนที่อันดับดีสุดได้เล่น ที่เหลือดูสดได้`));
     if (isBoss()) out.push(note(n < 2 ? tr`ส่งลิงก์ชวนเพื่อนก่อน ต้องมีอย่างน้อย 2 คน` : tr`พร้อมแล้ว ${n} คน`),
       h('div', { class: 'acts vote' }, going ? btn(tr`หยุดนับ`, { t: 'startat', at: null, min: null }, '') : h('button', { class: 'btn', onclick: startDialog }, auto ? tr`แก้การเริ่มเอง` : tr`ตั้งให้เริ่มเอง`),
         n < 2 ? h('button', { class: 'btn primary', onclick: invite }, tr`ชวนเพื่อน`) : btn(auto ? tr`เริ่มเลย` : tr`เริ่มเกม`, { t: 'start' })));
@@ -1879,7 +1893,7 @@ function rulesDialog() {
     net.do({ t: 'rules', rules: { ...rules, ...(tour && { speed, levelMin: +levelMin.value || cfg.levelMin, levels: table.get(), antes: table.antes() }) } });
     dlg.close();
   };
-  openDialog(h('h2', {}, tr`กติกาของห้องนี้`), h('p', { class: 'hint' }, tr`ถ้าแก้ระหว่างเล่น จะมีผลตั้งแต่มือถัดไป`), form.el,
+  openDialog(h('h2', {}, tr`กติกาของห้องนี้`), h('p', { class: 'hint' }, tr`ถ้าแก้ระหว่างเล่น จะมีผลตั้งแต่มือถัดไป`), cfg.final && h('p', { class: 'hint' }, tr`Grand Final ล็อกชิปตั้งต้นไว้ และเปิด rebuy, add-on, bounty หรือ rake ไม่ได้`), form.el,
     tour && h('label', { class: 'field' }, tr`Blind ขึ้นทุก (นาที) เริ่มใช้ level ถัดไป`, levelMin),
     tour && h('div', { class: 'timing' }, eta.el, line, h('details', {}, h('summary', {}, tr`ตาราง blind (แก้ได้)`), table.el)),
     h('button', { class: 'btn primary wide', onclick: save }, tr`บันทึก`));
