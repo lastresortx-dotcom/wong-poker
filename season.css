@@ -1,0 +1,61 @@
+/* Season: การ์ดหน้าแรก ตารางคะแนน Grand Final, Hall of Fame และตู้ถ้วย */
+#season { max-width: 520px; margin: 0 auto; padding: max(12px, env(safe-area-inset-top)) 16px 48px; display: grid; gap: 12px; align-content: start; }
+#season.busy .btn { pointer-events: none; opacity: .6; }
+#season a, .seasoncards a { color: inherit; text-decoration: none; }
+.seasonbody, .seasoncards { display: grid; gap: 12px; min-width: 0; }
+.seasonbody .loading { padding: 25vh 0; text-align: center; }
+.seasonbody > .hint { color: var(--onmat); }
+.seasonbody .sheet, .seasoncards .sheet { padding: 14px 16px; gap: 10px; }
+.seasonbody small, .seasoncards small { font-size: .86rem; line-height: 1.4; }
+.seasonbody h2, .seasoncards h2 { font-size: 1.3rem; line-height: 1.3; }
+#season .period { display: grid; grid-template-columns: auto 1fr auto; align-items: center; text-align: center; color: var(--onmat); }
+#season .period .btn { min-width: 44px; font-size: 1.2rem; }
+#season nav.seg { grid-auto-columns: auto; grid-template-columns: repeat(3, 1fr); }
+#season nav.seg a { display: grid; place-items: center; min-height: 44px; padding: 4px; border-radius: 10px; font-weight: 600; font-size: .95rem; text-align: center; color: var(--ink); }
+#season nav.seg [aria-current] { background: var(--call); color: #fff; }
+.split { display: flex; justify-content: space-between; align-items: center; gap: 12px; } .split > * { min-width: 0; }
+.right { text-align: right; } .right > * { display: block; }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.trophy { display: block; flex: none; filter: drop-shadow(0 4px 6px #0007); }
+.trophy.none { filter: brightness(0) invert(.5); opacity: .3; }
+.avatar { position: relative; flex: none; display: block; width: var(--f); height: var(--f); border-radius: 50%; }
+.avatar .face { border-width: 0; box-shadow: none; font-size: calc(var(--f) * .46); }
+.avatar.gold { box-shadow: 0 0 0 2px var(--paper), 0 0 0 4.5px #f2bf45; }
+.stats { display: grid; grid-template-columns: repeat(3, 1fr); background: var(--field); border-radius: 10px; padding: 10px 0; }
+.stats > div { padding: 0 11px; border-left: 1px solid var(--line); min-width: 0; } .stats > div:first-child { border: 0; }
+.stats small { display: block; font-size: .8rem; } .stats b { font-size: 1.4rem; line-height: 1.2; overflow-wrap: anywhere; }
+.champnow { grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; }
+.champnow > div > * { display: block; line-height: 1.35; } .champnow .name { font-size: 1.5rem; overflow-wrap: anywhere; } .champnow .avatar { margin-right: 4px; }
+.slots { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
+.slots div { min-height: 52px; border-radius: 10px; background: var(--call); color: #fff; display: grid; place-content: center; font-size: 1.4rem; font-weight: 700; }
+.slots .low, .slots .open { background: none; color: inherit; border: 2px dashed var(--edge); } .slots .open { opacity: .6; }
+.board, .fame, .coins-list { list-style: none; margin: 0; padding: 0; }
+.board li { display: grid; grid-template-columns: 22px 34px minmax(0, 1fr) auto; gap: 10px; align-items: center; min-height: 50px; border-bottom: 1px solid var(--line); }
+.board li:last-child, .board li:has(+ .line) { border: 0; }
+.board i { font-style: normal; font-weight: 700; text-align: right; }
+.who { display: block; min-width: 0; padding: 4px 0; } .who > * { display: block; line-height: 1.3; overflow-wrap: anywhere; }
+.board strong { font-size: 1.2rem; font-variant-numeric: tabular-nums; }
+.board .me { background: color-mix(in srgb, var(--call) 28%, transparent); margin: 0 -10px; padding: 0 10px; border-radius: 10px; }
+.board li.line { display: flex; gap: 10px; min-height: 28px; border: 0; color: var(--gold); font-size: .86rem; font-weight: 700; white-space: nowrap; }
+.board .line::before, .board .line::after { content: ''; flex: 1; border-top: 2px dashed currentColor; }
+.chips li { grid-template-columns: 22px 34px minmax(84px, 1fr) minmax(0, 1fr) auto; }
+.chips em { height: 8px; border-radius: 4px; background: linear-gradient(#d9a233 0 0) 0 / var(--w) 100% no-repeat, var(--field); }
+.chips strong { font-size: 1.05rem; }
+.pay { font-size: .95rem; flex-wrap: wrap; }
+.hero { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 16px; align-items: center; padding: 4px; color: var(--onmat); background: radial-gradient(closest-side at 28% 50%, #8a601a88, transparent); }
+.hero > div { display: grid; justify-items: start; } .hero .btn { margin-top: 8px; }
+.winner { font-weight: 700; font-size: 2.3rem; line-height: 1.35; overflow-wrap: anywhere; }
+.fame li { display: grid; grid-template-columns: 46px 42px minmax(0, 1fr) auto; gap: 12px; align-items: center; min-height: 64px; border-bottom: 1px solid var(--line); } .fame li:last-child { border: 0; }
+.fame .trophy { justify-self: center; } .fame small { display: block; }
+.yearcup { grid-template-columns: auto minmax(0, 1fr); align-items: center; }
+.profile { display: flex; gap: 18px; align-items: center; padding: 6px; color: var(--onmat); } .profile > div { min-width: 0; } .profile .winner { font-size: 2rem; }
+.profile .gold { box-shadow: 0 0 0 3px var(--mat), 0 0 0 6.5px #f2bf45; } .profile .title { justify-self: start; display: inline-block; padding: 0 12px; border-radius: 12px; background: #f2bf45; color: #2e1d00; font-weight: 700; }
+.cabinet { border-radius: 14px; overflow: hidden; background: #221610; border: 6px solid #4a2c1a; color: #fff; }
+.shelf { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); grid-template-rows: auto auto; padding-top: 18px; background: radial-gradient(70% 90% at 50% 0, #8a5a2a66, transparent); }
+.shelf figure { margin: 0; min-width: 0; display: grid; grid-row: span 2; grid-template-rows: subgrid; justify-items: center; } .shelf .trophy { align-self: end; position: relative; margin-bottom: -5px; max-width: 100%; object-fit: contain; }
+.shelf figcaption { width: 100%; text-align: center; background: linear-gradient(#8a5832 0 7px, #4a2c1a 7px); padding: 12px 2px 7px; } .shelf figcaption > * { display: block; line-height: 1.35; }
+.shelf .trophy.none { filter: brightness(0) invert(1); opacity: .14; }
+.coins-list li { display: flex; gap: 10px; align-items: center; min-height: 36px; } .coins-list span { flex: 1; } .coins-list .coin { --i: 26px; }
+.goal { display: grid; gap: 6px; } .goal .track { height: 8px; border-radius: 4px; background: var(--field); } .goal i { display: block; height: 100%; border-radius: 4px; background: #d9a233; }
+.champpic { display: block; width: 100%; max-height: 60vh; object-fit: contain; border-radius: 10px; }
+.bigcup { display: block; margin: 0 auto; height: min(30vh, 260px); filter: drop-shadow(0 0 40px #d9a23366); } .minicup { height: 26px; vertical-align: middle; margin-right: 6px; }
