@@ -32,9 +32,11 @@ export function finalsOf(games) {
 export const byPoints = (games, month) => ({ month, points: true, podium: standings(games, month).filter(x => x.pts > 0 && x.place <= 3).map(x => ({ pid: x.pid, name: x.name, place: x.place })) });
 
 // แชมป์ที่ครองมงกุฎอยู่ตอนนี้: คนชนะ Grand Final ของเดือนที่แล้ว ระหว่างที่ยังไม่ได้ชิง แชมป์เดือนก่อนหน้ายังครองต่อ
-export function reigning(games, now) {
+export const reigning = (games, now) => podiumNow(games, now).filter(x => x.place === 1).map(x => x.pid);
+// ที่ 1 ถึง 3 ของครั้งเดียวกัน สวมมงกุฎทอง เงิน ทองแดง
+export function podiumNow(games, now) {
   const last = moveMonth(monthAt(now), -1);
-  return holders([...finalsOf(games), ...[last, moveMonth(last, -1)].filter(m => m < FINAL.from).map(m => byPoints(games, m))], now)?.podium.filter(x => x.place === 1).map(x => x.pid) || [];
+  return holders([...finalsOf(games), ...[last, moveMonth(last, -1)].filter(m => m < FINAL.from).map(m => byPoints(games, m))], now)?.podium.filter(x => x.place <= 3) || [];
 }
 // รายการที่แชมป์ยังครองมงกุฎอยู่ finals = รายการของทุกเดือน
 export const holders = (finals, now) => { const last = moveMonth(monthAt(now), -1); return [last, moveMonth(last, -1)].map(m => finals.find(x => x.month === m && x.podium.length)).find(Boolean) || null; };

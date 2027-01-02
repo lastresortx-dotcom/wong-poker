@@ -20,7 +20,7 @@
 .trophy.none { filter: brightness(0) invert(.5); opacity: .3; }
 .avatar { position: relative; flex: none; display: block; width: var(--f); height: var(--f); border-radius: 50%; }
 .avatar .face { border-width: 0; box-shadow: none; font-size: calc(var(--f) * .46); }
-.avatar.gold { box-shadow: 0 0 0 2px var(--paper), 0 0 0 4.5px #f2bf45; }
+.avatar.gold { --ring: #f2bf45; box-shadow: 0 0 0 2px var(--paper), 0 0 0 4.5px var(--ring); } .avatar.g2 { --ring: #b9c1cd; } .avatar.g3 { --ring: #c77a45; }
 .stats { display: grid; grid-template-columns: repeat(3, 1fr); background: var(--field); border-radius: 10px; padding: 10px 0; }
 .stats > div { padding: 0 11px; border-left: 1px solid var(--line); min-width: 0; } .stats > div:first-child { border: 0; }
 .stats small { display: block; font-size: .8rem; } .stats b { font-size: 1.4rem; line-height: 1.2; overflow-wrap: anywhere; }
@@ -49,7 +49,7 @@
 .fame .trophy { justify-self: center; } .fame small { display: block; }
 .yearcup { grid-template-columns: auto minmax(0, 1fr); align-items: center; }
 .profile { display: flex; gap: 18px; align-items: center; padding: 6px; color: var(--onmat); } .profile:has(.crown) { padding-top: 32px; } .profile > div { min-width: 0; } .profile .winner { font-size: 2rem; }
-.profile .gold { box-shadow: 0 0 0 3px var(--mat), 0 0 0 6.5px #f2bf45; } .profile .title { justify-self: start; display: inline-block; padding: 0 12px; border-radius: 12px; background: #f2bf45; color: #2e1d00; font-weight: 700; }
+.profile .gold { box-shadow: 0 0 0 3px var(--mat), 0 0 0 6.5px var(--ring); } .profile .title { justify-self: start; display: inline-block; padding: 0 12px; border-radius: 12px; background: #f2bf45; color: #2e1d00; font-weight: 700; }
 .cabinet { border-radius: 14px; overflow: hidden; background: #221610; border: 6px solid #4a2c1a; color: #fff; }
 .shelf { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); grid-template-rows: auto auto; padding-top: 18px; background: radial-gradient(70% 90% at 50% 0, #8a5a2a66, transparent); }
 .shelf figure { margin: 0; min-width: 0; display: grid; grid-row: span 2; grid-template-rows: subgrid; justify-items: center; } .shelf .trophy { align-self: end; position: relative; margin-bottom: -5px; max-width: 100%; object-fit: contain; }
@@ -62,7 +62,12 @@
 
 /* มงกุฎของแชมป์บนรูปโปรไฟล์ ขนาดตามรูป (--f) */
 .crown { position: absolute; z-index: 2; left: 50%; top: calc(var(--f) * -.36); width: calc(var(--f) * .84); aspect-ratio: 300 / 197; translate: -50%; pointer-events: none; filter: drop-shadow(0 1px 2px #000a); }
-.pw:has(.crown) .face { border-color: #f2bf45; box-shadow: 0 0 0 2px #f2bf45, 0 0 12px 3px #f2bf4599; }
+.pw:has(.crown) .face { --ring: #f2bf45; border-color: var(--ring); box-shadow: 0 0 0 2px var(--ring), 0 0 12px 3px color-mix(in srgb, var(--ring) 60%, transparent); }
+.pw:has(.c2) .face { --ring: #cfd6e0; } .pw:has(.c3) .face { --ring: #c77a45; }
+:is(.c2, .c3).crown { top: calc(var(--f) * -.26); width: calc(var(--f) * .63); } /* เล็กกว่าทอง 25% */
+.crown.c2 i { -webkit-mask-image: url("trophy/crown2.webp"); mask-image: url("trophy/crown2.webp"); } .crown.c3 i { -webkit-mask-image: url("trophy/crown3.webp"); mask-image: url("trophy/crown3.webp"); }
+:is(.c2, .c3).crown u { width: calc(var(--f) * .28); }
+.c3.crown img { filter: brightness(1.1); }
 button.crown { padding: 0; border: 0; background: none; cursor: pointer; pointer-events: auto; touch-action: manipulation; }
 .folded .crown, .away .crown { opacity: .55; }
 .crown img { display: block; width: 100%; filter: brightness(1.18) saturate(1.1); }
@@ -103,3 +108,23 @@ button.crown { padding: 0; border: 0; background: none; cursor: pointer; pointer
 .no-anim .king .perch > .crown, .no-anim .king .slash { display: none; }
 .no-anim #scene.king, .no-anim #scene.king::before, .no-anim #scene.king::after, .no-anim .king .card-in::before, .no-anim .king :is(.shout span, p, .half, .shard) { animation: none; }
 @media (prefers-reduced-motion: reduce) { .king .perch > .crown, .king .slash { display: none; } #scene.king, #scene.king::before, #scene.king::after, .king .card-in::before, .king .shout span, .king p, .king .half, .king .shard { animation: none; } }
+
+/* Royal Kill: แชมป์น็อกคนอื่น เวลา .7s 1s 1.62s ตรงกับ ROYAL_HIT และ ROYAL_SAY ใน js/prefs.js */
+#scene.royal { background: radial-gradient(circle, #3a2600d9, #000000e0 75%); animation: kingdim .3s both; }
+#scene.royal::after { content: ""; position: absolute; inset: 0; background: #ffe9a8; opacity: 0; animation: royalflash .35s .7s; }
+.royal .card-in { padding: 10px 8px 20px; gap: 0; background: none; animation: none; }
+.royal .card-in::before { content: ""; position: absolute; z-index: -1; inset: 118px -30px -2px; background: linear-gradient(90deg, #1a1000, #5c3d06 50%, #1a1000); border-block: 3px solid #f2bf45; box-shadow: 0 0 46px #f2bf4588; animation: kingband .14s .7s both; }
+.royal .perch { --f: 104px; position: relative; width: 190px; height: 150px; }
+.royal .perch .crown { --f: 226px; left: 0; top: 0; width: 190px; translate: none; }
+.royal .prey { position: absolute; left: 50%; bottom: 0; translate: -50%; width: 104px; height: 104px; transform-origin: 50% 100%; transform: scale(1.2, .5); filter: grayscale(1) brightness(.7); animation: royalcrush .7s both; }
+.royal .prey .face { width: 104px; height: 104px; font-size: 48px; }
+.royal .wave { position: absolute; left: 50%; bottom: 10px; width: 120px; height: 34px; margin-left: -60px; border: 5px solid #ffd34d; border-radius: 50%; opacity: 0; animation: royalwave .7s .7s cubic-bezier(.1, .7, .3, 1); }
+.royal .shout { display: grid; justify-items: center; margin: 4px 0 0 -.1em; font: italic 700 clamp(3.4rem, 19vw, 7rem)/.88 "Bai Jamjuree", sans-serif; letter-spacing: -.02em; }
+.royal .shout span { padding: 0 .12em; background: linear-gradient(#fffbe6 15%, #ffd34d 50%, #b57a10); -webkit-background-clip: text; background-clip: text; color: transparent; filter: drop-shadow(0 3px 0 #3a2400) drop-shadow(0 0 14px #ffb30088); animation: kingslam .2s 1s both cubic-bezier(.5, 0, 1, .6); }
+.royal .shout span + span { animation-delay: 1.62s; }
+.royal p { margin: 10px 0 0; font-size: 1.1rem; animation: kingdim .25s 2.05s both; }
+@keyframes royalflash { from { opacity: .7; } }
+@keyframes royalcrush { from { transform: scale(.4); opacity: 0; filter: none; } 30% { transform: none; opacity: 1; } 55% { transform: translateX(-4px); } 65% { transform: translateX(4px); } 75% { transform: translateX(-4px); } 85% { transform: translateX(4px); } 99% { transform: none; filter: none; } }
+@keyframes royalwave { from { transform: scale(.5); opacity: 1; } to { transform: scale(5); opacity: 0; } }
+.no-anim #scene.royal, .no-anim #scene.royal::after, .no-anim .royal .card-in::before, .no-anim .royal :is(.shout span, p, .prey, .wave) { animation: none; }
+@media (prefers-reduced-motion: reduce) { #scene.royal, #scene.royal::after, .royal .card-in::before, .royal .shout span, .royal p, .royal .prey, .royal .wave { animation: none; } }
