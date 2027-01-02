@@ -54,6 +54,7 @@ export function trainUI({ h, card, tiny, openDialog, closeDialog }) {
       dailyCard(),
       cloud.enabled && btn(tr`ตารางคะแนน Daily Quiz`, () => openDialog(boardBox()), 'wide'),
       Object.entries(DRILLS).map(([d, [title, about]]) => h('button', { type: 'button', class: 'btn drillbtn', onclick: () => start(d) }, h('b', {}, tr(title)), h('span', {}, tr(about)), h('small', {}, scoreLine(d)))),
+      h('a', { class: 'btn drillbtn', href: 'level/' }, h('b', {}, tr`แบบประเมินระดับ`), h('span', {}, tr`20 ข้อ ราว 8 นาที รู้ว่าอยู่ระดับไหนใน 5 ระดับ`)),
       btn(tr`ผลของฉัน`, results, 'wide'),
       h('p', { class: 'hint' }, tr`ผลเก็บในเครื่องนี้เครื่องเดียว`)));
   }

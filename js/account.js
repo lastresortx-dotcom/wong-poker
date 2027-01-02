@@ -2,6 +2,7 @@
 import * as cloud from './cloud.js';
 import { tr, locale } from './lang.js';
 import { overviewUI, usageNote } from './overview.js';
+import { levelsUI } from './levels.js';
 
 const day = d => d.toLocaleDateString(locale(), { day: 'numeric', month: 'short', year: '2-digit' });
 const signed = n => (n > 0 ? '+' : n < 0 ? '−' : '') + Math.abs(n).toLocaleString('en-US');
@@ -46,14 +47,14 @@ export function accountUI({ h, openDialog, closeDialog, onChange, onWaiting }) {
   const forgot = () => form(tr`ลืม PIN`, tr`ขอรหัสรีเซ็ตจากผู้ดูแลกลุ่ม ชื่อและสถิติเดิมยังอยู่ครบ`, [name(), text(tr`รหัสรีเซ็ต`, { autocomplete: 'off', autocapitalize: 'characters' }), pin(tr`ตั้ง PIN ใหม่ 6 หลัก`, 'new-password')], tr`ตั้ง PIN ใหม่`,
     async (a, code, p) => { await cloud.claim(a, p, code); done(); });
 
-  const overview = overviewUI({ h, openDialog });
+  const overview = overviewUI({ h, openDialog }), levels = levelsUI({ h, openDialog });
   async function account() {
     const games = h('div', {}, h('p', { class: 'hint' }, tr`กำลังโหลด…`));
     openDialog(h('h2', {}, cloud.me.name),
       h('h3', {}, tr`เกมล่าสุด`), games,
       h('div', { class: 'stackv gap' },
         link(tr`เปลี่ยนชื่อ`, rename), link(tr`เปลี่ยน PIN`, changePin),
-        cloud.me.admin && link(tr`ภาพรวมกลุ่ม`, overview), cloud.me.admin && link(tr`คนรออนุมัติ`, approvals),
+        cloud.me.admin && link(tr`ภาพรวมกลุ่ม`, overview), cloud.me.admin && link(tr`ผลแบบประเมิน`, levels), cloud.me.admin && link(tr`คนรออนุมัติ`, approvals),
         cloud.me.admin ? link(tr`รีเซ็ต PIN ให้เพื่อน`, members) : link(tr`ฉันเป็นผู้ดูแลกลุ่ม`, beAdmin),
         h('button', { class: 'btn wide danger', onclick: () => { if (confirm(tr`ออกจากระบบในเครื่องนี้ไหม`)) { cloud.signOut(); done(); } } }, tr`ออกจากระบบ`)), h('p', { class: 'hint' }, usageNote()));
     try {

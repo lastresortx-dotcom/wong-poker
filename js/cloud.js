@@ -216,6 +216,11 @@ export const lastSeen = () => query({ from: [{ collectionId: 'seen' }], limit: 2
 export const usageSince = from => query({ from: [{ collectionId: 'usage' }], where: { fieldFilter: { field: { fieldPath: '__name__' }, op: 'GREATER_THAN_OR_EQUAL', value: { referenceValue: `${ROOT}/usage/${dayOf(from)}` } } }, limit: 40 });
 export const gameTimes = from => query({ from: [{ collectionId: 'games' }], select: { fields: [{ fieldPath: 'at' }] }, where: { fieldFilter: { field: { fieldPath: 'at' }, op: 'GREATER_THAN_OR_EQUAL', value: pack(from) } }, limit: 1000 });
 
+// ผลแบบประเมินจากหน้า /level/ ส่งได้แค่ของตัวเอง อ่าน (ใหม่สุดก่อน) และลบได้แค่ผู้ดูแล
+export const sendLevel = async (id, data) => commit([put('levels/' + id, { pid: me.pid, name: me.name, ...data }, { exists: false, stamp: ['at'] })], await token());
+export const levelResults = () => query({ from: [{ collectionId: 'levels' }], orderBy: [{ field: { fieldPath: 'at' }, direction: 'DESCENDING' }], limit: 300 });
+export const dropLevel = async id => commit([del('levels/' + id)], await token());
+
 // ---------- ตารางคะแนน Daily Quiz ----------
 
 // ใบคะแนนของทุกคนในเดือน ('2026-12') [{ pid, name, d: { วันที่: ถูกกี่ข้อ } }]

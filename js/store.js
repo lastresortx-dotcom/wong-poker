@@ -43,7 +43,7 @@ export async function call(url, body, token, form, more) { // more = header เน€เ
   const e = (Array.isArray(j) ? j[0] : j)?.error, text = `${e?.status || ''} ${e?.message || ''}`;
   const code = /INVALID_LOGIN_CREDENTIALS|INVALID_PASSWORD|EMAIL_NOT_FOUND/.test(text) ? 'wrong' : /TOO_MANY_ATTEMPTS/.test(text) ? 'wait'
     : /TOKEN_EXPIRED|USER_DISABLED|USER_NOT_FOUND|INVALID_REFRESH_TOKEN|UNAUTHENTICATED/.test(text) ? 'signedout'
-      : /PERMISSION_DENIED/.test(text) ? 'denied' : r.status === 404 ? 'missing' : 'failed';
+      : /PERMISSION_DENIED/.test(text) ? 'denied' : /ALREADY_EXISTS/.test(text) ? 'exists' : r.status === 404 ? 'missing' : 'failed';
   if (code !== 'missing') console.warn('cloud', r.status, text.slice(0, 200));
   return fail(code);
 }

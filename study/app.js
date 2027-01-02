@@ -1,20 +1,15 @@
 // หน้าจอวัดระดับและแบบฝึกหัด โจทย์มาจาก questions.js ข้อความมาจาก text.js ผลเก็บในเบราว์เซอร์เครื่องนี้เท่านั้น
-import { GOOD, PASS, PER, SECONDS, SET, drill, grade, test } from './questions.js';
+import { exam, picks, pips, resultHtml, review, table, why } from './exam.js';
+import { GOOD, PER, SECONDS, SET, drill } from './questions.js';
 import { LESSON, LEVEL_TEXT, RESULT } from './text.js';
 
 const app = document.getElementById('study'), bots = document.getElementById('app'), KEY = 'poker-study', SITE = 'https://lastresortx-dotcom.github.io/wong-poker/';
 let mem = {};
 const load = () => { try { mem = JSON.parse(localStorage.getItem(KEY)) || mem; } catch { /* โหมดส่วนตัว ใช้ในหน้านี้อย่างเดียว */ } return { tests: [], steps: {}, ...mem }; };
 const save = s => { mem = s; try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* เก็บไม่ได้ก็ยังเล่นได้ */ } };
-const SIGN = { s: '♠', h: '♥', d: '♦', c: '♣' }, SUIT = { s: 'โพดำ', h: 'โพแดง', d: 'ข้าวหลามตัด', c: 'ดอกจิก' };
-const card = c => `<span class="card ${c[1]}" role="img" aria-label="${c[0].replace('T', '10')} ${SUIT[c[1]]}">${c[0].replace('T', '10')}<i>${SIGN[c[1]]}</i></span>`;
-const group = (name, l) => l?.length ? `<div><small>${name}</small><div class="set">${l.map(card).join('')}</div></div>` : '';
-const table = (q, tiny) => q.cards || q.board ? `<div class="cards ${tiny ? 'tiny' : ''}">${group('ไพ่ของคุณ', q.cards)}${group('คู่แข่ง', q.other)}${group('ไพ่กลาง', q.board)}</div>` : '';
-const pips = (n, all) => `<span class="pips" role="img" aria-label="ถูก ${n} จาก ${all}">${Array.from({ length: all }, (_, i) => `<i class="${i < n ? 'ok' : ''}"></i>`).join('')}</span>`;
-const why = q => `<p>${q.why}</p>${q.outs ? `<div class="tiny"><div class="set">${q.outs.map(card).join('')}</div></div>` : ''}`;
 let clock = null, keys = null;
-function show(html, on = {}) {
-  clearInterval(clock); keys = null;
+function show(html, on = {}, press = null) {
+  clearInterval(clock); keys = press;
   app.innerHTML = html;
   for (const [sel, f] of Object.entries(on)) app.querySelectorAll(sel).forEach(el => el.addEventListener('click', () => f(el.dataset)));
   scrollTo(0, 0);
@@ -45,40 +40,17 @@ function home() {
     <p class="dim small" style="margin-top:14px">หัวข้ออื่นยังไม่มีแบบฝึกหัดในหน้านี้ ระหว่างนี้ใช้แท็บ "ฝึก" ใน <a href="${SITE}">The Final Table</a> ได้</p></section>
     <section><h2>เอาไปใช้ตอนเล่น</h2><p class="dim" style="margin:4px 0 14px">ลงทัวร์กับบอท แล้วตั้งคำแนะนำเป็น "ให้ตัดสินใจเองก่อน" จบทัวร์จะเห็นว่าตาไหนเสียมากสุด</p><button data-bots>ไปซ้อมกับบอท</button></section>
     <p class="dim small" style="margin-top:36px">แบบทดสอบวัดความรู้ ไม่ได้วัดการเล่นจริง ผลเก็บไว้ในเบราว์เซอร์เครื่องนี้เท่านั้น</p>`, {
-    '[data-bots]': () => go('bots'), '#start': exam, '#old': () => result(last), '[data-step]': d => lesson(d.step),
+    '[data-bots]': () => go('bots'), '#start': takeExam, '#old': () => result(last), '[data-step]': d => lesson(d.step),
   });
   app.prepend(window.studyTabs('study'));
 }
 
-function exam() {
-  const qs = test(), got = [];
-  const ask = () => {
-    const i = got.length, q = qs[i];
-    if (!q) {
-      const g = grade(qs, got), t = { at: Date.now(), ...g, qs, got }, s = load();
-      s.tests = [...s.tests.map(({ qs: _, got: __, ...x }) => x), t].slice(-50); save(s);
-      return result(t);
-    }
-    const next = k => { got.push(k); ask(); };
-    show(`<div class="head"><span>ข้อ ${i + 1} จาก ${qs.length}</span><button class="plain" id="quit">เลิกทำ</button></div><div class="prog"><i style="width:${i / qs.length * 100}%"></i></div>
-      <div class="stack"><h2>${q.text}</h2>${table(q)}${picks(q)}<button class="plain" id="skip">ไม่แน่ใจ ข้ามข้อนี้</button></div>`, { '#quit': home, '#skip': () => next(-1), '[data-k]': d => next(+d.k) });
-    keys = e => { if (q.choices[e.key - 1]) next(e.key - 1); };
-  };
-  ask();
+function takeExam() {
+  exam(show, home, t => { const s = load(); s.tests = [...s.tests.map(({ qs: _, got: __, ...x }) => x), t].slice(-50); save(s); result(t); });
 }
-const picks = q => `<div class="picks ${q.choices.every(c => c.length < 15) ? 'short' : ''}">${q.choices.map((c, k) => `<button data-k="${k}">${c}</button>`).join('')}</div>`;
-
-const review = (qs, got) => `<div class="review">${qs.map((q, i) => { const ok = got[i] === q.right; return `<details><summary><b class="${ok ? 'ok' : 'no'}">${ok ? 'ถูก' : got[i] < 0 ? 'ข้าม' : 'ผิด'}</b> ${q.level == null ? '' : `ระดับ ${q.level + 1}: `}${q.text}</summary><div>${table(q, true)}<p>คำตอบ: <b class="ok">${q.choices[q.right]}</b>${ok || got[i] < 0 ? '' : ` คุณตอบ ${q.choices[got[i]]}`}</p>${why(q)}</div></details>`; }).join('')}</div>`;
-
 function result(t) {
-  const gap = t.by.some((n, i) => i > t.level && n >= PASS), l = LEVEL_TEXT[t.level];
-  show(`<p class="dim">${t.level ? 'คุณอยู่ระดับ' : 'คุณอยู่'}</p><h1 class="score">${t.level || 'ก่อนระดับ 1'}</h1>
-    <h2 style="margin-top:8px">${t.level ? LEVEL_TEXT[t.level - 1].name : 'กำลังเริ่มต้น'}</h2><p>${RESULT[t.level]}</p>
-    <ol class="ladder">${LEVEL_TEXT.map((x, i) => `<li><details style="--n:1" class="${i < t.level ? 'on' : ''}"><summary><b>${i + 1}</b><span>${x.name}</span>${pips(t.by[i], PER)}</summary><dl>${x.terms.map(([a, b]) => `<div><dt>${a}</dt><dd>${b}</dd></div>`).join('')}</dl></details></li>`).join('')}</ol>
-    <p class="dim small">ผ่านหนึ่งระดับเมื่อถูก ${PASS} จาก ${PER} ข้อ และนับต่อกันจากระดับ 1${gap ? ` ระดับที่สูงกว่านี้คุณผ่านบางส่วนแล้ว แต่ระดับ ${t.level + 1} ยังมีช่องว่าง` : ''}</p>
-    ${l ? `<section><h2>ฝึกต่อ: ระดับ ${t.level + 1} ${l.name}</h2><p style="margin:6px 0 14px">${l.how}</p></section>` : ''}
-    <div class="row">${l?.go ? `<button class="main" id="go">เริ่มแบบฝึกหัด</button>` : ''}<button id="home">กลับหน้าแรก</button></div>
-    ${t.qs ? `<section><h2>เฉลยทุกข้อ</h2>${review(t.qs, t.got)}</section>` : ''}`, { '#home': home, '#go': () => lesson(l.go) });
+  const l = LEVEL_TEXT[t.level];
+  show(resultHtml(t, { how: l?.how, buttons: `${l?.go ? '<button class="main" id="go">เริ่มแบบฝึกหัด</button>' : ''}<button id="home">กลับหน้าแรก</button>` }), { '#home': home, '#go': () => lesson(l.go) });
 }
 
 function lesson(id) {
