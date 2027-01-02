@@ -22,7 +22,7 @@ import { tableOdds } from './stats.js';
 import { FEW } from './style.js';
 import { GHOSTS, GHOSTS_EN } from './ghosts.js';
 import { tr, trLine, lang, locale } from './lang.js';
-import { prefs, setPref, applyPrefs, canTall, THEMES, DIGITS, GROUPS, play, buzz, soundsFor, awardAt, addonBuys, COIN_GAP, KING_HIT } from './prefs.js';
+import { prefs, setPref, applyPrefs, canTall, THEMES, DIGITS, GROUPS, play, buzz, soundsFor, awardAt, addonBuys, COIN_GAP, loadKing, KING_HIT, KING_SAY } from './prefs.js';
 import { topThemes } from './popular.js';
 import { isChamp, okBadges, slain } from './badges.js';
 import { closing, markAt } from './closing.js';
@@ -757,6 +757,7 @@ function onView(v) {
   restEnd = t + (v.rest?.left ?? v.waitLeft ?? 0);
   if (me()?.seat != null && !old?.players.some(p => p.id === old.me && p.seat != null)) train.sat();
   const auto = planned(v);
+  if (v.players.some(isChamp)) loadKing();
   for (const [name, wait] of soundsFor(prev, v)) if (!auto || name !== 'turn') play(name, wait);
   if (jump && v.opts && !auto) play('turn');
   if (v.opts && (prev?.turnNo !== v.turnNo || prev.bankOn !== v.bankOn)) warned = Infinity;
@@ -1242,7 +1243,7 @@ function scenes(prev, v) {
   sceneTimer = setTimeout(() => {
     if (view?.handNo !== v.handNo) return;
     const king = slain(v);
-    showScene(king ? 'ko king' : 'ko', king ? 4200 : 3800, king && h('div', { class: 'perch' }, crown(h)), h('b', { class: 'shout' }, king ? 'KING SLAYER' : 'KO!'), out.map(o => {
+    showScene(king ? 'ko king' : 'ko', king ? 4300 : 3800, king ? kingBody() : h('b', { class: 'shout' }, 'KO!'), out.map(o => {
       const p = v.players.find(x => x.id === o.id), k = kos?.find(x => x.id === o.id);
       const won = k && (v.cfg.bountyMode === 'mystery' ? tr`เปิดซองได้ ${fmt(k.total)}` : tr`ค่าหัว ${fmt(k.by.reduce((a, b) => a + b.cash, 0))}`);
       return h('p', {}, h('b', {}, o.by.map(name).join(tr` และ `)), isChamp(p) ? tr` โค่นแชมป์ ` : tr` น็อก `, h('b', {}, p.name),
@@ -1252,21 +1253,26 @@ function scenes(prev, v) {
   }, awardAt(v) + 1700);
 }
 
-// มงกุฎหลุดจากรูปแชมป์ ลอยมากลางจอ โดนฟาดกระเด็น แล้วตกลงมาเอียงอยู่เหนือคำว่า KING SLAYER
+// มงกุฎหลุดจากรูปแชมป์ ลอยมากลางจอช้าๆ ตอนจอเป็นขาวดำ โดนฟาดแตกสองซีก แล้วคำว่า KING SLAYER กระแทกทีละคำตามเสียงพากย์
+function kingBody() {
+  const rnd = (a, b) => a + Math.random() * (b - a), half = side => h('img', { class: 'half ' + side, src: 'trophy/crown.webp', alt: '' });
+  return [h('i', { class: 'slash', 'aria-hidden': 'true' }), h('div', { class: 'perch', 'aria-hidden': 'true' }, crown(h), half('l'), half('r'),
+    Array.from({ length: 18 }, () => h('i', { class: 'shard', style: { '--x': rnd(-190, 190) + 'px', '--y': rnd(-190, 60) + 'px', '--r': rnd(-700, 700) + 'deg', '--s': rnd(5, 13) + 'px' } }))),
+  h('b', { class: 'shout' }, h('span', {}, 'KING'), ' ', h('span', {}, 'SLAYER'))];
+}
 let fallen = ''; // มือกับคนที่มงกุฎหลุดไปแล้ว ไม่วาดซ้ำที่ที่นั่งจนกว่าจะขึ้นมือใหม่
 function dethrone(v, id) {
-  const old = $('seats').querySelector(`[data-id="${id}"] .crown`), from = old?.getBoundingClientRect(), el = $('scene').querySelector('.perch .crown'), to = el.getBoundingClientRect();
+  const seat = $('seats').querySelector(`[data-id="${id}"] .pw`), old = seat?.querySelector('.crown'), from = old?.getBoundingClientRect(), el = $('scene').querySelector('.perch .crown'), to = el.getBoundingClientRect();
   fallen = v.handNo + id; old?.remove();
   if (!prefs.anim || still.matches) return;
-  const at = (x, y, s, r) => `translate(${x}px, ${y}px) scale(${s}) rotate(${r}deg)`, total = KING_HIT * 1000 + 900, t = s => (KING_HIT + s) * 1000 / total;
-  const start = from?.width ? at(from.left + from.width / 2 - to.left - to.width / 2, from.top + from.height / 2 - to.top - to.height / 2, from.width / to.width, 0) : at(0, -90, .3, 0);
-  const up = 'cubic-bezier(.2, .7, .4, 1)', down = 'cubic-bezier(.6, 0, .9, .5)';
-  el.animate([
-    { transform: start, easing: 'cubic-bezier(.3, 0, .2, 1)' }, { transform: at(0, 0, 1.25, 0), offset: t(-.12) }, { transform: at(0, 0, 1.3, 0), offset: t(0), easing: up },
-    { transform: at(46, -120, 1.1, 200), offset: t(.27), easing: down }, { transform: at(0, 0, 1, 374), offset: t(.52), easing: up },
-    { transform: at(0, -26, 1, 364), offset: t(.63), easing: down }, { transform: at(0, 0, 1, 378), offset: t(.74), easing: up },
-    { transform: at(0, -8, 1, 372), offset: t(.81), easing: down }, { transform: at(0, 0, 1, 374) },
-  ], { duration: total });
+  const at = (x, y, s, r = 0) => `translate(${x}px, ${y}px) scale(${s}) rotate(${r}deg)`, ms = KING_HIT * 1000;
+  const start = from?.width ? at(from.left + from.width / 2 - to.left - to.width / 2, from.top + from.height / 2 - to.top - to.height / 2, from.width / to.width) : at(0, -90, .3);
+  el.animate([{ transform: start, easing: 'cubic-bezier(.3, 0, .2, 1)' }, { transform: at(0, 0, 1.1), offset: .68 }, { transform: at(-3, 0, 1.14, -3), offset: .76 }, { transform: at(3, 0, 1.17, 3), offset: .84 }, { transform: at(-3, 0, 1.2, -3), offset: .92 }, { transform: at(0, 0, 1.25) }], { duration: ms });
+  // กล้องซูมเข้าหาคนโดนน็อก แล้วกระชากกลับตอนฟาด
+  const box = $('table').getBoundingClientRect(), r = seat?.getBoundingClientRect();
+  if (r?.width) $('table').animate([{ transform: 'none', easing: 'cubic-bezier(.3, 0, .2, 1)' }, { transform: 'scale(1.35)', offset: .8, easing: 'cubic-bezier(.2, .9, .3, 1)' }, { transform: 'none' }].map(k => ({ ...k, transformOrigin: `${r.left + r.width / 2 - box.left}px ${r.top + r.height / 2 - box.top}px` })), { duration: ms / .8 });
+  // จอสั่นตามเสียง: ฟาด แล้วทีละคำ
+  for (const [t, px] of [[KING_HIT, 15], [KING_SAY[0] + .04, 9], [KING_SAY[1] + .04, 13]]) $('scene').querySelector('.card-in').animate([1, -.8, .6, -.4, .2, 0].map((k, i) => ({ transform: `translate(${k * px}px, ${(i % 2 ? 1 : -1) * k * px * .6}px)` })), { duration: 380, delay: t * 1000 });
 }
 
 // ---------- ซองค่าหัว (Mystery) ----------

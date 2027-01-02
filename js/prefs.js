@@ -123,10 +123,16 @@ function noise(delay, freq, dur, peak = .3, q = 1) {
 const chip = (d, p = .5) => { const f = 2500 + Math.random() * 700; tone(d, f, .07, p * .55, 'triangle'); tone(d, f * 1.52, .045, p * .3); noise(d, 4600, .04, p, 2); noise(d, 900, .03, p * .5); };
 const rake = d => { noise(d, 1900, .5, .35, .5); for (let i = 0; i < 11; i++) chip(d + .04 + i * .042 + Math.random() * .015, .28 + i * .025); }; // กวาด pot เข้าตัว
 const swish = d => noise(d, 2600, .11, .4, .7);
-const clang = (d, f, p) => [1, 1.47, 2.09, 2.76].forEach((x, i) => tone(d, f * x, .75 / (i + 1), p / (i + 1), i ? 'sine' : 'triangle')); // โลหะกระแทก
 const knock = d => { tone(d, 190, .09, .6, 'sine', 90); noise(d, 700, .03, .3); };
 
-export const KING_HIT = .6; // วินาทีที่มงกุฎโดนฟาด
+// King Slayer: เสียงพากย์กับเสียงกระแทกผสมไว้เป็นไฟล์เดียว โหลดเมื่อมีแชมป์นั่งที่โต๊ะเท่านั้น
+export const KING_HIT = .9, KING_SAY = [1.2, 1.75]; // วินาทีในไฟล์ที่มงกุฎโดนฟาด และที่พูด KING กับ SLAYER
+let kingBuf;
+export function loadKing() {
+  if (kingBuf || ctx?.state !== 'running' || !prefs.sound) return;
+  kingBuf = {};
+  fetch('sound/king.mp3').then(r => r.ok ? r.arrayBuffer() : Promise.reject()).then(x => ctx.decodeAudioData(x)).then(x => { kingBuf = x; }).catch(() => { kingBuf = null; });
+}
 const SOUNDS = {
   turn: () => { tone(0, 660, .22, .35, 'triangle'); tone(.13, 880, .3, .35, 'triangle'); },
   soon: () => tone(0, 523, .16, .16, 'triangle'),
@@ -144,12 +150,10 @@ const SOUNDS = {
   win: () => { rake(0); [523, 659, 784, 1047].forEach((f, i) => tone(.45 + i * .09, f, .32, .28, 'triangle')); },
   bounty: () => [784, 988, 1175, 1568, 1175, 1568].forEach((f, i) => tone(i * .08, f, .26, .28, 'triangle')),
   ko: () => { tone(0, 220, .35, .5, 'square', 60); noise(0, 500, .25, .5); tone(.18, 880, .25, .2, 'triangle', 440); },
-  // King Slayer: ดาบฟาดมงกุฎ กระแทกหนัก มงกุฎกระดอนสามที แล้วแตรต่ำปิดท้าย จังหวะตรงกับฉาก .king
-  king: () => {
-    noise(.12, 1400, .42, .3, .6); noise(.38, 5200, .2, .4, 1.5);
-    tone(KING_HIT, 130, 1, .5, 'sine', 32); noise(KING_HIT, 260, .4, .4, .6); clang(KING_HIT, 740, .2);
-    [[.52, 1180, .26], [.74, 1320, .16], [.88, 1400, .09]].forEach(([d, f, p]) => clang(KING_HIT + d, f, p));
-    [[1.15, [147, 220]], [1.4, [147, 220]], [1.65, [175, 262, 349, 440]]].forEach(([d, l], i) => l.forEach(f => { tone(KING_HIT + d, f, i > 1 ? 1.3 : .22, .16, 'sawtooth'); tone(KING_HIT + d, f, i > 1 ? 1.4 : .24, .14, 'triangle'); }));
+  king: () => { // ไฟล์ยังไม่มาก็ใช้เสียง KO
+    if (!kingBuf?.duration) return SOUNDS.ko();
+    const s = ctx.createBufferSource(), g = ctx.createGain();
+    s.buffer = kingBuf; g.gain.value = prefs.volume / 100; s.connect(g).connect(ctx.destination); s.start(ctx.currentTime);
   },
   champ: () => [[0, 523], [.14, 523], [.28, 523], [.42, 698], [.7, 587], [.84, 698], [1, 880]].forEach(([d, f]) => { tone(d, f, .4, .28, 'triangle'); tone(d, f / 2, .4, .16, 'sawtooth'); }),
   // เหรียญ add-on: สามโน้ตไล่ขึ้นแบบเกมตู้ แต่งเองไม่ได้ยกมาจากเกมไหน ปิดท้ายด้วยเหรียญตกกระทบ

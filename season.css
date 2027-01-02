@@ -74,17 +74,32 @@ button.crown { padding: 0; border: 0; background: none; cursor: pointer; pointer
 .no-anim .crown :is(i, u) { animation: none; } .no-anim .crown u:nth-of-type(1) { scale: .8; }
 @media (prefers-reduced-motion: reduce) { .crown :is(i, u) { animation: none; } .crown u:nth-of-type(1) { scale: .8; } }
 
-/* King Slayer: มีคนน็อกแชมป์ Season จังหวะ .6s ตรงกับ KING_HIT ใน js/prefs.js */
-#scene.king { background: radial-gradient(circle, #0009, #000d); animation: kingdim .4s both; }
-.king .card-in { --f: 150px; padding: 18px 12px 20px; background: none; animation: kingshake .4s .6s; }
-.king .card-in::before { content: ""; position: absolute; z-index: -1; inset: 74px 0 0; background: linear-gradient(90deg, #2a0509, #8e1420 50%, #2a0509); border-block: 3px solid #f2bf45; box-shadow: 0 0 40px #f2bf4566; animation: kingband .22s .6s both cubic-bezier(.2, 1.4, .4, 1); }
-.king .perch { position: relative; width: 126px; height: 84px; }
-.king .crown { left: 0; top: 0; width: 126px; translate: none; transform: rotate(14deg); }
-.king .shout { font-family: "Bai Jamjuree", sans-serif; font-weight: 700; font-size: clamp(2.3rem, 11.5vw, 5rem); color: #ffd34d; text-shadow: 0 3px 0 #5a0c13, 0 0 22px #ffb300aa; }
-.king .shout, .king p { animation: slam .28s .6s both cubic-bezier(.2, 1.4, .4, 1); }
-.king p { animation-delay: 1s; font-size: 1.1rem; }
+/* King Slayer: มีคนน็อกแชมป์ Season เวลา .9s 1.2s 1.75s ตรงกับ KING_HIT และ KING_SAY ใน js/prefs.js */
+#scene.king { background: radial-gradient(circle, #0006, #000c); -webkit-backdrop-filter: grayscale(1) contrast(1.35) brightness(.62); backdrop-filter: grayscale(1) contrast(1.35) brightness(.62); animation: kingdim .35s both; }
+#scene.king::before { content: ""; position: absolute; inset: 0; background: radial-gradient(circle, #a0000c33, #b4000ecc); animation: kingdim .12s .9s both; }
+#scene.king::after { content: ""; position: absolute; inset: 0; background: #fff; opacity: 0; animation: kingflash .32s .9s; }
+.king .card-in { padding: 16px 8px 22px; gap: 0; background: none; animation: none; }
+.king .card-in::before { content: ""; position: absolute; z-index: -1; inset: 78px -30px -4px; background: #050505e8; border-block: 4px solid #e3121f; box-shadow: 0 0 50px #e3121f88; rotate: -3deg; animation: kingband .14s .9s both; }
+.king .perch { --f: 178px; position: relative; width: 150px; height: 99px; }
+.king .perch .crown { left: 0; top: 0; width: 150px; translate: none; animation: kinggone 0s .9s both; }
+.king .half { position: absolute; inset: 0; width: 100%; filter: brightness(1.18) saturate(1.1) drop-shadow(0 3px 5px #000a); }
+.king .half.l { --x: -74px; --r: -32deg; clip-path: polygon(0 0, 54% 0, 43% 28%, 55% 48%, 42% 70%, 50% 100%, 0 100%); }
+.king .half.r { --x: 74px; --r: 32deg; clip-path: polygon(54% 0, 100% 0, 100% 100%, 50% 100%, 42% 70%, 55% 48%, 43% 28%); }
+.king .half { transform: translate(calc(var(--x) * .45), 4px) rotate(calc(var(--r) * .6)); animation: kinghalf .7s .9s both; }
+.king .shard { position: absolute; left: 50%; top: 50%; width: var(--s); height: calc(var(--s) * 1.5); background: linear-gradient(135deg, #fff3b0, #f2bf45 45%, #9a6410); clip-path: polygon(50% 0, 100% 70%, 20% 100%); opacity: 0; animation: kingshard 1.1s .9s cubic-bezier(.1, .8, .4, 1); }
+.king .slash { position: absolute; left: 50%; top: 66px; width: 150vmax; height: 9px; margin-left: -75vmax; background: linear-gradient(90deg, #fff0, #fff 30% 70%, #fff0); box-shadow: 0 0 26px 7px #ff1a28; rotate: -24deg; opacity: 0; animation: kingslash .34s .84s; }
+.king .shout { display: grid; justify-items: center; margin-left: -.14em; font: italic 700 clamp(4rem, 23vw, 8.5rem)/.86 "Bai Jamjuree", sans-serif; letter-spacing: -.02em; color: #fff; }
+.king .shout span { padding: 0 .12em; background: linear-gradient(#fff 18%, #ff3b46 52%, #a3000d); -webkit-background-clip: text; background-clip: text; color: transparent; filter: drop-shadow(0 4px 0 #3b0005) drop-shadow(0 0 16px #ff1a2899); animation: kingslam .2s 1.2s both cubic-bezier(.5, 0, 1, .6); }
+.king .shout span + span { animation-delay: 1.75s; }
+.king p { margin: 12px 0 0; font-size: 1.15rem; animation: kingdim .25s 2.3s both; }
 @keyframes kingdim { from { opacity: 0; } }
-@keyframes kingband { from { transform: scaleY(0); } }
-@keyframes kingshake { 20% { transform: translate(-9px, 5px); } 40% { transform: translate(8px, -5px); } 60% { transform: translate(-5px, 3px); } 80% { transform: translate(3px, -2px); } }
-.no-anim #scene.king, .no-anim .king :is(.card-in, .shout, p), .no-anim .king .card-in::before { animation: none; }
-@media (prefers-reduced-motion: reduce) { #scene.king, .king .card-in, .king .card-in::before, .king .shout, .king p { animation: none; } }
+@keyframes kingflash { from { opacity: .95; } }
+@keyframes kingband { from { transform: scaleX(0); } }
+@keyframes kinggone { to { visibility: hidden; } }
+@keyframes kinghalf { from { transform: none; visibility: hidden; } 1% { visibility: visible; } 30% { transform: translate(var(--x), -46px) rotate(var(--r)); animation-timing-function: cubic-bezier(.6, 0, .9, .5); } 75% { transform: translate(calc(var(--x) * .45), 4px) rotate(calc(var(--r) * .6)); } 86% { transform: translate(calc(var(--x) * .45), -8px) rotate(calc(var(--r) * .7)); } }
+@keyframes kingshard { from { transform: translate(-50%, -50%); opacity: 1; } 60% { opacity: 1; } to { transform: translate(var(--x), var(--y)) rotate(var(--r)); opacity: 0; } }
+@keyframes kingslash { from { transform: scaleX(0); opacity: 1; } 35% { transform: none; opacity: 1; } to { transform: scaleY(.1); opacity: 0; } }
+@keyframes kingslam { from { transform: scale(3.4); opacity: 0; } }
+.no-anim .king .perch > .crown, .no-anim .king .slash { display: none; }
+.no-anim #scene.king, .no-anim #scene.king::before, .no-anim #scene.king::after, .no-anim .king .card-in::before, .no-anim .king :is(.shout span, p, .half, .shard) { animation: none; }
+@media (prefers-reduced-motion: reduce) { .king .perch > .crown, .king .slash { display: none; } #scene.king, #scene.king::before, #scene.king::after, .king .card-in::before, .king .shout span, .king p, .king .half, .king .shard { animation: none; } }
