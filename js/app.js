@@ -14,7 +14,7 @@ import { trainUI } from './trainui.js';
 import { meetRoute } from './meet.js';
 import { meetUI } from './meetui.js';
 import { seasonRoute } from './final.js';
-import { monthName, seasonUI } from './seasonui.js';
+import { crown, monthName, seasonUI } from './seasonui.js';
 import { gateUI } from './gate.js';
 import { coachUI } from './coachui.js';
 import { fromRoom, handRoute, handUI } from './handview.js';
@@ -1006,7 +1006,7 @@ function render() {
         if (p === my) pickable(el, my, i);
         return el;
       })),
-      h('div', { class: 'pw' }, v.turn === p.id && h('i', { id: 'timer', class: 'ring' + (v.bankOn ? ' bank' : '') }), faceOf(p), v.turn === p.id && h('b', { id: 'secs', class: v.bankOn ? 'bank' : '', 'aria-hidden': 'true' }), p.hud && h('button', { class: 'peekbtn peeks', 'aria-label': tr`สถิติของ ${p.name}`, 'aria-expanded': String(peek?.id === p.id) }), h('div', { class: 'plate' },
+      h('div', { class: 'pw' }, v.turn === p.id && h('i', { id: 'timer', class: 'ring' + (v.bankOn ? ' bank' : '') }), faceOf(p), isChamp(p) && crown(h, { class: 'crown peeks', 'aria-label': badgeText(p), 'aria-expanded': String(peek?.id === p.id) }), v.turn === p.id && h('b', { id: 'secs', class: v.bankOn ? 'bank' : '', 'aria-hidden': 'true' }), p.hud && h('button', { class: 'peekbtn peeks', 'aria-label': tr`สถิติของ ${p.name}`, 'aria-expanded': String(peek?.id === p.id) }), h('div', { class: 'plate' },
         h('span', { class: 'nm' }, medal && h('b', { class: 'medal m' + medal, title: tr`ชิปมากเป็นที่ ${medal}` }, String(medal)), p.name), h('span', { class: 'st', title: prefs.showBB ? tr`แตะเพื่อดูเป็นจำนวนชิป` : tr`แตะเพื่อดูเป็น BB`, style: { '--len': amt(p.stack).length } }, amt(p.stack))),
         v.money && ['fixed', 'pko'].includes(v.cfg.bountyMode) && p.head > 0 && h('span', { class: 'head', title: tr`ค่าหัว` }, fmt(p.head)),
         v.btn === seat && h('span', { class: 'dealer', title: tr`ปุ่มเจ้ามือ` }, 'D'),
@@ -1103,12 +1103,14 @@ function chipRanks(v) {
 // โชว์ข้างป้ายชื่อตลอด แตะแล้วบอกว่าได้มาจากอะไร
 const coin = id => h('i', { class: 'coin b-' + id, 'aria-hidden': 'true' });
 function badgesOf(p) {
-  const own = okBadges(p.badges);
-  return own.length > 0 && h('button', { class: 'badges peeks', 'aria-label': tr`เหรียญตราของ ${p.name}` + ': ' + own.map(([, name]) => tr(name)).join(', '), 'aria-expanded': String(peek?.id === p.id) }, own.map(([id]) => coin(id)));
+  const own = okBadges(p.badges).filter(([id]) => id !== 'champ'); // แชมป์สวมมงกุฎบนรูปแทน
+  return own.length > 0 && h('button', { class: 'badges peeks', 'aria-label': badgeText(p), 'aria-expanded': String(peek?.id === p.id) }, own.map(([id]) => coin(id)));
 }
 
 // ---------- รูปโปรไฟล์ ----------
 
+const badgeText = p => tr`เหรียญตราของ ${p.name}` + ': ' + okBadges(p.badges).map(([, name]) => tr(name)).join(', ');
+const isChamp = p => okBadges(p.badges).some(([id]) => id === 'champ'); // แชมป์ Season สวมมงกุฎบนรูป
 // เก็บเป็น element เดิมไว้ใช้ซ้ำ วาดโต๊ะใหม่กี่ครั้งรูปก็ไม่กะพริบ
 const faces = new Map(), FACE_KEY = 'poker-face' + profile;
 // ไม่ได้ใส่รูป: วงสีกับตัวแรกของชื่อ สีตามลำดับที่เข้าห้องจึงไม่ซ้ำกันบนโต๊ะเดียว
