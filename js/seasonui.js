@@ -17,7 +17,8 @@ const mid = key => new Date(monthSpan(key).from + 15 * 864e5); // กลาง�
 export const monthName = key => mid(key).toLocaleDateString(locale(), { month: 'long', year: 'numeric' });
 const yearName = key => new Intl.DateTimeFormat(locale(), { year: 'numeric' }).formatToParts(mid(key)).find(x => x.type === 'year').value;
 // มงกุฎของแชมป์ วางบนรูปโปรไฟล์ แสงวิ่งผ่านและมีประกายสามจุด
-export const crown = h => h('span', { class: 'crown', 'aria-hidden': 'true' }, h('img', { src: 'trophy/crown.webp', alt: '' }), h('i'), h('u'), h('u'), h('u'));
+export const crown = (h, tap) => h(tap ? 'button' : 'span', { class: 'crown', ...(tap || { 'aria-hidden': 'true' }), style: { '--t': -(Date.now() % 3200) + 'ms' } }, // วาดโต๊ะใหม่ประกายไม่เริ่มใหม่
+  h('img', { src: 'trophy/crown.webp', alt: '' }), h('i'), h('u'), h('u'), h('u'));
 const PLACE = ['แชมป์', 'รองแชมป์', 'อันดับ 3'], CUPS = ['gold', 'silver', 'bronze'];
 
 // onOpen(เดือน, ค่าเข้า) = เปิดห้อง Grand Final คืนรหัสห้อง, onJoin(รหัส) = เข้าห้อง
@@ -48,6 +49,7 @@ export function seasonUI({ h, root, openDialog, closeDialog, goHome, outside, on
     const { from, to } = monthSpan(FIRST_MONTH), [games, first] = await Promise.all([cloud.finals(GAME_FIELDS), cached('first', () => cloud.gamesBetween(from, to, GAME_FIELDS), Infinity)]);
     return [...finalsOf(games), byPoints(first, FIRST_MONTH)].filter(x => x.podium.length);
   });
+  const wears = (finals, pid) => !!holders(finals, Date.now())?.podium.some(p => p.place === 1 && p.pid === pid); // ครองมงกุฎอยู่ตอนนี้ไหม
   const readMeet = month => cloud.readMeet(finalMeet(month)).catch(e => { if (e.code === 'missing') return null; throw e; });
 
   let people = new Map(); // pid → { name, face, i }
@@ -100,7 +102,7 @@ export function seasonUI({ h, root, openDialog, closeDialog, goHome, outside, on
 
   const player = (x, sub, mine) => h('a', { class: 'who', href: '#player-' + x.pid }, h('b', {}, nameOf(x), mine && ' ' + tr`(คุณ)`), h('small', {}, sub));
   async function tablePage(month) {
-    const now = monthAt(Date.now()), [rows] = await Promise.all([monthRows(month), loadPeople()]), me = rows.find(x => x.pid === cloud.me?.pid), live = month === now;
+    const now = monthAt(Date.now()), [rows, finals] = await Promise.all([monthRows(month), allFinals(), loadPeople()]), me = rows.find(x => x.pid === cloud.me?.pid), live = month === now;
     const step = (label, text, n, off) => btn(text, () => { shown = moveMonth(month, n); draw(); }, 'small', { 'aria-label': label, disabled: off });
     const sub = x => tr`${x.n} ทัวร์` + (x.wins ? ' · ' + tr`ชนะ ${x.wins}` : '');
     return [
@@ -109,7 +111,7 @@ export function seasonUI({ h, root, openDialog, closeDialog, goHome, outside, on
         h('div', { class: 'slots' }, Array.from({ length: SEASON.tours }, (_, i) => h('div', { class: me.best[i] == null ? 'open' : i === SEASON.tours - 1 ? 'low' : '' }, me.best[i] ?? '–'))),
         live && hint(me.n < SEASON.tours ? tr`เล่นไป ${me.n} ทัวร์ ยังนับเพิ่มได้อีก ${SEASON.tours - me.n} ทัวร์` : tr`เล่นไป ${me.n} ทัวร์ ทัวร์หน้าได้เกิน ${me.best.at(-1)} คะแนน จะแทนช่องที่ต่ำสุดให้เอง`)),
       rows.length ? sheet(h('ol', { class: 'board' }, rows.flatMap((x, i) => [
-        h('li', { class: x === me ? 'me' : '' }, h('i', {}, x.place), face(x, 34), player(x, sub(x), x === me), h('strong', {}, fmt(x.pts))),
+        h('li', { class: x === me ? 'me' : '' }, h('i', {}, x.place), face(x, 34, wears(finals, x.pid)), player(x, sub(x), x === me), h('strong', {}, fmt(x.pts))),
         i === FINAL.seats - 1 && month >= FINAL.from && h('li', { class: 'line' }, tr`${FINAL.seats} อันดับแรกเข้า Grand Final`)].filter(Boolean)))) : sheet(h('p', {}, tr`เดือนนี้ยังไม่มีทัวร์ที่นับคะแนน`)),
       hint(tr`คะแนนเดือน = รวมแต้ม ${SEASON.tours} ทัวร์ที่ดีที่สุดของเดือน นับทัวร์ที่มีตั้งแต่ ${SEASON.field} คน`),
       hint(tr`คะแนนเท่ากัน คนชนะมากกว่าอยู่บน ถ้ายังเท่า ดูจำนวนครั้งที่ติดเงิน แล้วดูว่าใครเล่นน้อยทัวร์กว่า`),
@@ -175,7 +177,7 @@ export function seasonUI({ h, root, openDialog, closeDialog, goHome, outside, on
         meet && canOpen && (ended ? btn(meet.room ? tr`เปิดห้องใหม่แทนห้องเดิม` : tr`เปิดห้อง Grand Final`, start, meet.room ? 'wide' : 'primary wide') : hint(tr`เปิดห้องได้หลังจบเดือน อันดับถึงจะนิ่ง`)),
         meet && ended && !own && hint(tr`ถ้าเปิดห้องเอง ต้องส่งลิงก์ให้เพื่อนในแชต ปุ่มเข้าห้องในหน้านี้ขึ้นเฉพาะห้องของคนตั้ง`)),
       sheet(split(h('b', {}, ended ? tr`ผู้เข้าชิง` : tr`ถ้าจบเดือนวันนี้`), h('small', {}, tr`ชิป = ${fmt(FINAL.stack)} + คะแนน × ${FINAL.per}`)),
-        list.length ? h('ol', { class: 'board chips' }, list.map(x => { const v = meet?.list?.[x.pid]?.v, i = rows.indexOf(x); return h('li', { class: x.pid === cloud.me?.pid ? 'me' : '' }, h('i', {}, i + 1), face(x, 34), player(x, i >= FINAL.seats ? tr`ได้สิทธิ์แทน` : v === 'yes' ? tr`มา` : tr`${fmt(x.pts)} คะแนน`), h('em', { style: { '--w': stackOf(x.pts) / top * 100 + '%' } }), h('strong', {}, fmt(stackOf(x.pts)))); }))
+        list.length ? h('ol', { class: 'board chips' }, list.map(x => { const v = meet?.list?.[x.pid]?.v, i = rows.indexOf(x); return h('li', { class: x.pid === cloud.me?.pid ? 'me' : '' }, h('i', {}, i + 1), face(x, 34, wears(finals, x.pid)), player(x, i >= FINAL.seats ? tr`ได้สิทธิ์แทน` : v === 'yes' ? tr`มา` : tr`${fmt(x.pts)} คะแนน`), h('em', { style: { '--w': stackOf(x.pts) / top * 100 + '%' } }), h('strong', {}, fmt(stackOf(x.pts)))); }))
           : h('p', {}, tr`เดือนนี้ยังไม่มีทัวร์ที่นับคะแนน`),
         out.length > 0 && hint(tr`ไม่มา: ${out.map(nameOf).join(', ')}`), spare.length > 0 && hint(tr`สำรองตามลำดับ: ${spare.map(nameOf).join(', ')}`)),
       hint(tr`ใครไม่มา คนถัดไปในตารางได้สิทธิ์แทน ถ้ากดเริ่มแล้วใครยังไม่อยู่ในห้อง สิทธิ์ไปที่คนถัดไปที่รออยู่`),
@@ -225,7 +227,7 @@ export function seasonUI({ h, root, openDialog, closeDialog, goHome, outside, on
   async function playerPage(pid) {
     const now = Date.now(), month = monthAt(now), year = month.slice(0, 4), from = monthSpan(year + '-01').from;
     const [finals, rows, games, quiz] = await Promise.all([allFinals(), monthRows(month), cached('games ' + pid, () => cloud.gamesOf(pid, from)), cached('quiz ' + pid, () => cloud.quizOfOne(pid)), loadPeople()]);
-    const own = cabinet(finals, pid), i = rows.findIndex(x => x.pid === pid), me = rows[i], name = nameOf({ pid, name: me?.name }), held = holders(finals, now)?.podium.some(p => p.place === 1 && p.pid === pid);
+    const own = cabinet(finals, pid), i = rows.findIndex(x => x.pid === pid), me = rows[i], name = nameOf({ pid, name: me?.name }), held = wears(finals, pid);
     const cups = k => own[k].map(m => [CUPS[k - 1], tr(PLACE[k - 1]), monthName(m)]), none = k => [CUPS[k - 1], tr(PLACE[k - 1]), k === 1 ? tr`ชนะ Grand Final` : 'Grand Final', true];
     const small = [...cups(2), ...cups(3)], low = [...(small.length ? small : [none(2), none(3)]), ['year', tr`แชมป์ปี`, tr`ชิงปลายปี`, true]];
     const paid = games.filter(g => g.prizes), quizMonths = quiz.filter(x => Object.keys(x.d || {}).length >= QUIZ_DAYS).length, kos = games.filter(g => g.kos >= KOS).length, days = Object.keys(quiz.find(x => x.month === month)?.d || {}).length;

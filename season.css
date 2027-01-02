@@ -48,7 +48,7 @@
 .fame li { display: grid; grid-template-columns: 46px 42px minmax(0, 1fr) auto; gap: 12px; align-items: center; min-height: 64px; border-bottom: 1px solid var(--line); } .fame li:last-child { border: 0; }
 .fame .trophy { justify-self: center; } .fame small { display: block; }
 .yearcup { grid-template-columns: auto minmax(0, 1fr); align-items: center; }
-.profile { display: flex; gap: 18px; align-items: center; padding: 6px; color: var(--onmat); } .profile > div { min-width: 0; } .profile .winner { font-size: 2rem; }
+.profile { display: flex; gap: 18px; align-items: center; padding: 6px; color: var(--onmat); } .profile:has(.crown) { padding-top: 32px; } .profile > div { min-width: 0; } .profile .winner { font-size: 2rem; }
 .profile .gold { box-shadow: 0 0 0 3px var(--mat), 0 0 0 6.5px #f2bf45; } .profile .title { justify-self: start; display: inline-block; padding: 0 12px; border-radius: 12px; background: #f2bf45; color: #2e1d00; font-weight: 700; }
 .cabinet { border-radius: 14px; overflow: hidden; background: #221610; border: 6px solid #4a2c1a; color: #fff; }
 .shelf { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); grid-template-rows: auto auto; padding-top: 18px; background: radial-gradient(70% 90% at 50% 0, #8a5a2a66, transparent); }
@@ -62,10 +62,14 @@
 
 /* มงกุฎของแชมป์บนรูปโปรไฟล์ ขนาดตามรูป (--f) */
 .crown { position: absolute; z-index: 2; left: 50%; top: calc(var(--f) * -.36); width: calc(var(--f) * .84); aspect-ratio: 300 / 197; translate: -50%; pointer-events: none; filter: drop-shadow(0 1px 2px #000a); }
+.pw:has(.crown) .face { border-color: #f2bf45; box-shadow: 0 0 0 2px #f2bf45, 0 0 12px 3px #f2bf4599; }
+button.crown { padding: 0; border: 0; background: none; cursor: pointer; pointer-events: auto; touch-action: manipulation; }
+.folded .crown, .away .crown { opacity: .55; }
 .crown img { display: block; width: 100%; filter: brightness(1.18) saturate(1.1); }
-.crown i { position: absolute; inset: 0; background: linear-gradient(110deg, #fff0 40%, #ffffffe6 50%, #fff0 60%) 105% 0 / 300% 100% no-repeat; -webkit-mask: url("trophy/crown.webp") center / 100% 100%; mask: url("trophy/crown.webp") center / 100% 100%; animation: crownshine 3.2s ease-in-out infinite; }
+.crown i { position: absolute; inset: 0; background: linear-gradient(110deg, #fff0 40%, #ffffffe6 50%, #fff0 60%) 105% 0 / 300% 100% no-repeat; -webkit-mask: url("trophy/crown.webp") center / 100% 100%; mask: url("trophy/crown.webp") center / 100% 100%; animation: crownshine 3.2s var(--t, 0s) ease-in-out infinite; }
 .crown u { position: absolute; width: calc(var(--f) * .38); aspect-ratio: 1; translate: -50% -50%; background: radial-gradient(circle, #fff 0 12%, #fff6c8aa 20%, #fff0 45%), #fff; clip-path: polygon(50% 0, 56% 44%, 100% 50%, 56% 56%, 50% 100%, 44% 56%, 0 50%, 44% 44%); scale: 0; animation: crownspark 1.6s ease-in-out infinite; }
-.crown u:nth-of-type(1) { left: 8%; top: 14%; animation-delay: .1s; } .crown u:nth-of-type(2) { left: 52%; top: 8%; animation-delay: .65s; } .crown u:nth-of-type(3) { left: 90%; top: 24%; animation-delay: 1.15s; }
+.crown u:nth-of-type(1) { left: 8%; top: 14%; animation-delay: calc(var(--t, 0s) + .1s); } .crown u:nth-of-type(2) { left: 52%; top: 8%; animation-delay: calc(var(--t, 0s) + .65s); } .crown u:nth-of-type(3) { left: 90%; top: 24%; animation-delay: calc(var(--t, 0s) + 1.15s); }
 @keyframes crownshine { 0%, 10% { background-position: 105% 0; } 60%, 100% { background-position: -5% 0; } }
 @keyframes crownspark { 0%, 45%, 100% { scale: 0; rotate: 0deg; } 20% { scale: 1; rotate: 35deg; } }
 .no-anim .crown :is(i, u) { animation: none; } .no-anim .crown u:nth-of-type(1) { scale: .8; }
+@media (prefers-reduced-motion: reduce) { .crown :is(i, u) { animation: none; } .crown u:nth-of-type(1) { scale: .8; } }
