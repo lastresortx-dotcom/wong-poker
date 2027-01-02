@@ -1,11 +1,12 @@
 // เชื่อมต่อผู้เล่นแบบ P2P: เบราว์เซอร์ของเจ้าห้องถือโต๊ะจริง คนอื่นได้เฉพาะ view ของตัวเอง
 /* global Peer */
-import { Table, randomInt, cleanName, maxSeats } from './engine.js';
+import { Table, randomInt, cleanName, maxSeats, monthSpan } from './engine.js';
 import { RelayHost, relayConnect } from './relay.js';
 import * as cloud from './cloud.js';
 import { newGame, recordHand, tallyHand, gameDoc } from './stats.js';
 import { logHand } from './hands.js';
 import { recapOf } from './recap.js';
+import { GAME_FIELDS, seedsOf } from './final.js';
 import { badgeSpan, badgesFor, KOS } from './badges.js';
 import { okTheme } from './popular.js';
 
@@ -75,6 +76,7 @@ export class Host {
     st.statsOn = this.cloud.enabled ? this.keeps : null;
     if (this.cloud.me && !st.desk) st.accounts[token] = { pid: this.cloud.me.pid, name: this.cloud.me.name }; else delete st.accounts[token];
     this.table.onHand = hand => { try { this.record(hand); } catch (e) { console.error(e); } }; // สถิติพังต้องไม่ทำให้เกมหยุด
+    this.table.seedOf = k => st.seeds?.[st.accounts[k]?.pid];
     this.badges = new Map(); this.badgesAt = 0; // บัญชี -> เหรียญตรา
     this.openPeer(0);
     this.stopLoop = steadyInterval(() => this.loop(), 250);
@@ -190,7 +192,7 @@ export class Host {
     const t = this.table, { s } = t, v = t.viewFor(undefined, Date.now(), token), sat = s.players.filter(p => p.seat != null && p.out == null);
     return {
       ...this.ticketInfo(), cfg: { ...s.cfg, ...s.newRules }, phase: v.phase, level: v.level, sb: v.sb, bb: v.bb, money: v.money, startAt: v.startAt, startMin: v.startMin,
-      names: sat.map(p => p.name), canPlay: v.canQueue, full: v.queue.n > 0 || sat.length >= maxSeats(s.cfg),
+      names: sat.map(p => p.name), canPlay: v.canQueue, ...(s.cfg.final && !s.seeds && { ranking: true }), full: v.queue.n > 0 || sat.length >= maxSeats(s.cfg),
       canWatch: [...this.conns.values()].filter(i => i.token && i.watch).length < MAX_WATCH,
     };
   }
@@ -295,9 +297,21 @@ export class Host {
     if (!this.cloud.me || now - this.badgesAt < 36e5) return;
     this.badgesAt = now;
     const { from, months } = badgeSpan(now), miss = e => { if (!e.code) console.error(e); return null; };
-    const [games, ...quiz] = await Promise.all([this.cloud.gamesBetween(from, Infinity, ['at', 'mode', 'entries', 'prizes', 'bounty', 'players']), ...months.map(this.cloud.quizMonth)].map(x => x.catch(miss)));
+    const [games, ...quiz] = await Promise.all([this.cloud.gamesBetween(from, Infinity, GAME_FIELDS), ...months.map(this.cloud.quizMonth)].map(x => x.catch(miss)));
     if (this.closed || (!games && !quiz.some(Boolean))) return;
     this.badges = badgesFor(games || [], quiz.flatMap(x => x || []), now);
+    this.publish();
+  }
+
+  // Grand Final: อันดับของเดือนจากผลเกมในฐานข้อมูล ไม่ใช่จากที่ใครส่งมา อ่านไม่ได้ลองใหม่ทุกครึ่งนาที ยังไม่ได้อันดับก็ยังไม่มีใครได้นั่ง
+  async loadSeeds(now) {
+    const { s } = this.table, { final } = s.cfg;
+    if (!final || now < monthSpan(final).to || s.phase !== 'lobby' || s.seeds || !this.cloud.me || now - (this.seedsAt || 0) < 30000) return;
+    this.seedsAt = now;
+    const { from, to } = monthSpan(final), games = await this.cloud.gamesBetween(from, to, GAME_FIELDS).catch(e => { if (!e.code) console.error(e); return null; });
+    if (!games || this.closed) return;
+    s.seeds = seedsOf(games, final);
+    for (const i of this.conns.values()) if (i.token && !i.watch) this.table.join(i.token, i.name, Date.now()); // คนที่เข้ามาก่อนรู้อันดับ
     this.publish();
   }
 
@@ -449,7 +463,7 @@ export class Host {
   loop() {
     const now = Date.now();
     for (const [c, i] of [...this.conns]) if (now - i.last > 15000) { this.gone(c); c.close(); }
-    this.loadBadges(now);
+    this.loadBadges(now); this.loadSeeds(now);
     const seated = this.table.fill(now);
     if (this.table.tick(now) || seated) this.publish();
     // เพื่อนเงียบพร้อมกันทุกคน (อย่างน้อย 2 คน) แปลว่าน่าจะเป็นเน็ตฝั่งนี้

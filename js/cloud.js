@@ -336,8 +336,7 @@ export const unusePass = async (pass, live, o, { name, done }) => commit([put('p
 
 const reply = v => ({ list: { [me.pid]: { name: me.name, v } } }), stampReply = () => [`list.\`${me.pid}\`.at`];
 // คนตั้งนัดนับว่ามาให้เลย
-export async function newMeet(data) {
-  const id = random(16);
+export async function newMeet(data, id = random(16)) {
   await commit([put('meets/' + id, { pid: me.pid, by: me.name, ...data, off: false, room: '', live: '', ...reply('yes') }, { exists: false, stamp: stampReply() })], await token());
   return id;
 }
@@ -379,6 +378,19 @@ export const gameSheet = async id => get(`games/${id}`, await token()); // ใ�
 // ยอดธีมโต๊ะของเกมที่เริ่มตั้งแต่ from ไม่โหลดส่วนอื่นของใบผล
 export const themeUse = from => query({ from: [{ collectionId: 'games' }], select: { fields: [{ fieldPath: 'themes' }] },
   where: { fieldFilter: { field: { fieldPath: 'at' }, op: 'GREATER_THAN_OR_EQUAL', value: pack(from) } }, orderBy: [{ field: { fieldPath: 'at' }, direction: 'DESCENDING' }], limit: 100 });
+
+// ---------- Season ----------
+
+// ใบผลของ Grand Final ทุกครั้ง
+export const finals = only => query({ from: [{ collectionId: 'games' }], select: { fields: only.map(fieldPath => ({ fieldPath })) }, where: { fieldFilter: { field: { fieldPath: 'final' }, op: 'GREATER_THAN', value: pack('') } }, limit: 200 });
+// ชื่อและรูปของสมาชิก
+export const roster = async () => (await members('name', 'face', 'wait')).filter(p => !p.wait);
+export const member = async pid => get('players/' + pid, await token());
+// ผลของคนหนึ่งในทุกเกมที่เริ่มตั้งแต่ from ขอมาแค่ช่องของคนนั้น
+export const gamesOf = async (pid, from) => (await query({ from: [{ collectionId: 'games' }], select: { fields: ['mode', 'prizes', ...['place', 'itm', 'kos'].map(k => `players.\`${pid}\`.${k}`)].map(fieldPath => ({ fieldPath })) },
+  where: { fieldFilter: { field: { fieldPath: 'at' }, op: 'GREATER_THAN_OR_EQUAL', value: pack(from) } }, orderBy: [{ field: { fieldPath: 'at' }, direction: 'DESCENDING' }], limit: 1000 }))
+  .filter(g => g.mode === 'tournament' && g.players?.[pid]?.place).map(g => ({ prizes: g.prizes, ...g.players[pid] }));
+export const quizOfOne = pid => query({ from: [{ collectionId: 'quiz' }], where: { fieldFilter: { field: { fieldPath: 'pid' }, op: 'EQUAL', value: pack(pid) } }, limit: 100 });
 
 export const recentGames = n => query({ from: [{ collectionId: 'games' }], orderBy: [{ field: { fieldPath: 'at' }, direction: 'DESCENDING' }], limit: n });
 

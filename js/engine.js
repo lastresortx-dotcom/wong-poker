@@ -131,8 +131,21 @@ function cleanTour(c, sb) {
     rebuyMax: clamp(c.rebuyMax, 0, 20, 0), rebuyUntil: clamp(c.rebuyUntil, 1, MAX_LEVELS, 6),
     addonAt: clamp(c.addonAt, 0, MAX_LEVELS, 0), addonStack: clamp(c.addonStack, 1, 10000000, clamp(c.stack, sb * 20, 10000000, sb * 200)),
     ...cleanMoney(c),
+    ...finalRules(c),
   };
 }
+
+// ---------- Grand Final ของ Season ----------
+
+// seats = ชิงกี่คน, pool = มารอในห้องได้ถึงอันดับไหน, stack + คะแนน × per = ชิปตั้งต้น, from = เดือนแรกที่มีคืนชิง
+export const FINAL = { seats: 6, pool: 10, stack: 10000, per: 50, from: '2027-01' };
+const THAI = 7 * 36e5;
+// เดือนตามเวลาไทยเสมอ เซิร์ฟเวอร์แจกไพ่ใช้เวลาสากล ถ้าคิดตามเวลาเครื่องจะนับทัวร์ช่วงเที่ยงคืนถึงเจ็ดโมงผิดเดือน
+export const monthAt = t => new Date(t + THAI).toISOString().slice(0, 7);
+export const monthSpan = key => { const [y, m] = key.split('-').map(Number); return { from: Date.UTC(y, m - 1, 1) - THAI, to: Date.UTC(y, m, 1) - THAI }; };
+const isMonth = x => typeof x === 'string' && /^20\d\d-(0[1-9]|1[0-2])$/.test(x);
+// ทุกคนเริ่มตามคะแนนที่ทำมา ไม่มีทางซื้อชิปเพิ่ม และเงินทั้งกองเป็นรางวัล
+const finalRules = c => isMonth(c.final) && { final: c.final, stack: FINAL.stack, rebuyMax: 0, addonAt: 0, lateUntil: 0, earlyPct: 0, split: false, feePct: 0, bountyMode: 'off', bounty: 0, tix: 0, tixValue: 0, tixDays: 0 };
 
 // ---------- เงินรางวัล (คิดยอดให้เฉยๆ เว็บไม่รับจ่ายเงิน) ----------
 
@@ -467,6 +480,7 @@ export class Table {
   // ตอนนี้มีสิทธิ์ลงเล่นไหม ไม่สนว่ามีที่ว่างหรือเปล่า
   canEnter(token) {
     const p = this.byToken(token);
+    if (this.s.cfg.final && !this.seedOf?.(token)) return false; // Grand Final เฉพาะอันดับต้นๆ ของเดือน (net.js บอกว่าใครอันดับอะไร)
     if (this.cash || this.s.phase === 'lobby') return this.canSeatNew() && p?.seat == null;
     return p ? p.seat == null && this.canReenter(p) : this.lateOpen && this.s.players.length < MAX_ENTRIES;
   }
@@ -936,8 +950,10 @@ export class Table {
   start(now) {
     const s = this.s;
     if (s.phase !== 'lobby' || this.sitting().filter(p => p.conn).length < 2) return false;
+    if (s.cfg.final && now < monthSpan(s.cfg.final).to) return false; // เดือนยังไม่จบ อันดับยังไม่นิ่ง
     if (!this.cash) {
       s.players = s.players.filter(p => p.conn); // คนที่หลุดไปก่อนเริ่มไม่นับ
+      if (s.cfg.final) this.pickFinalists();
       this.tidyLobby();
       this.fill(now);
       for (const p of s.players) { p.head = s.cfg.bounty; this.earlyBird(p); }
@@ -953,6 +969,14 @@ export class Table {
     if (s.side) this.split();
     for (const t of this.tables) { t.s.shuffleAt = null; t.s.shuffleLv = 0; t.shuffleSeats(); t.startHand(now); }
     return true;
+  }
+
+  // อันดับดีที่สุดในห้องตอนเริ่มได้เล่น ที่เหลือเป็นผู้ชม ชิปตั้งต้นมาจากคะแนนของเดือน
+  pickFinalists() {
+    const s = this.s, rank = p => this.seedOf(p.token) || { n: Infinity, pts: 0 };
+    s.queue = [];
+    s.players = s.players.filter(p => this.seedOf(p.token)).sort((a, b) => rank(a).n - rank(b).n).slice(0, FINAL.seats);
+    for (const p of s.players) { const { n, pts } = rank(p); p.seed = n; p.stack = p.bought = FINAL.stack + pts * FINAL.per; }
   }
 
   // ให้เกมเริ่มเอง: at = เวลาจริง (ไม่เลื่อนตาม shift) min = ต้องครบกี่คน ตั้งทั้งคู่ต้องได้ทั้งสองอย่าง null ทั้งคู่ = ยกเลิก
@@ -989,11 +1013,11 @@ export class Table {
   reset() {
     const s = this.s;
     const keep = s.players.filter(p => p.conn && p.seat != null).map(p => ({
-      ...p, ...this.freshEntry(),
+      ...p, ...this.freshEntry(), seed: undefined,
     }));
     // คนที่คืนที่นั่งไปกลางทัวร์ได้คิวก่อนคนที่ยังไม่เคยลง
     const back = this.cash ? [] : s.players.filter(p => p.conn && p.seat == null).sort((a, b) => a.place - b.place).map(({ token, name, conn }) => ({ token, name, conn }));
-    const fresh = Table.create(s.cfg).s;
+    const fresh = Table.create({ ...s.cfg, final: '' }).s; // Grand Final มีรอบเดียว เล่นต่อเป็นทัวร์ธรรมดา
     this.s = Object.assign(fresh, { players: keep, nextId: s.nextId, season: s.season, recap: s.recap, chat: s.chat, accounts: s.accounts, statsOn: s.statsOn, desk: s.desk, queue: [...back, ...s.queue.filter(q => !s.players.some(p => p.token === q.token))] });
     if (s.side) { this.s.side = freshSide(this.s); this.tidyLobby(); }
     this.fill(0);
@@ -1002,7 +1026,7 @@ export class Table {
   // ---------- กติกาเสริม ----------
 
   setRules(rules) {
-    const s = this.s, c = { ...s.cfg, ...s.newRules, ...rules };
+    const s = this.s, c = { ...s.cfg, ...s.newRules, ...rules, final: s.cfg.final }; // ห้องธรรมดากลายเป็น Grand Final ทีหลังไม่ได้
     // เงินและค่าหัวแก้ได้ก่อนเริ่มเท่านั้น (bubble protection แก้ได้จนกว่าจะปิดรับ)
     if (!this.cash && s.phase !== 'lobby') for (const k of ['buyIn', 'addonCost', 'payout', 'payTable', 'bountyMode', 'bounty', 'feePct', 'earlyPct', 'tix', 'tixValue', 'tixDays', ...(this.closed ? ['bubble'] : [])]) c[k] = s.cfg[k];
     const r = { ...cleanRules(c, this.cash), ...(!this.cash && cleanTour(c, s.cfg.sb)) };

@@ -1,7 +1,7 @@
 // ทางเข้าของเซิร์ฟเวอร์บน Cloudflare: หนึ่งห้องคือหนึ่ง Durable Object
 import { DurableObject } from 'cloudflare:workers';
 import { Room, Line, newRoom, okToken } from './room.js';
-import { Login, RoomCloud, whoIs } from './cloud.js';
+import { Login, RoomCloud, isAdmin, whoIs } from './cloud.js';
 import { newCode } from '../js/net.js';
 import { CloudError } from '../js/store.js';
 import firebase from '../js/cloud-config.js';
@@ -116,6 +116,7 @@ const say = (status, why) => Response.json({ why }, { status });
 async function opener(req, env, m) {
   if (env.FIREBASE === 'on') {
     const who = await whoIs(m.pass);
+    if (who && m.cfg?.final && !await isAdmin(m.pass, who.uid)) return null;
     return who ? { boss: { uid: who.uid, pid: who.pid, name: who.name } } : null;
   }
   return env.TRIAL_KEY && await same(req.headers.get('X-Trial-Key') || '', env.TRIAL_KEY) && okToken(m.owner) ? { owner: m.owner } : null;
